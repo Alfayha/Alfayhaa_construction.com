@@ -2,44 +2,80 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<meta charset="utf-8">
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>شركة الفيحاء لمقاولات البناء</title>
 <style>
-body{font-family:sans-serif;background:#F2F4F1;margin:0;padding:24px;color:#1B2220}
-.card{max-width:380px;margin:40px auto;background:#fff;border-radius:14px;padding:22px;border:1px solid #D9DFDB}
-h1{font-size:20px;margin:0 0 16px;text-align:center}
-label{display:block;font-size:14px;margin:12px 0 4px}
-input{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #D9DFDB;border-radius:10px}
-button{width:100%;margin-top:16px;padding:13px;font-size:16px;font-weight:700;border:0;border-radius:10px;background:#C9480C;color:#fff}
-button.light{background:#fff;color:#C9480C;border:1px solid #C9480C}
-#msg{color:#C92A2A;font-size:14px;margin-top:12px;text-align:center;min-height:20px}
-#geoMsg{font-size:15px;margin-top:12px;text-align:center;line-height:1.7}
-[hidden]{display:none}
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 16px;
+    display: flex; align-items: center; justify-content: center;
+    background: #f4f1ee; color: #222;
+    font-family: system-ui, "Segoe UI", Tahoma, Arial, sans-serif;
+  }
+  .card {
+    width: 100%; max-width: 420px; background: #fff;
+    border-radius: 14px; padding: 24px 20px;
+    box-shadow: 0 4px 18px rgba(0,0,0,.08);
+    border-top: 6px solid #C9480C;
+  }
+  h1 { margin: 0 0 4px; font-size: 20px; color: #C9480C; text-align: center; }
+  .sub { margin: 0 0 20px; font-size: 13px; color: #777; text-align: center; }
+  label { display: block; margin: 12px 0 6px; font-size: 14px; }
+  input {
+    width: 100%; padding: 12px; font-size: 16px;
+    border: 1px solid #ccc; border-radius: 8px; direction: ltr; text-align: left;
+  }
+  button {
+    width: 100%; margin-top: 14px; padding: 13px; font-size: 16px;
+    border: 0; border-radius: 8px; background: #C9480C; color: #fff; cursor: pointer;
+  }
+  button:disabled { opacity: .6; }
+  button.second { background: #fff; color: #C9480C; border: 1px solid #C9480C; }
+  button.plain { background: #eee; color: #333; }
+  .msg { min-height: 20px; margin-top: 12px; font-size: 14px; line-height: 1.7; }
+  .err { color: #b00020; }
+  .ok { color: #1b6e2d; }
+  .hidden { display: none; }
+  #who { text-align: center; line-height: 1.8; }
+  a { color: #C9480C; }
 </style>
 </head>
 <body>
 <div class="card">
-  <h1>شركة الفيحاء لمقاولات البناء ذ م م</h1>
-  <div id="loading">جارٍ التحميل…</div>
-  <form id="loginBox" hidden>
+  <h1>شركة الفيحاء لمقاولات البناء</h1>
+  <p class="sub">الموقع الجديد - قيد الإنشاء</p>
+
+  <div id="loading">جارٍ التحميل...</div>
+
+  <div id="loginBox" class="hidden">
     <label for="email">البريد الإلكتروني</label>
-    <input id="email" type="email" autocomplete="username" dir="ltr" required>
+    <input id="email" type="email" autocomplete="username" autocapitalize="none">
     <label for="pass">كلمة المرور</label>
-    <input id="pass" type="password" autocomplete="current-password" dir="ltr" required>
-    <button type="submit" id="loginBtn">دخول</button>
-    <div id="msg"></div>
-  </form>
-  <div id="homeBox" hidden>
-    <p style="text-align:center">مرحباً، دخلت بحساب:<br><b id="who" dir="ltr"></b></p>
-    <button type="button" id="geoBtn">اقرأ موقعي الآن</button>
-    <div id="geoMsg">اضغط الزر ووافق على إذن الموقع إن طُلب.</div>
-    <button type="button" id="logoutBtn" class="light">خروج</button>
+    <input id="pass" type="password" autocomplete="current-password">
+    <button id="loginBtn">دخول</button>
+    <div id="msg" class="msg err"></div>
+  </div>
+
+  <div id="homeBox" class="hidden">
+    <p id="who"></p>
+
+    <button id="geoBtn">اقرأ موقعي الآن</button>
+    <div id="geoMsg" class="msg"></div>
+
+    <button id="dbBtn" class="second">جرّب المخزن</button>
+    <div id="dbMsg" class="msg"></div>
+
+    <button id="logoutBtn" class="plain">خروج</button>
   </div>
 </div>
+
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, doc, setDoc, getDoc, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyCcEMWdtk8voP-MKTOpIefXrDA_5ggpb84",
@@ -49,53 +85,123 @@ const firebaseConfig = {
   messagingSenderId: "414711025556",
   appId: "1:414711025556:web:2e23e6cc5b3098e07a8981"
 };
-const auth = getAuth(initializeApp(firebaseConfig));
-const $ = id => document.getElementById(id);
 
-onAuthStateChanged(auth, user => {
-  $("loading").hidden = true;
-  $("loginBox").hidden = !!user;
-  $("homeBox").hidden = !user;
-  if (user) $("who").textContent = user.email;
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const $ = (id) => document.getElementById(id);
+const show = (id, on) => $(id).classList.toggle("hidden", !on);
+
+function setMsg(id, text, kind) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = "msg" + (kind ? " " + kind : "");
+}
+
+/* ---------- الدخول ---------- */
+onAuthStateChanged(auth, (user) => {
+  show("loading", false);
+  show("loginBox", !user);
+  show("homeBox", !!user);
+  if (user) {
+    $("who").textContent = "مرحباً، دخلت بحساب: " + user.email;
+    setMsg("geoMsg", "");
+    setMsg("dbMsg", "");
+  }
 });
 
-$("loginBox").addEventListener("submit", async e => {
-  e.preventDefault();
-  $("msg").textContent = "";
+function loginError(code) {
+  switch (code) {
+    case "auth/invalid-email": return "صيغة البريد غير صحيحة.";
+    case "auth/missing-password": return "اكتب كلمة المرور.";
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found": return "البريد أو كلمة المرور غير صحيحة.";
+    case "auth/too-many-requests": return "محاولات كثيرة. انتظر قليلاً ثم حاول.";
+    case "auth/network-request-failed": return "لا يوجد اتصال بالإنترنت.";
+    case "auth/unauthorized-domain": return "هذا العنوان غير مسموح له بالدخول (unauthorized-domain).";
+    default: return "تعذّر الدخول: " + code;
+  }
+}
+
+async function login() {
+  const email = $("email").value.trim();
+  const pass = $("pass").value;
+  if (!email || !pass) { setMsg("msg", "اكتب البريد وكلمة المرور.", "err"); return; }
   $("loginBtn").disabled = true;
+  setMsg("msg", "");
   try {
-    await signInWithEmailAndPassword(auth, $("email").value.trim(), $("pass").value);
-  } catch (err) {
-    const c = err.code || "";
-    $("msg").textContent =
-      c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found") ? "البريد أو كلمة المرور غير صحيحة." :
-      c.includes("too-many-requests") ? "محاولات كثيرة. انتظر قليلاً ثم حاول." :
-      c.includes("network") ? "تحقق من الاتصال بالإنترنت." :
-      "تعذّر الدخول: " + c;
+    await signInWithEmailAndPassword(auth, email, pass);
+    $("pass").value = "";
+  } catch (e) {
+    setMsg("msg", loginError(e.code), "err");
   }
   $("loginBtn").disabled = false;
-});
+}
 
+$("loginBtn").addEventListener("click", login);
+$("pass").addEventListener("keydown", (e) => { if (e.key === "Enter") login(); });
 $("logoutBtn").addEventListener("click", () => signOut(auth));
 
+/* ---------- تجربة الموقع GPS ---------- */
 $("geoBtn").addEventListener("click", () => {
-  const out = $("geoMsg");
-  if (!("geolocation" in navigator)) { out.textContent = "❌ هذا المتصفح لا يوفّر قراءة الموقع."; return; }
-  out.textContent = "جارٍ قراءة الموقع…";
+  if (!navigator.geolocation) {
+    setMsg("geoMsg", "هذا المتصفح لا يدعم قراءة الموقع.", "err");
+    return;
+  }
+  setMsg("geoMsg", "جارٍ قراءة الموقع...");
   navigator.geolocation.getCurrentPosition(
-    p => {
-      const lat = p.coords.latitude.toFixed(6), lng = p.coords.longitude.toFixed(6);
-      out.innerHTML = "✅ نجح<br>" + lat + ", " + lng + "<br>الدقة " + Math.round(p.coords.accuracy) + " متر<br>" +
-        '<a target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + lat + "," + lng + '">افتح المكان في الخريطة</a>';
+    (pos) => {
+      const lat = pos.coords.latitude.toFixed(6);
+      const lng = pos.coords.longitude.toFixed(6);
+      const acc = Math.round(pos.coords.accuracy);
+      const el = $("geoMsg");
+      el.className = "msg ok";
+      el.textContent = "الإحداثيات: " + lat + " , " + lng + " - الدقة: " + acc + " متر. ";
+      const a = document.createElement("a");
+      a.href = "https://www.google.com/maps?q=" + lat + "," + lng;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = "افتح في خرائط Google";
+      el.appendChild(a);
     },
-    e => {
-      out.textContent = "❌ لم ينجح: " +
-        (e.code === 1 ? "الإذن مرفوض. اسمح للموقع بقراءة المكان من إعدادات المتصفح." :
-         e.code === 2 ? "الموقع غير متاح. شغّل GPS في الهاتف." : "انتهت المهلة. حاول مرة أخرى.") +
-        " (رمز " + e.code + ")";
+    (err) => {
+      const t = err.code === 1 ? "لم يُسمح بقراءة الموقع. اسمح للموقع من إعدادات المتصفح."
+              : err.code === 2 ? "تعذّر تحديد الموقع. تأكد أن GPS يعمل."
+              : "انتهى الوقت قبل قراءة الموقع. حاول مرة أخرى.";
+      setMsg("geoMsg", t, "err");
     },
     { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
   );
+});
+
+/* ---------- تجربة المخزن (قاعدة البيانات) ---------- */
+$("dbBtn").addEventListener("click", async () => {
+  $("dbBtn").disabled = true;
+  setMsg("dbMsg", "جارٍ الحفظ في المخزن...");
+  try {
+    const ref = doc(db, "test", "first");
+    await setDoc(ref, {
+      text: "أول ورقة في مخزن الفيحاء",
+      by: auth.currentUser.email,
+      at: serverTimestamp()
+    });
+    const snap = await getDoc(ref);
+    const d = snap.data();
+    const when = d.at ? d.at.toDate().toLocaleString("ar-AE") : "";
+    setMsg("dbMsg",
+      "نجح الحفظ والقراءة. المكتوب في المخزن: «" + d.text + "» - بواسطة: " + d.by + " - " + when,
+      "ok");
+  } catch (e) {
+    const t = e.code === "permission-denied"
+      ? "المخزن رفض الدخول (permission-denied). هذا الحساب ليس معه مفتاح."
+      : e.code === "unavailable"
+      ? "لا يوجد اتصال بالمخزن. تأكد من الإنترنت."
+      : "حدث خطأ: " + (e.code || e.message);
+    setMsg("dbMsg", t, "err");
+  }
+  $("dbBtn").disabled = false;
 });
 </script>
 </body>
