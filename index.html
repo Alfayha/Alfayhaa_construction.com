@@ -12,7 +12,9 @@ h1{font-size:20px;margin:0 0 16px;text-align:center}
 label{display:block;font-size:14px;margin:12px 0 4px}
 input{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #D9DFDB;border-radius:10px}
 button{width:100%;margin-top:16px;padding:13px;font-size:16px;font-weight:700;border:0;border-radius:10px;background:#C9480C;color:#fff}
+button.light{background:#fff;color:#C9480C;border:1px solid #C9480C}
 #msg{color:#C92A2A;font-size:14px;margin-top:12px;text-align:center;min-height:20px}
+#geoMsg{font-size:15px;margin-top:12px;text-align:center;line-height:1.7}
 [hidden]{display:none}
 </style>
 </head>
@@ -30,8 +32,9 @@ button{width:100%;margin-top:16px;padding:13px;font-size:16px;font-weight:700;bo
   </form>
   <div id="homeBox" hidden>
     <p style="text-align:center">مرحباً، دخلت بحساب:<br><b id="who" dir="ltr"></b></p>
-    <p style="text-align:center;color:#5D6965">الموقع قيد الإنشاء</p>
-    <button type="button" id="logoutBtn">خروج</button>
+    <button type="button" id="geoBtn">اقرأ موقعي الآن</button>
+    <div id="geoMsg">اضغط الزر ووافق على إذن الموقع إن طُلب.</div>
+    <button type="button" id="logoutBtn" class="light">خروج</button>
   </div>
 </div>
 <script type="module">
@@ -74,6 +77,26 @@ $("loginBox").addEventListener("submit", async e => {
 });
 
 $("logoutBtn").addEventListener("click", () => signOut(auth));
+
+$("geoBtn").addEventListener("click", () => {
+  const out = $("geoMsg");
+  if (!("geolocation" in navigator)) { out.textContent = "❌ هذا المتصفح لا يوفّر قراءة الموقع."; return; }
+  out.textContent = "جارٍ قراءة الموقع…";
+  navigator.geolocation.getCurrentPosition(
+    p => {
+      const lat = p.coords.latitude.toFixed(6), lng = p.coords.longitude.toFixed(6);
+      out.innerHTML = "✅ نجح<br>" + lat + ", " + lng + "<br>الدقة " + Math.round(p.coords.accuracy) + " متر<br>" +
+        '<a target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + lat + "," + lng + '">افتح المكان في الخريطة</a>';
+    },
+    e => {
+      out.textContent = "❌ لم ينجح: " +
+        (e.code === 1 ? "الإذن مرفوض. اسمح للموقع بقراءة المكان من إعدادات المتصفح." :
+         e.code === 2 ? "الموقع غير متاح. شغّل GPS في الهاتف." : "انتهت المهلة. حاول مرة أخرى.") +
+        " (رمز " + e.code + ")";
+    },
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+  );
+});
 </script>
 </body>
 </html>
