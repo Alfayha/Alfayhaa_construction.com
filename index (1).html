@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>شركة الفيحاء لمقاولات البناء</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 16px;
+    display: flex; align-items: flex-start; justify-content: center;
+    background: #f4f1ee; color: #222;
+    font-family: system-ui, "Segoe UI", Tahoma, Arial, sans-serif;
+  }
+  .card {
+    width: 100%; max-width: 460px; background: #fff;
+    border-radius: 14px; padding: 24px 20px; margin: 16px 0;
+    box-shadow: 0 4px 18px rgba(0,0,0,.08);
+    border-top: 6px solid #C9480C;
+  }
+  h1 { margin: 0 0 4px; font-size: 20px; color: #C9480C; text-align: center; }
+  h2 { margin: 26px 0 8px; font-size: 17px; color: #C9480C; }
+  h3 { margin: 0 0 4px; font-size: 16px; }
+  .sub { margin: 0 0 20px; font-size: 13px; color: #777; text-align: center; }
+  label { display: block; margin: 12px 0 6px; font-size: 14px; }
+  input, select {
+    width: 100%; padding: 12px; font-size: 16px; font-family: inherit;
+    border: 1px solid #ccc; border-radius: 8px; background: #fff;
+  }
+  input.ltr { direction: ltr; text-align: left; }
+  button {
+    width: 100%; margin-top: 12px; padding: 13px; font-size: 16px; font-family: inherit;
+    border: 0; border-radius: 8px; background: #C9480C; color: #fff; cursor: pointer;
+  }
+  button:disabled { opacity: .6; }
+  button.second { background: #fff; color: #C9480C; border: 1px solid #C9480C; }
+  button.plain { background: #eee; color: #333; }
+  .msg { min-height: 20px; margin-top: 10px; font-size: 14px; line-height: 1.7; }
+  .err { color: #b00020; }
+  .ok { color: #1b6e2d; }
+  .hidden { display: none; }
+  .who { text-align: center; line-height: 1.8; }
+  a { color: #C9480C; }
+  .list { border: 1px solid #eee; border-radius: 8px; font-size: 15px; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #eee; }
+  .row:last-child { border-bottom: 0; }
+  .row .name { flex: 1; min-width: 0; }
+  .row .under { display: block; margin-top: 3px; font-size: 12px; color: #888; direction: rtl; }
+  .row .under.set { color: #1b6e2d; }
+  .tag { font-size: 12px; color: #666; background: #f1ece8; border-radius: 10px; padding: 2px 9px; white-space: nowrap; }
+  .row button.x, .row button.act { width: 36px; margin: 0; padding: 5px 0; font-size: 17px; background: #fff; }
+  .row button.x { color: #b00020; border: 1px solid #e3c5c5; }
+  .row button.act { border: 1px solid #C9480C; }
+  .empty { padding: 12px; color: #888; font-size: 14px; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
+  .check input { width: 20px; height: 20px; }
+  .panel { margin-top: 12px; padding: 14px 12px; border: 2px solid #C9480C; border-radius: 10px; background: #fff8f4; }
+  .hint { margin: 6px 0 0; font-size: 12px; color: #777; line-height: 1.6; }
+  hr { border: 0; border-top: 1px solid #eee; margin: 26px 0 6px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>شركة الفيحاء لمقاولات البناء</h1>
+  <p class="sub">الموقع الجديد - قيد الإنشاء</p>
+
+  <div id="loading">جارٍ التحميل...</div>
+
+  <!-- الدخول -->
+  <div id="loginBox" class="hidden">
+    <label for="email">اسم الدخول</label>
+    <input id="email" class="ltr" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
+    <p class="hint">المهندسون: الاسم القصير فقط، مثل salah</p>
+    <label for="pass">كلمة المرور</label>
+    <input id="pass" class="ltr" type="password" autocomplete="current-password">
+    <button id="loginBtn">دخول</button>
+    <div id="msg" class="msg err"></div>
+  </div>
+
+  <!-- شاشة صاحب الشركة -->
+  <div id="homeBox" class="hidden">
+    <p id="who" class="who"></p>
+    <div id="dbMsg" class="msg"></div>
+
+    <h2>المواقع (<span id="sitesCount">0</span>)</h2>
+    <div id="sitesList" class="list"></div>
+
+    <div id="sgBox" class="panel hidden">
+      <h3 id="sgTitle"></h3>
+      <label for="sgInput">إحداثيات الموقع</label>
+      <input id="sgInput" class="ltr" type="text" placeholder="25.3463, 55.4209">
+      <p class="hint">الصق الإحداثيات المنسوخة من خرائط Google، أو اضغط الزر التالي إن كنت واقفاً في الموقع.</p>
+      <button id="sgHere" class="second">استخدم موقعي الآن</button>
+      <label for="sgRadius">حد المسافة حول الموقع (بالمتر)</label>
+      <input id="sgRadius" class="ltr" type="number" inputmode="numeric" min="50" max="2000" value="200">
+      <button id="sgSave">حفظ موقع المشروع</button>
+      <button id="sgCancel" class="plain">إلغاء</button>
+      <div id="sgMsg" class="msg"></div>
+    </div>
+
+    <label for="siteName">إضافة موقع جديد</label>
+    <input id="siteName" type="text" placeholder="اسم الموقع">
+    <div class="check"><input id="siteProject" type="checkbox" checked><label for="siteProject" style="margin:0">مشروع بناء (له تقدم عمل)</label></div>
+    <button id="siteAdd" class="second">إضافة الموقع</button>
+
+    <h2>الأشخاص (<span id="peopleCount">0</span>)</h2>
+    <div id="peopleList" class="list"></div>
+
+    <div id="akBox" class="panel hidden">
+      <h3 id="akTitle"></h3>
+      <label for="akInput">اسم الدخول لهذا الشخص</label>
+      <input id="akInput" class="ltr" type="text" autocapitalize="none" spellcheck="false" placeholder="salah">
+      <p class="hint">نفس الاسم الذي أنشأته في Firebase، بدون ما بعد علامة @.</p>
+      <button id="akSave">ربط الحساب</button>
+      <button id="akRemove" class="second">إلغاء الربط</button>
+      <button id="akCancel" class="plain">إغلاق</button>
+      <div id="akMsg" class="msg"></div>
+    </div>
+
+    <label for="personName">إضافة شخص جديد</label>
+    <input id="personName" type="text" placeholder="الاسم">
+    <label for="personJob">الوظيفة</label>
+    <select id="personJob">
+      <option>مهندس</option>
+      <option>مشرف</option>
+      <option>محاسب</option>
+      <option>مدير</option>
+    </select>
+    <button id="personAdd" class="second">إضافة الشخص</button>
+
+    <hr>
+    <button id="geoBtn">اقرأ موقعي الآن</button>
+    <div id="geoMsg" class="msg"></div>
+
+    <button class="logout plain">خروج</button>
+  </div>
+
+  <!-- شاشة المهندس -->
+  <div id="engBox" class="hidden">
+    <p id="engWho" class="who"></p>
+    <h2>مواقع الشركة</h2>
+    <div id="engSites" class="list"></div>
+    <p class="hint">زر «سجّل حضوري» يُضاف هنا في الخطوة القادمة.</p>
+    <button class="logout plain">خروج</button>
+  </div>
+
+  <!-- حساب غير مربوط -->
+  <div id="noAccBox" class="hidden">
+    <p id="noAccMsg" class="who err"></p>
+    <button class="logout plain">خروج</button>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, collection, doc, getDoc, getDocs, addDoc, updateDoc, deleteDoc, writeBatch, query, orderBy }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCcEMWdtk8voP-MKTOpIefXrDA_5ggpb84",
+  authDomain: "alfayha-94d1d.firebaseapp.com",
+  projectId: "alfayha-94d1d",
+  storageBucket: "alfayha-94d1d.firebasestorage.app",
+  messagingSenderId: "414711025556",
+  appId: "1:414711025556:web:2e23e6cc5b3098e07a8981"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const OWNER = "fayhabldg@gmail.com";
+const DOMAIN = "@alfayha.github.io";
+
+const $ = (id) => document.getElementById(id);
+const show = (id, on) => $(id).classList.toggle("hidden", !on);
+
+function setMsg(id, text, kind) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = "msg" + (kind ? " " + kind : "");
+}
+
+function toEmail(s) {
+  const t = s.trim().toLowerCase();
+  return t.includes("@") ? t : t + DOMAIN;
+}
+function shortName(email) {
+  return email.endsWith(DOMAIN) ? email.slice(0, -DOMAIN.length) : email;
+}
+
+function dbError(e) {
+  if (e.code === "permission-denied") return "المخزن رفض الدخول (permission-denied). هذا الحساب ليس معه مفتاح.";
+  if (e.code === "unavailable") return "لا يوجد اتصال بالمخزن. تأكد من الإنترنت.";
+  return "حدث خطأ: " + (e.code || e.message);
+}
+
+function geoErrorText(err) {
+  return err.code === 1 ? "لم يُسمح بقراءة الموقع. اسمح للموقع من إعدادات المتصفح."
+       : err.code === 2 ? "تعذّر تحديد الموقع. تأكد أن GPS يعمل."
+       : "انتهى الوقت قبل قراءة الموقع. حاول مرة أخرى.";
+}
+const GEO_OPTS = { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 };
+
+/* ---------- الدخول وتحديد الشاشة ---------- */
+const BOXES = ["loginBox", "homeBox", "engBox", "noAccBox"];
+function showOnly(id) { BOXES.forEach((b) => show(b, b === id)); }
+
+onAuthStateChanged(auth, async (user) => {
+  show("loading", false);
+  if (!user) { showOnly("loginBox"); return; }
+  const email = (user.email || "").toLowerCase();
+
+  if (email === OWNER) {
+    showOnly("homeBox");
+    $("who").textContent = "مرحباً، دخلت بحساب: " + email;
+    setMsg("geoMsg", "");
+    setMsg("dbMsg", "");
+    closeSiteGeo();
+    closeAccount();
+    loadSites();
+    loadPeople();
+    return;
+  }
+
+  try {
+    const snap = await getDoc(doc(db, "accounts", email));
+    if (!snap.exists()) {
+      $("noAccMsg").textContent = "الحساب «" + shortName(email) + "» لم يُربط باسم بعد. راجع صاحب الشركة.";
+      showOnly("noAccBox");
+      return;
+    }
+    $("engWho").textContent = "مرحباً، " + (snap.data().name || shortName(email));
+    showOnly("engBox");
+    loadEngSites();
+  } catch (e) {
+    $("noAccMsg").textContent = dbError(e);
+    showOnly("noAccBox");
+  }
+});
+
+function loginError(code) {
+  switch (code) {
+    case "auth/invalid-email": return "اسم الدخول غير صحيح.";
+    case "auth/missing-password": return "اكتب كلمة المرور.";
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found": return "اسم الدخول أو كلمة المرور غير صحيحة.";
+    case "auth/user-disabled": return "هذا الحساب موقوف. راجع صاحب الشركة.";
+    case "auth/too-many-requests": return "محاولات كثيرة. انتظر قليلاً ثم حاول.";
+    case "auth/network-request-failed": return "لا يوجد اتصال بالإنترنت.";
+    case "auth/unauthorized-domain": return "هذا العنوان غير مسموح له بالدخول (unauthorized-domain).";
+    default: return "تعذّر الدخول: " + code;
+  }
+}
+
+async function login() {
+  const name = $("email").value.trim();
+  const pass = $("pass").value;
+  if (!name || !pass) { setMsg("msg", "اكتب اسم الدخول وكلمة المرور.", "err"); return; }
+  $("loginBtn").disabled = true;
+  setMsg("msg", "");
+  try {
+    await signInWithEmailAndPassword(auth, toEmail(name), pass);
+    $("pass").value = "";
+  } catch (e) {
+    setMsg("msg", loginError(e.code), "err");
+  }
+  $("loginBtn").disabled = false;
+}
+
+$("loginBtn").addEventListener("click", login);
+$("pass").addEventListener("keydown", (e) => { if (e.key === "Enter") login(); });
+document.querySelectorAll(".logout").forEach((b) => b.addEventListener("click", () => signOut(auth)));
+
+/* ---------- بناء الصفوف ---------- */
+function makeRow(name, tag, under, action, onDelete) {
+  const row = document.createElement("div");
+  row.className = "row";
+  const n = document.createElement("span");
+  n.className = "name";
+  n.textContent = name;
+  if (under) {
+    const u = document.createElement("span");
+    u.className = "under" + (under.set ? " set" : "");
+    u.textContent = under.text;
+    n.appendChild(u);
+  }
+  row.appendChild(n);
+  if (tag) {
+    const t = document.createElement("span");
+    t.className = "tag";
+    t.textContent = tag;
+    row.appendChild(t);
+  }
+  if (action) {
+    const p = document.createElement("button");
+    p.className = "act";
+    p.textContent = action.icon;
+    p.setAttribute("aria-label", action.label + " " + name);
+    p.addEventListener("click", action.fn);
+    row.appendChild(p);
+  }
+  if (onDelete) {
+    const x = document.createElement("button");
+    x.className = "x";
+    x.textContent = "×";
+    x.setAttribute("aria-label", "حذف " + name);
+    x.addEventListener("click", onDelete);
+    row.appendChild(x);
+  }
+  return row;
+}
+
+function emptyRow(text) {
+  const d = document.createElement("div");
+  d.className = "empty";
+  d.textContent = text;
+  return d;
+}
+
+async function loadList(coll, listId, countId, emptyText, build) {
+  const box = $(listId);
+  box.replaceChildren(emptyRow("جارٍ التحميل..."));
+  try {
+    const snap = await getDocs(query(collection(db, coll), orderBy("order")));
+    if (countId) $(countId).textContent = snap.size;
+    box.replaceChildren();
+    if (snap.empty) { box.appendChild(emptyRow(emptyText)); return; }
+    snap.forEach((d) => box.appendChild(build(d.id, d.data())));
+  } catch (e) {
+    box.replaceChildren(emptyRow(dbError(e)));
+  }
+}
+
+function hasGeo(v) { return typeof v.lat === "number" && typeof v.lng === "number"; }
+function geoUnder(v) {
+  return hasGeo(v) ? { set: true, text: "📍 محدد - الحد " + (v.radius || 200) + " متر" }
+                   : { set: false, text: "لم يُحدد موقعه بعد" };
+}
+
+/* ---------- المواقع (صاحب الشركة) ---------- */
+function loadSites() {
+  return loadList("sites", "sitesList", "sitesCount", "لا توجد مواقع بعد.", (id, v) =>
+    makeRow(v.name, v.project ? "مشروع" : "عام", geoUnder(v),
+      { icon: "📍", label: "تحديد موقع", fn: () => openSiteGeo(id, v) },
+      async () => {
+        if (!confirm("حذف «" + v.name + "»؟")) return;
+        try { await deleteDoc(doc(db, "sites", id)); loadSites(); }
+        catch (e) { setMsg("dbMsg", dbError(e), "err"); }
+      }));
+}
+
+$("siteAdd").addEventListener("click", async () => {
+  const name = $("siteName").value.trim();
+  if (!name) { setMsg("dbMsg", "اكتب اسم الموقع.", "err"); return; }
+  $("siteAdd").disabled = true;
+  try {
+    await addDoc(collection(db, "sites"),
+      { name, project: $("siteProject").checked, start: "", end: "", order: Date.now() });
+    $("siteName").value = "";
+    setMsg("dbMsg", "");
+    await loadSites();
+  } catch (e) { setMsg("dbMsg", dbError(e), "err"); }
+  $("siteAdd").disabled = false;
+});
+
+/* ---------- المواقع (المهندس: عرض فقط) ---------- */
+function loadEngSites() {
+  return loadList("sites", "engSites", null, "لا توجد مواقع بعد.", (id, v) =>
+    makeRow(v.name, v.project ? "مشروع" : "عام", geoUnder(v), null, null));
+}
+
+/* ---------- الأشخاص وحساباتهم ---------- */
+function loadPeople() {
+  return loadList("people", "peopleList", "peopleCount", "لا يوجد أشخاص بعد.", (id, v) =>
+    makeRow(v.name, v.job || "-",
+      v.account ? { set: true, text: "🔑 اسم الدخول: " + shortName(v.account) }
+                : { set: false, text: "بلا حساب دخول" },
+      { icon: "🔑", label: "حساب", fn: () => openAccount(id, v) },
+      async () => {
+        if (!confirm("حذف «" + v.name + "»؟")) return;
+        try {
+          const batch = writeBatch(db);
+          if (v.account) batch.delete(doc(db, "accounts", v.account));
+          batch.delete(doc(db, "people", id));
+          await batch.commit();
+          loadPeople();
+        } catch (e) { setMsg("dbMsg", dbError(e), "err"); }
+      }));
+}
+
+$("personAdd").addEventListener("click", async () => {
+  const name = $("personName").value.trim();
+  if (!name) { setMsg("dbMsg", "اكتب اسم الشخص.", "err"); return; }
+  $("personAdd").disabled = true;
+  try {
+    await addDoc(collection(db, "people"),
+      { name, job: $("personJob").value, order: Date.now() });
+    $("personName").value = "";
+    setMsg("dbMsg", "");
+    await loadPeople();
+  } catch (e) { setMsg("dbMsg", dbError(e), "err"); }
+  $("personAdd").disabled = false;
+});
+
+let akPerson = null;
+
+function openAccount(id, v) {
+  akPerson = { id, name: v.name, job: v.job || "", account: v.account || "" };
+  $("akTitle").textContent = "حساب: " + v.name;
+  $("akInput").value = v.account ? shortName(v.account) : "";
+  show("akRemove", !!v.account);
+  setMsg("akMsg", "");
+  show("akBox", true);
+  $("akBox").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+function closeAccount() { akPerson = null; show("akBox", false); }
+$("akCancel").addEventListener("click", closeAccount);
+
+$("akSave").addEventListener("click", async () => {
+  if (!akPerson) return;
+  const raw = $("akInput").value.trim();
+  if (!raw) { setMsg("akMsg", "اكتب اسم الدخول.", "err"); return; }
+  const email = toEmail(raw);
+  if (!/^[a-z0-9._-]+@[a-z0-9.-]+\.[a-z]+$/.test(email)) {
+    setMsg("akMsg", "اسم الدخول يكون بأحرف إنجليزية صغيرة وأرقام فقط، بلا مسافات.", "err"); return;
+  }
+  if (email === OWNER) { setMsg("akMsg", "هذا حساب صاحب الشركة.", "err"); return; }
+  $("akSave").disabled = true;
+  try {
+    const taken = await getDoc(doc(db, "accounts", email));
+    if (taken.exists() && taken.data().personId !== akPerson.id) {
+      setMsg("akMsg", "هذا الاسم مربوط بشخص آخر: " + (taken.data().name || ""), "err");
+      $("akSave").disabled = false;
+      return;
+    }
+    const batch = writeBatch(db);
+    if (akPerson.account && akPerson.account !== email) batch.delete(doc(db, "accounts", akPerson.account));
+    batch.set(doc(db, "accounts", email),
+      { personId: akPerson.id, name: akPerson.name, job: akPerson.job, role: "engineer" });
+    batch.update(doc(db, "people", akPerson.id), { account: email });
+    await batch.commit();
+    akPerson.account = email;
+    show("akRemove", true);
+    setMsg("akMsg", "تم الربط. يدخل الآن باسم: " + shortName(email), "ok");
+    loadPeople();
+  } catch (e) { setMsg("akMsg", dbError(e), "err"); }
+  $("akSave").disabled = false;
+});
+
+$("akRemove").addEventListener("click", async () => {
+  if (!akPerson || !akPerson.account) return;
+  if (!confirm("إلغاء ربط الحساب «" + shortName(akPerson.account) + "»؟ لن يستطيع صاحبه رؤية شيء.")) return;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, "accounts", akPerson.account));
+    batch.update(doc(db, "people", akPerson.id), { account: "" });
+    await batch.commit();
+    closeAccount();
+    loadPeople();
+  } catch (e) { setMsg("akMsg", dbError(e), "err"); }
+});
+
+/* ---------- موقع المشروع وحد المسافة ---------- */
+let sgSiteId = null;
+
+function toAsciiDigits(s) {
+  return s.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660))
+          .replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x06F0))
+          .replace(/٫/g, ".").replace(/،/g, ",");
+}
+
+function parseLatLng(raw) {
+  const t = toAsciiDigits(raw).trim();
+  const num = "(-?\\d+(?:\\.\\d+)?)";
+  const m = t.match(new RegExp("!3d" + num + "!4d" + num))
+    || t.match(new RegExp("[?&](?:q|query|ll|destination)=" + num + "(?:,|%2C)\\s*" + num, "i"))
+    || t.match(new RegExp("@" + num + "," + num))
+    || t.match(new RegExp("^\\(?\\s*" + num + "\\s*[,\\s]\\s*" + num + "\\s*\\)?$"));
+  if (!m) return null;
+  return { lat: Number(m[1]), lng: Number(m[2]) };
+}
+
+function openSiteGeo(id, v) {
+  sgSiteId = id;
+  $("sgTitle").textContent = "موقع: " + v.name;
+  $("sgInput").value = hasGeo(v) ? v.lat + ", " + v.lng : "";
+  $("sgRadius").value = v.radius || 200;
+  setMsg("sgMsg", "");
+  show("sgBox", true);
+  $("sgBox").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+function closeSiteGeo() { sgSiteId = null; show("sgBox", false); }
+$("sgCancel").addEventListener("click", closeSiteGeo);
+
+$("sgHere").addEventListener("click", () => {
+  if (!navigator.geolocation) { setMsg("sgMsg", "هذا المتصفح لا يدعم قراءة الموقع.", "err"); return; }
+  setMsg("sgMsg", "جارٍ قراءة موقعك...");
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      $("sgInput").value = pos.coords.latitude.toFixed(6) + ", " + pos.coords.longitude.toFixed(6);
+      setMsg("sgMsg", "قُرئ موقعك بدقة " + Math.round(pos.coords.accuracy) + " متر. اضغط «حفظ» فقط إن كنت واقفاً في المشروع.", "ok");
+    },
+    (err) => setMsg("sgMsg", geoErrorText(err), "err"),
+    GEO_OPTS
+  );
+});
+
+$("sgSave").addEventListener("click", async () => {
+  if (!sgSiteId) return;
+  const raw = $("sgInput").value;
+  if (/goo\.gl|maps\.app/i.test(raw)) {
+    setMsg("sgMsg", "هذا رابط قصير لا يحمل الإحداثيات. في خرائط Google اضغط مطولاً على مكان المشروع، ثم انسخ الرقمين اللذين يظهران (مثل 25.3463, 55.4209) والصقهما هنا.", "err");
+    return;
+  }
+  const p = parseLatLng(raw);
+  if (!p) { setMsg("sgMsg", "لم أفهم الإحداثيات. الشكل الصحيح: 25.3463, 55.4209", "err"); return; }
+  if (p.lat < 22 || p.lat > 27 || p.lng < 51 || p.lng > 57) {
+    setMsg("sgMsg", "هذه الإحداثيات خارج الإمارات. تأكد من الرقمين ومن ترتيبهما.", "err");
+    return;
+  }
+  const radius = Math.round(Number(toAsciiDigits($("sgRadius").value)));
+  if (!(radius >= 50 && radius <= 2000)) {
+    setMsg("sgMsg", "حد المسافة يكون بين 50 و2000 متر.", "err");
+    return;
+  }
+  $("sgSave").disabled = true;
+  try {
+    await updateDoc(doc(db, "sites", sgSiteId), { lat: p.lat, lng: p.lng, radius });
+    const el = $("sgMsg");
+    el.className = "msg ok";
+    el.textContent = "تم الحفظ. ";
+    const a = document.createElement("a");
+    a.href = "https://www.google.com/maps?q=" + p.lat + "," + p.lng;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = "تحقق من النقطة على الخريطة";
+    el.appendChild(a);
+    loadSites();
+  } catch (e) { setMsg("sgMsg", dbError(e), "err"); }
+  $("sgSave").disabled = false;
+});
+
+/* ---------- تجربة الموقع GPS ---------- */
+$("geoBtn").addEventListener("click", () => {
+  if (!navigator.geolocation) {
+    setMsg("geoMsg", "هذا المتصفح لا يدعم قراءة الموقع.", "err");
+    return;
+  }
+  setMsg("geoMsg", "جارٍ قراءة الموقع...");
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const lat = pos.coords.latitude.toFixed(6);
+      const lng = pos.coords.longitude.toFixed(6);
+      const acc = Math.round(pos.coords.accuracy);
+      const el = $("geoMsg");
+      el.className = "msg ok";
+      el.textContent = "الإحداثيات: " + lat + " , " + lng + " - الدقة: " + acc + " متر. ";
+      const a = document.createElement("a");
+      a.href = "https://www.google.com/maps?q=" + lat + "," + lng;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = "افتح في خرائط Google";
+      el.appendChild(a);
+    },
+    (err) => setMsg("geoMsg", geoErrorText(err), "err"),
+    GEO_OPTS
+  );
+});
+</script>
+</body>
+</html>
