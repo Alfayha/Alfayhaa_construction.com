@@ -1,12 +1,79 @@
+
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>شركة الفيحاء لمقاولات البناء</title>
+<style>
+body{font-family:sans-serif;background:#F2F4F1;margin:0;padding:24px;color:#1B2220}
+.card{max-width:380px;margin:40px auto;background:#fff;border-radius:14px;padding:22px;border:1px solid #D9DFDB}
+h1{font-size:20px;margin:0 0 16px;text-align:center}
+label{display:block;font-size:14px;margin:12px 0 4px}
+input{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #D9DFDB;border-radius:10px}
+button{width:100%;margin-top:16px;padding:13px;font-size:16px;font-weight:700;border:0;border-radius:10px;background:#C9480C;color:#fff}
+#msg{color:#C92A2A;font-size:14px;margin-top:12px;text-align:center;min-height:20px}
+[hidden]{display:none}
+</style>
 </head>
-<body style="font-family:sans-serif;text-align:center;padding:40px">
-<h1>شركة الفيحاء لمقاولات البناء ذ م م</h1>
-<p>الموقع قيد الإنشاء</p>
+<body>
+<div class="card">
+  <h1>شركة الفيحاء لمقاولات البناء ذ م م</h1>
+  <div id="loading">جارٍ التحميل…</div>
+  <form id="loginBox" hidden>
+    <label for="email">البريد الإلكتروني</label>
+    <input id="email" type="email" autocomplete="username" dir="ltr" required>
+    <label for="pass">كلمة المرور</label>
+    <input id="pass" type="password" autocomplete="current-password" dir="ltr" required>
+    <button type="submit" id="loginBtn">دخول</button>
+    <div id="msg"></div>
+  </form>
+  <div id="homeBox" hidden>
+    <p style="text-align:center">مرحباً، دخلت بحساب:<br><b id="who" dir="ltr"></b></p>
+    <p style="text-align:center;color:#5D6965">الموقع قيد الإنشاء</p>
+    <button type="button" id="logoutBtn">خروج</button>
+  </div>
+</div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCcEMWdtk8voP-MKTOpIefXrDA_5ggpb84",
+  authDomain: "alfayha-94d1d.firebaseapp.com",
+  projectId: "alfayha-94d1d",
+  storageBucket: "alfayha-94d1d.firebasestorage.app",
+  messagingSenderId: "414711025556",
+  appId: "1:414711025556:web:2e23e6cc5b3098e07a8981"
+};
+const auth = getAuth(initializeApp(firebaseConfig));
+const $ = id => document.getElementById(id);
+
+onAuthStateChanged(auth, user => {
+  $("loading").hidden = true;
+  $("loginBox").hidden = !!user;
+  $("homeBox").hidden = !user;
+  if (user) $("who").textContent = user.email;
+});
+
+$("loginBox").addEventListener("submit", async e => {
+  e.preventDefault();
+  $("msg").textContent = "";
+  $("loginBtn").disabled = true;
+  try {
+    await signInWithEmailAndPassword(auth, $("email").value.trim(), $("pass").value);
+  } catch (err) {
+    const c = err.code || "";
+    $("msg").textContent =
+      c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found") ? "البريد أو كلمة المرور غير صحيحة." :
+      c.includes("too-many-requests") ? "محاولات كثيرة. انتظر قليلاً ثم حاول." :
+      c.includes("network") ? "تحقق من الاتصال بالإنترنت." :
+      "تعذّر الدخول: " + c;
+  }
+  $("loginBtn").disabled = false;
+});
+
+$("logoutBtn").addEventListener("click", () => signOut(auth));
+</script>
 </body>
 </html>
