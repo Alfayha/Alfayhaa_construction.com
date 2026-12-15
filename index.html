@@ -1,37 +1,192 @@
-rules_version = '2';
 
-service cloud.firestore {
-  match /databases/{database}/documents {
-
-    function signedIn() {
-      return request.auth != null;
-    }
-
-    function myEmail() {
-      return request.auth.token.email;
-    }
-
-    function isOwner() {
-      return signedIn() && myEmail() == 'fayhabldg@gmail.com';
-    }
-
-    function hasAccount() {
-      return signedIn()
-        && exists(/databases/$(database)/documents/accounts/$(myEmail()));
-    }
-
-    match /accounts/{email} {
-      allow read: if isOwner() || (signedIn() && email == myEmail());
-      allow write: if isOwner();
-    }
-
-    match /sites/{siteId} {
-      allow read: if isOwner() || hasAccount();
-      allow write: if isOwner();
-    }
-
-    match /{document=**} {
-      allow read, write: if isOwner();
-    }
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>شركة الفيحاء لمقاولات البناء</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 16px;
+    display: flex; align-items: flex-start; justify-content: center;
+    background: #f4f1ee; color: #222;
+    font-family: system-ui, "Segoe UI", Tahoma, Arial, sans-serif;
   }
+  .card {
+    width: 100%; max-width: 460px; background: #fff;
+    border-radius: 14px; padding: 24px 20px; margin: 16px 0;
+    box-shadow: 0 4px 18px rgba(0,0,0,.08);
+    border-top: 6px solid #C9480C;
+  }
+  h1 { margin: 0 0 4px; font-size: 20px; color: #C9480C; text-align: center; }
+  h2 { margin: 26px 0 8px; font-size: 17px; color: #C9480C; }
+  h3 { margin: 0 0 4px; font-size: 16px; }
+  .sub { margin: 0 0 20px; font-size: 13px; color: #777; text-align: center; }
+  label { display: block; margin: 12px 0 6px; font-size: 14px; }
+  input, select {
+    width: 100%; padding: 12px; font-size: 16px; font-family: inherit;
+    border: 1px solid #ccc; border-radius: 8px; background: #fff;
+  }
+  input.ltr { direction: ltr; text-align: left; }
+  button {
+    width: 100%; margin-top: 12px; padding: 13px; font-size: 16px; font-family: inherit;
+    border: 0; border-radius: 8px; background: #C9480C; color: #fff; cursor: pointer;
+  }
+  button:disabled { opacity: .6; }
+  button.second { background: #fff; color: #C9480C; border: 1px solid #C9480C; }
+  button.plain { background: #eee; color: #333; }
+  .msg { min-height: 20px; margin-top: 10px; font-size: 14px; line-height: 1.7; }
+  .err { color: #b00020; }
+  .ok { color: #1b6e2d; }
+  .hidden { display: none; }
+  .who { text-align: center; line-height: 1.8; }
+  a { color: #C9480C; }
+  .list { border: 1px solid #eee; border-radius: 8px; font-size: 15px; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #eee; }
+  .row:last-child { border-bottom: 0; }
+  .row .name { flex: 1; min-width: 0; }
+  .row .under { display: block; margin-top: 3px; font-size: 12px; color: #888; direction: rtl; }
+  .row .under.set { color: #1b6e2d; }
+  .tag { font-size: 12px; color: #666; background: #f1ece8; border-radius: 10px; padding: 2px 9px; white-space: nowrap; }
+  .row button.x, .row button.act { width: 36px; margin: 0; padding: 5px 0; font-size: 17px; background: #fff; }
+  .row button.x { color: #b00020; border: 1px solid #e3c5c5; }
+  .row button.act { border: 1px solid #C9480C; }
+  .empty { padding: 12px; color: #888; font-size: 14px; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
+  .check input { width: 20px; height: 20px; }
+  .panel { margin-top: 12px; padding: 14px 12px; border: 2px solid #C9480C; border-radius: 10px; background: #fff8f4; }
+  .hint { margin: 6px 0 0; font-size: 12px; color: #777; line-height: 1.6; }
+  hr { border: 0; border-top: 1px solid #eee; margin: 26px 0 6px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>شركة الفيحاء لمقاولات البناء</h1>
+  <p class="sub">الموقع الجديد - قيد الإنشاء</p>
+
+  <div id="loading">جارٍ التحميل...</div>
+
+  <!-- الدخول -->
+  <div id="loginBox" class="hidden">
+    <label for="email">اسم الدخول</label>
+    <input id="email" class="ltr" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
+    <p class="hint">المهندسون: الاسم القصير فقط، مثل salah</p>
+    <label for="pass">كلمة المرور</label>
+    <input id="pass" class="ltr" type="password" autocomplete="current-password">
+    <button id="loginBtn">دخول</button>
+    <div id="msg" class="msg err"></div>
+  </div>
+
+  <!-- شاشة صاحب الشركة -->
+  <div id="homeBox" class="hidden">
+    <p id="who" class="who"></p>
+    <div id="dbMsg" class="msg"></div>
+
+    <h2>المواقع (<span id="sitesCount">0</span>)</h2>
+    <div id="sitesList" class="list"></div>
+
+    <div id="sgBox" class="panel hidden">
+      <h3 id="sgTitle"></h3>
+      <label for="sgInput">إحداثيات الموقع</label>
+      <input id="sgInput" class="ltr" type="text" placeholder="25.3463, 55.4209">
+      <p class="hint">الصق الإحداثيات المنسوخة من خرائط Google، أو اضغط الزر التالي إن كنت واقفاً في الموقع.</p>
+      <button id="sgHere" class="second">استخدم موقعي الآن</button>
+      <label for="sgRadius">حد المسافة حول الموقع (بالمتر)</label>
+      <input id="sgRadius" class="ltr" type="number" inputmode="numeric" min="50" max="2000" value="200">
+      <button id="sgSave">حفظ موقع المشروع</button>
+      <button id="sgCancel" class="plain">إلغاء</button>
+      <div id="sgMsg" class="msg"></div>
+    </div>
+
+    <label for="siteName">إضافة موقع جديد</label>
+    <input id="siteName" type="text" placeholder="اسم الموقع">
+    <div class="check"><input id="siteProject" type="checkbox" checked><label for="siteProject" style="margin:0">مشروع بناء (له تقدم عمل)</label></div>
+    <button id="siteAdd" class="second">إضافة الموقع</button>
+
+    <h2>الأشخاص (<span id="peopleCount">0</span>)</h2>
+    <div id="peopleList" class="list"></div>
+
+    <div id="akBox" class="panel hidden">
+      <h3 id="akTitle"></h3>
+      <label for="akInput">اسم الدخول لهذا الشخص</label>
+      <input id="akInput" class="ltr" type="text" autocapitalize="none" spellcheck="false" placeholder="salah">
+      <p class="hint">نفس الاسم الذي أنشأته في Firebase، بدون ما بعد علامة @.</p>
+      <button id="akSave">ربط الحساب</button>
+      <button id="akRemove" class="second">إلغاء الربط</button>
+      <button id="akCancel" class="plain">إغلاق</button>
+      <div id="akMsg" class="msg"></div>
+    </div>
+
+    <label for="personName">إضافة شخص جديد</label>
+    <input id="personName" type="text" placeholder="الاسم">
+    <label for="personJob">الوظيفة</label>
+    <select id="personJob">
+      <option>مهندس</option>
+      <option>مشرف</option>
+      <option>محاسب</option>
+      <option>مدير</option>
+    </select>
+    <button id="personAdd" class="second">إضافة الشخص</button>
+
+    <hr>
+    <button id="geoBtn">اقرأ موقعي الآن</button>
+    <div id="geoMsg" class="msg"></div>
+
+    <button class="logout plain">خروج</button>
+  </div>
+
+  <!-- شاشة المهندس -->
+  <div id="engBox" class="hidden">
+    <p id="engWho" class="who"></p>
+    <h2>مواقع الشركة</h2>
+    <div id="engSites" class="list"></div>
+    <p class="hint">زر «سجّل حضوري» يُضاف هنا في الخطوة القادمة.</p>
+    <button class="logout plain">خروج</button>
+  </div>
+
+  <!-- حساب غير مربوط -->
+  <div id="noAccBox" class="hidden">
+    <p id="noAccMsg" class="who err"></p>
+    <button class="logout plain">خروج</button>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, collection, doc, getDoc, getDocs, addDoc, updateDoc, deleteDoc, writeBatch, query, orderBy }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCcEMWdtk8voP-MKTOpIefXrDA_5ggpb84",
+  authDomain: "alfayha-94d1d.firebaseapp.com",
+  projectId: "alfayha-94d1d",
+  storageBucket: "alfayha-94d1d.firebasestorage.app",
+  messagingSenderId: "414711025556",
+  appId: "1:414711025556:web:2e23e6cc5b3098e07a8981"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const OWNER = "fayhabldg@gmail.com";
+const DOMAIN = "@alfayha.github.io";
+
+const $ = (id) => document.getElementById(id);
+const show = (id, on) => $(id).classList.toggle("hidden", !on);
+
+function setMsg(id, text, kind) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = "msg" + (kind ? " " + kind : "");
 }
+
+function toEmail(s) {
+  const t = s.trim().toLowerCase();
+  return t.includes("@") ? t : t + DOMAIN;
+}
+function shortName(email) {
+  return
