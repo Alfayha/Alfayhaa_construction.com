@@ -9,36 +9,51 @@
   * { box-sizing: border-box; }
   body {
     margin: 0; min-height: 100vh; padding: 16px;
-    display: flex; align-items: center; justify-content: center;
+    display: flex; align-items: flex-start; justify-content: center;
     background: #f4f1ee; color: #222;
     font-family: system-ui, "Segoe UI", Tahoma, Arial, sans-serif;
   }
   .card {
-    width: 100%; max-width: 420px; background: #fff;
-    border-radius: 14px; padding: 24px 20px;
+    width: 100%; max-width: 460px; background: #fff;
+    border-radius: 14px; padding: 24px 20px; margin: 16px 0;
     box-shadow: 0 4px 18px rgba(0,0,0,.08);
     border-top: 6px solid #C9480C;
   }
   h1 { margin: 0 0 4px; font-size: 20px; color: #C9480C; text-align: center; }
+  h2 { margin: 26px 0 8px; font-size: 17px; color: #C9480C; }
   .sub { margin: 0 0 20px; font-size: 13px; color: #777; text-align: center; }
   label { display: block; margin: 12px 0 6px; font-size: 14px; }
-  input {
-    width: 100%; padding: 12px; font-size: 16px;
-    border: 1px solid #ccc; border-radius: 8px; direction: ltr; text-align: left;
+  input, select, textarea {
+    width: 100%; padding: 12px; font-size: 16px; font-family: inherit;
+    border: 1px solid #ccc; border-radius: 8px; background: #fff;
   }
+  input.ltr, textarea.ltr { direction: ltr; text-align: left; }
+  textarea { min-height: 120px; font-size: 13px; }
   button {
-    width: 100%; margin-top: 14px; padding: 13px; font-size: 16px;
+    width: 100%; margin-top: 12px; padding: 13px; font-size: 16px; font-family: inherit;
     border: 0; border-radius: 8px; background: #C9480C; color: #fff; cursor: pointer;
   }
   button:disabled { opacity: .6; }
   button.second { background: #fff; color: #C9480C; border: 1px solid #C9480C; }
   button.plain { background: #eee; color: #333; }
-  .msg { min-height: 20px; margin-top: 12px; font-size: 14px; line-height: 1.7; }
+  .msg { min-height: 20px; margin-top: 10px; font-size: 14px; line-height: 1.7; }
   .err { color: #b00020; }
   .ok { color: #1b6e2d; }
   .hidden { display: none; }
   #who { text-align: center; line-height: 1.8; }
   a { color: #C9480C; }
+  .list { border: 1px solid #eee; border-radius: 8px; font-size: 15px; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #eee; }
+  .row:last-child { border-bottom: 0; }
+  .row .name { flex: 1; }
+  .tag { font-size: 12px; color: #666; background: #f1ece8; border-radius: 10px; padding: 2px 9px; white-space: nowrap; }
+  .row button.x { width: 34px; margin: 0; padding: 4px 0; font-size: 18px; background: #fff; color: #b00020; border: 1px solid #e3c5c5; }
+  .empty { padding: 12px; color: #888; font-size: 14px; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
+  .check input { width: 20px; height: 20px; }
+  details { margin-top: 26px; border: 1px dashed #ccc; border-radius: 8px; padding: 10px 12px; }
+  summary { cursor: pointer; color: #555; font-size: 15px; }
+  hr { border: 0; border-top: 1px solid #eee; margin: 26px 0 6px; }
 </style>
 </head>
 <body>
@@ -50,21 +65,48 @@
 
   <div id="loginBox" class="hidden">
     <label for="email">البريد الإلكتروني</label>
-    <input id="email" type="email" autocomplete="username" autocapitalize="none">
+    <input id="email" class="ltr" type="email" autocomplete="username" autocapitalize="none">
     <label for="pass">كلمة المرور</label>
-    <input id="pass" type="password" autocomplete="current-password">
+    <input id="pass" class="ltr" type="password" autocomplete="current-password">
     <button id="loginBtn">دخول</button>
     <div id="msg" class="msg err"></div>
   </div>
 
   <div id="homeBox" class="hidden">
     <p id="who"></p>
+    <div id="dbMsg" class="msg"></div>
 
+    <h2>المواقع (<span id="sitesCount">0</span>)</h2>
+    <div id="sitesList" class="list"></div>
+    <label for="siteName">إضافة موقع جديد</label>
+    <input id="siteName" type="text" placeholder="اسم الموقع">
+    <div class="check"><input id="siteProject" type="checkbox" checked><label for="siteProject" style="margin:0">مشروع بناء (له تقدم عمل)</label></div>
+    <button id="siteAdd" class="second">إضافة الموقع</button>
+
+    <h2>الأشخاص (<span id="peopleCount">0</span>)</h2>
+    <div id="peopleList" class="list"></div>
+    <label for="personName">إضافة شخص جديد</label>
+    <input id="personName" type="text" placeholder="الاسم">
+    <label for="personJob">الوظيفة</label>
+    <select id="personJob">
+      <option>مهندس</option>
+      <option>مشرف</option>
+      <option>محاسب</option>
+      <option>مدير</option>
+    </select>
+    <button id="personAdd" class="second">إضافة الشخص</button>
+
+    <details>
+      <summary>استيراد من التطبيق القديم</summary>
+      <label for="importText">الصق النص هنا كما هو</label>
+      <textarea id="importText" class="ltr"></textarea>
+      <button id="importBtn">استيراد</button>
+      <div id="importMsg" class="msg"></div>
+    </details>
+
+    <hr>
     <button id="geoBtn">اقرأ موقعي الآن</button>
     <div id="geoMsg" class="msg"></div>
-
-    <button id="dbBtn" class="second">جرّب المخزن</button>
-    <div id="dbMsg" class="msg"></div>
 
     <button id="logoutBtn" class="plain">خروج</button>
   </div>
@@ -74,7 +116,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, setDoc, getDoc, serverTimestamp }
+import { getFirestore, collection, doc, getDocs, addDoc, deleteDoc, writeBatch, query, orderBy }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -99,6 +141,12 @@ function setMsg(id, text, kind) {
   el.className = "msg" + (kind ? " " + kind : "");
 }
 
+function dbError(e) {
+  if (e.code === "permission-denied") return "المخزن رفض الدخول (permission-denied). هذا الحساب ليس معه مفتاح.";
+  if (e.code === "unavailable") return "لا يوجد اتصال بالمخزن. تأكد من الإنترنت.";
+  return "حدث خطأ: " + (e.code || e.message);
+}
+
 /* ---------- الدخول ---------- */
 onAuthStateChanged(auth, (user) => {
   show("loading", false);
@@ -108,6 +156,8 @@ onAuthStateChanged(auth, (user) => {
     $("who").textContent = "مرحباً، دخلت بحساب: " + user.email;
     setMsg("geoMsg", "");
     setMsg("dbMsg", "");
+    loadSites();
+    loadPeople();
   }
 });
 
@@ -144,6 +194,118 @@ $("loginBtn").addEventListener("click", login);
 $("pass").addEventListener("keydown", (e) => { if (e.key === "Enter") login(); });
 $("logoutBtn").addEventListener("click", () => signOut(auth));
 
+/* ---------- القوائم: المواقع والأشخاص ---------- */
+function makeRow(name, tag, onDelete) {
+  const row = document.createElement("div");
+  row.className = "row";
+  const n = document.createElement("span");
+  n.className = "name";
+  n.textContent = name;
+  const t = document.createElement("span");
+  t.className = "tag";
+  t.textContent = tag;
+  const x = document.createElement("button");
+  x.className = "x";
+  x.textContent = "×";
+  x.setAttribute("aria-label", "حذف " + name);
+  x.addEventListener("click", onDelete);
+  row.append(n, t, x);
+  return row;
+}
+
+function emptyRow(text) {
+  const d = document.createElement("div");
+  d.className = "empty";
+  d.textContent = text;
+  return d;
+}
+
+async function loadList(coll, listId, countId, emptyText, tagOf, reload) {
+  const box = $(listId);
+  box.replaceChildren(emptyRow("جارٍ التحميل..."));
+  try {
+    const snap = await getDocs(query(collection(db, coll), orderBy("order")));
+    $(countId).textContent = snap.size;
+    box.replaceChildren();
+    if (snap.empty) { box.appendChild(emptyRow(emptyText)); return; }
+    snap.forEach((d) => {
+      const v = d.data();
+      box.appendChild(makeRow(v.name, tagOf(v), async () => {
+        if (!confirm("حذف «" + v.name + "»؟")) return;
+        try { await deleteDoc(doc(db, coll, d.id)); reload(); }
+        catch (e) { setMsg("dbMsg", dbError(e), "err"); }
+      }));
+    });
+  } catch (e) {
+    box.replaceChildren(emptyRow(dbError(e)));
+  }
+}
+
+function loadSites() {
+  return loadList("sites", "sitesList", "sitesCount", "لا توجد مواقع بعد.",
+    (v) => v.project ? "مشروع" : "عام", loadSites);
+}
+function loadPeople() {
+  return loadList("people", "peopleList", "peopleCount", "لا يوجد أشخاص بعد.",
+    (v) => v.job || "-", loadPeople);
+}
+
+$("siteAdd").addEventListener("click", async () => {
+  const name = $("siteName").value.trim();
+  if (!name) { setMsg("dbMsg", "اكتب اسم الموقع.", "err"); return; }
+  $("siteAdd").disabled = true;
+  try {
+    await addDoc(collection(db, "sites"),
+      { name, project: $("siteProject").checked, start: "", end: "", order: Date.now() });
+    $("siteName").value = "";
+    setMsg("dbMsg", "");
+    await loadSites();
+  } catch (e) { setMsg("dbMsg", dbError(e), "err"); }
+  $("siteAdd").disabled = false;
+});
+
+$("personAdd").addEventListener("click", async () => {
+  const name = $("personName").value.trim();
+  if (!name) { setMsg("dbMsg", "اكتب اسم الشخص.", "err"); return; }
+  $("personAdd").disabled = true;
+  try {
+    await addDoc(collection(db, "people"),
+      { name, job: $("personJob").value, order: Date.now() });
+    $("personName").value = "";
+    setMsg("dbMsg", "");
+    await loadPeople();
+  } catch (e) { setMsg("dbMsg", dbError(e), "err"); }
+  $("personAdd").disabled = false;
+});
+
+/* ---------- الاستيراد من التطبيق القديم ---------- */
+$("importBtn").addEventListener("click", async () => {
+  let data;
+  try { data = JSON.parse($("importText").value); }
+  catch (e) { setMsg("importMsg", "النص غير مكتمل. انسخه كاملاً من أوله إلى آخره ثم الصقه.", "err"); return; }
+  const sites = Array.isArray(data.sites) ? data.sites : [];
+  const people = Array.isArray(data.people) ? data.people : [];
+  const good = (x) => x && typeof x.id === "string" && x.id && typeof x.name === "string" && x.name;
+  if (!sites.every(good) || !people.every(good) || sites.length + people.length === 0) {
+    setMsg("importMsg", "النص ليس بالشكل المتوقع.", "err"); return;
+  }
+  $("importBtn").disabled = true;
+  setMsg("importMsg", "جارٍ الاستيراد...");
+  try {
+    const batch = writeBatch(db);
+    sites.forEach((s, i) => batch.set(doc(db, "sites", s.id),
+      { name: s.name, project: !!s.project, start: s.start || "", end: s.end || "", order: i }));
+    people.forEach((p, i) => batch.set(doc(db, "people", p.id),
+      { name: p.name, job: p.job || "", order: i }));
+    await batch.commit();
+    $("importText").value = "";
+    setMsg("importMsg", "تم استيراد " + sites.length + " مواقع و" + people.length + " أشخاص.", "ok");
+    loadSites();
+    loadPeople();
+  } catch (e) { setMsg("importMsg", dbError(e), "err"); }
+  $("importBtn").disabled = false;
+});
+
 /* ---------- تجربة الموقع GPS ---------- */
 $("geoBtn").addEventListener("click", () => {
   if (!navigator.geolocation) {
@@ -174,34 +336,6 @@ $("geoBtn").addEventListener("click", () => {
     },
     { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
   );
-});
-
-/* ---------- تجربة المخزن (قاعدة البيانات) ---------- */
-$("dbBtn").addEventListener("click", async () => {
-  $("dbBtn").disabled = true;
-  setMsg("dbMsg", "جارٍ الحفظ في المخزن...");
-  try {
-    const ref = doc(db, "test", "first");
-    await setDoc(ref, {
-      text: "أول ورقة في مخزن الفيحاء",
-      by: auth.currentUser.email,
-      at: serverTimestamp()
-    });
-    const snap = await getDoc(ref);
-    const d = snap.data();
-    const when = d.at ? d.at.toDate().toLocaleString("ar-AE") : "";
-    setMsg("dbMsg",
-      "نجح الحفظ والقراءة. المكتوب في المخزن: «" + d.text + "» - بواسطة: " + d.by + " - " + when,
-      "ok");
-  } catch (e) {
-    const t = e.code === "permission-denied"
-      ? "المخزن رفض الدخول (permission-denied). هذا الحساب ليس معه مفتاح."
-      : e.code === "unavailable"
-      ? "لا يوجد اتصال بالمخزن. تأكد من الإنترنت."
-      : "حدث خطأ: " + (e.code || e.message);
-    setMsg("dbMsg", t, "err");
-  }
-  $("dbBtn").disabled = false;
 });
 </script>
 </body>
