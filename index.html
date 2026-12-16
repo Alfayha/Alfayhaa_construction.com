@@ -78,6 +78,14 @@
   .tag.m { background: #e3f1e6; color: #1b6e2d; }
   .tag.p { background: #e3ecf8; color: #2a5d9f; }
   .tag.a { background: #f8e3e6; color: #b00020; }
+  .bar { height: 7px; background: #eee; border-radius: 4px; margin-top: 6px; position: relative; overflow: hidden; }
+  .bar i { position: absolute; top: 0; bottom: 0; right: 0; background: #C9480C; border-radius: 4px; }
+  .bar b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #222; }
+  .tag.ahead { background: #e3f1e6; color: #1b6e2d; }
+  .tag.behind { background: #f8e3e6; color: #b00020; }
+  .tag.ontrack { background: #e3ecf8; color: #2a5d9f; }
+  .row.click { cursor: pointer; }
+  input[type=range] { padding: 0; }
   hr { border: 0; border-top: 1px solid #eee; margin: 26px 0 6px; }
 </style>
 </head>
@@ -230,6 +238,59 @@
     <div id="repMsg" class="msg"></div>
   </div>
 
+  <!-- تقدم العمل -->
+  <div id="progBox" class="hidden">
+    <h2>تقدم العمل</h2>
+    <div id="pgListWrap">
+      <div id="pgSum" class="msg"></div>
+      <div id="pgList" class="list"></div>
+      <p class="hint">الشريط البرتقالي = المنجز، والخط الأسود = المتوقع حتى اليوم حسب الجدول.</p>
+    </div>
+
+    <div id="pgDetail" class="hidden">
+      <button id="pgBack" class="plain">‹ كل المشاريع</button>
+      <h3 id="pgTitle" style="margin-top:14px"></h3>
+      <div id="pgInfo" class="msg"></div>
+      <div id="pgStages" class="list"></div>
+      <p class="hint">اضغط على أي مرحلة لتحديث نسبتها.</p>
+
+      <div id="pgEdit" class="panel hidden">
+        <h3 id="pgEditTitle"></h3>
+        <label for="pgPct">النسبة المنجزة: <b id="pgPctVal"></b></label>
+        <input id="pgPct" type="range" min="0" max="100" step="5">
+        <label for="pgNote">ملاحظة (اختياري)</label>
+        <input id="pgNote" type="text">
+        <button id="pgSave">حفظ التحديث</button>
+        <button id="pgCancel" class="plain">إلغاء</button>
+        <div id="pgMsg" class="msg"></div>
+      </div>
+
+      <h3 style="margin-top:16px">آخر التحديثات</h3>
+      <div id="pgLog" class="list"></div>
+
+      <details id="pgPlanWrap" class="hidden">
+        <summary>تعديل المشروع والمراحل</summary>
+        <label for="pgStart">تاريخ البدء</label>
+        <input id="pgStart" class="ltr" type="date">
+        <label for="pgEnd">تاريخ التسليم المتوقع</label>
+        <input id="pgEnd" class="ltr" type="date">
+        <label for="pgPlan">المراحل: كل مرحلة في سطر</label>
+        <textarea id="pgPlan" style="direction:rtl;text-align:right;font-size:14px;min-height:220px"></textarea>
+        <p class="hint">الشكل: اسم المرحلة | الوزن | أسبوع البداية | عدد الأسابيع. الوزن نصيب المرحلة من المشروع، ويُفضّل أن يكون مجموع الأوزان 100. الأسبوع 1 هو أسبوع بدء المشروع. إن تركت الأسابيع فارغة توزَّع المراحل تلقائياً بين البدء والتسليم حسب أوزانها.</p>
+        <button id="pgPlanSave">حفظ المشروع</button>
+        <div id="pgPlanMsg" class="msg"></div>
+      </details>
+    </div>
+
+    <details id="pgImportWrap" class="hidden">
+      <summary>استيراد المراحل والنسب من التطبيق القديم</summary>
+      <label for="pgImportFile">اختر الملف الذي أرسله لك Claude</label>
+      <input id="pgImportFile" type="file" accept=".json,application/json,text/plain">
+      <button id="pgImportBtn">استيراد</button>
+      <div id="pgImportMsg" class="msg"></div>
+    </details>
+  </div>
+
   <!-- قائمة العمال (صاحب الشركة) -->
   <div id="wkAdmin" class="hidden">
     <h2>العمال (<span id="waCount">0</span>)</h2>
@@ -331,21 +392,22 @@ function geoErrorText(err) {
 const GEO_OPTS = { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 };
 
 /* ---------- الدخول وتحديد الشاشة والأقسام ---------- */
-const BOXES = ["loginBox", "noAccBox", "attView", "homeBox", "engBox", "workBox", "repBox", "wkAdmin"];
+const BOXES = ["loginBox", "noAccBox", "progBox", "attView", "homeBox", "engBox", "workBox", "repBox", "wkAdmin"];
 function hideAll() { BOXES.forEach((b) => show(b, false)); }
 let ctx = null;   // { owner, full, email, name, personId, sites }
 
 const TAB_SETS = {
-  owner: [["att", "الحضور"], ["work", "دوام العمال"], ["rep", "تقرير الدوام"], ["workers", "العمال"], ["admin", "المواقع والأشخاص"]],
-  full: [["mine", "حضوري"], ["att", "الحضور"], ["work", "دوام العمال"], ["rep", "تقرير الدوام"]],
-  engineer: [["mine", "حضوري"], ["work", "دوام العمال"]]
+  owner: [["att", "الحضور"], ["work", "دوام العمال"], ["rep", "تقرير الدوام"], ["prog", "تقدم العمل"], ["workers", "العمال"], ["admin", "المواقع والأشخاص"]],
+  full: [["mine", "حضوري"], ["att", "الحضور"], ["work", "دوام العمال"], ["rep", "تقرير الدوام"], ["prog", "تقدم العمل"]],
+  engineer: [["mine", "حضوري"], ["work", "دوام العمال"], ["prog", "تقدم العمل"]]
 };
-const TAB_BOX = { att: "attView", work: "workBox", rep: "repBox", workers: "wkAdmin", admin: "homeBox", mine: "engBox" };
+const TAB_BOX = { prog: "progBox", att: "attView", work: "workBox", rep: "repBox", workers: "wkAdmin", admin: "homeBox", mine: "engBox" };
 const TAB_LOAD = {
   att: () => { $("attDate").value = $("attDate").value || todayStr(); loadAttendance(); },
   work: () => openWork(),
   rep: () => { $("repDate").value = $("repDate").value || todayStr(); loadReport(); },
   workers: () => loadWorkersAdmin(),
+  prog: () => loadProgress(),
   admin: () => { loadSites(); loadPeople(); },
   mine: () => { loadEngSites(); loadMyToday(); }
 };
@@ -1096,6 +1158,307 @@ $("waImportBtn").addEventListener("click", async () => {
     loadWorkersAdmin();
   } catch (e) { setMsg("waImportMsg", dbError(e), "err"); }
   $("waImportBtn").disabled = false;
+});
+
+/* ---------- تقدم العمل ---------- */
+const DAY = 864e5;
+let pg = { sites: [], prog: {}, cur: null, stage: null };
+
+function dms(str) { return Date.parse(str + "T00:00:00Z"); }
+function todayMs() { return dms(todayStr()); }
+
+/* الجدول: لكل مرحلة بداية ونهاية (بالأيام). من أسابيعها إن وُجدت كلها، وإلا توزيع تلقائي حسب الأوزان بين البدء والتسليم. */
+function planOf(site) {
+  const st = site.stages || [];
+  if (!site.start || !st.length) return null;
+  const S = dms(site.start);
+  if (st.every((x) => x.ws > 0 && x.wd > 0)) {
+    return { auto: false, items: st.map((x) => ({ id: x.id, a: S + (x.ws - 1) * 7 * DAY, b: S + (x.ws - 1 + x.wd) * 7 * DAY })) };
+  }
+  if (!site.end) return null;
+  const E = dms(site.end);
+  const tw = st.reduce((t, x) => t + (Number(x.weight) || 0), 0) || 1;
+  let c = 0;
+  return { auto: true, items: st.map((x) => {
+    const a = S + (E - S) * c / tw;
+    c += Number(x.weight) || 0;
+    return { id: x.id, a, b: S + (E - S) * c / tw };
+  }) };
+}
+function expOfStage(item, now) {
+  if (!item) return null;
+  if (now <= item.a) return 0;
+  if (now >= item.b) return 100;
+  return Math.round(100 * (now - item.a) / (item.b - item.a));
+}
+function calc(site) {
+  const st = site.stages || [];
+  const pr = (pg.prog[site.id] && pg.prog[site.id].stages) || {};
+  const tw = st.reduce((t, x) => t + (Number(x.weight) || 0), 0) || 1;
+  const plan = planOf(site);
+  const now = todayMs();
+  let act = 0, exp = 0;
+  const rows = st.map((x) => {
+    const p = pr[x.id] ? Number(pr[x.id].pct) || 0 : 0;
+    const it = plan ? plan.items.find((i) => i.id === x.id) : null;
+    const e = plan ? expOfStage(it, now) : null;
+    act += p * (Number(x.weight) || 0);
+    if (e !== null) exp += e * (Number(x.weight) || 0);
+    return { st: x, pct: p, exp: e, rec: pr[x.id] || null };
+  });
+  act = Math.round(act / tw);
+  exp = plan ? Math.round(exp / tw) : null;
+  let state = "none";
+  if (exp !== null) state = act - exp >= 5 ? "ahead" : act - exp <= -5 ? "behind" : "ontrack";
+  return { act, exp, state, rows, plan };
+}
+const STATE_TXT = { ahead: "متقدم", behind: "متأخر", ontrack: "حسب الخطة", none: "بلا جدول زمني" };
+
+function barEl(pct, exp) {
+  const bar = document.createElement("div");
+  bar.className = "bar";
+  const i = document.createElement("i");
+  i.style.width = Math.max(0, Math.min(100, pct)) + "%";
+  bar.appendChild(i);
+  if (exp !== null && exp !== undefined) {
+    const b = document.createElement("b");
+    b.style.right = "calc(" + Math.max(0, Math.min(100, exp)) + "% - 1px)";
+    bar.appendChild(b);
+  }
+  return bar;
+}
+
+function progRow(title, tagText, tagCls, underText, pct, exp, onClick) {
+  const row = document.createElement("div");
+  row.className = "row" + (onClick ? " click" : "");
+  const n = document.createElement("span");
+  n.className = "name";
+  n.textContent = title;
+  if (underText) {
+    const u = document.createElement("span");
+    u.className = "under";
+    u.textContent = underText;
+    n.appendChild(u);
+  }
+  n.appendChild(barEl(pct, exp));
+  const t = document.createElement("span");
+  t.className = "tag " + (tagCls || "");
+  t.textContent = tagText;
+  row.append(n, t);
+  if (onClick) row.addEventListener("click", onClick);
+  return row;
+}
+
+async function getSitesFull() {
+  const out = [];
+  if (ctx.owner || ctx.full) {
+    const snap = await getDocs(query(collection(db, "sites"), orderBy("order")));
+    snap.forEach((d) => out.push({ id: d.id, ...d.data() }));
+  } else {
+    const snaps = await Promise.all(ctx.sites.map((id) => getDoc(doc(db, "sites", id))));
+    snaps.forEach((d) => { if (d.exists()) out.push({ id: d.id, ...d.data() }); });
+    out.sort((a, b) => (a.order || 0) - (b.order || 0));
+  }
+  return out;
+}
+
+async function loadProgress() {
+  show("pgImportWrap", ctx.owner);
+  show("pgPlanWrap", ctx.owner);
+  show("pgDetail", false);
+  show("pgListWrap", true);
+  const box = $("pgList");
+  box.replaceChildren(emptyRow("جارٍ التحميل..."));
+  setMsg("pgSum", "");
+  try {
+    pg.sites = (await getSitesFull()).filter((x) => x.project);
+    pg.prog = {};
+    if (ctx.owner || ctx.full) {
+      const snap = await getDocs(collection(db, "progress"));
+      snap.forEach((d) => { pg.prog[d.id] = d.data(); });
+    } else {
+      const snaps = await Promise.all(pg.sites.map((x) => getDoc(doc(db, "progress", x.id))));
+      snaps.forEach((d) => { if (d.exists()) pg.prog[d.id] = d.data(); });
+    }
+    drawProgList();
+    if (pg.cur && pg.sites.some((x) => x.id === pg.cur)) openProject(pg.cur);
+  } catch (e) { box.replaceChildren(emptyRow(dbError(e))); }
+}
+
+function drawProgList() {
+  const box = $("pgList");
+  box.replaceChildren();
+  if (!pg.sites.length) {
+    box.appendChild(emptyRow(ctx.owner || ctx.full ? "لا توجد مشاريع بعد." : "لم يُحدد لك أي مشروع بعد. راجع صاحب الشركة."));
+    return;
+  }
+  let sum = 0, behind = 0;
+  pg.sites.forEach((site) => {
+    const c = calc(site);
+    sum += c.act;
+    if (c.state === "behind") behind++;
+    const under = (c.exp !== null ? "المتوقع " + c.exp + "% - " : "") + STATE_TXT[c.state]
+      + (site.end ? " - التسليم " + site.end : "");
+    box.appendChild(progRow(site.name, c.act + "%", c.state, under, c.act, c.exp, () => openProject(site.id)));
+  });
+  setMsg("pgSum", "متوسط الإنجاز: " + Math.round(sum / pg.sites.length) + "% - متأخر عن الجدول: " + behind
+    + " من " + pg.sites.length, "ok");
+}
+
+function openProject(id) {
+  const site = pg.sites.find((x) => x.id === id);
+  if (!site) return;
+  pg.cur = id;
+  pg.stage = null;
+  show("pgEdit", false);
+  show("pgListWrap", false);
+  show("pgDetail", true);
+  $("pgTitle").textContent = site.name;
+  const c = calc(site);
+  setMsg("pgInfo", "المنجز " + c.act + "%" + (c.exp !== null ? " - المتوقع حتى اليوم " + c.exp + "%" : "")
+    + " - " + STATE_TXT[c.state]
+    + (site.start ? " - البدء " + site.start : " - لم يُحدَّد تاريخ البدء")
+    + (site.end ? " - التسليم " + site.end : "")
+    + (c.plan && c.plan.auto ? " (الجدول موزّع تلقائياً حسب الأوزان)" : ""), c.state === "behind" ? "err" : "ok");
+  const box = $("pgStages");
+  box.replaceChildren();
+  if (!c.rows.length) box.appendChild(emptyRow(ctx.owner ? "لا توجد مراحل. أضفها من «تعديل المشروع والمراحل» في الأسفل." : "لا توجد مراحل لهذا المشروع بعد."));
+  c.rows.forEach((r) => {
+    const late = r.exp !== null && r.pct < r.exp - 5;
+    const under = "الوزن " + r.st.weight + (r.exp !== null ? " - المتوقع " + r.exp + "%" : "")
+      + (r.rec && r.rec.byName ? " - آخر تحديث: " + r.rec.byName : "");
+    box.appendChild(progRow(r.st.name, r.pct + "%", late ? "behind" : "", under, r.pct, r.exp, () => openStage(r)));
+  });
+  if (ctx.owner) {
+    $("pgStart").value = site.start || "";
+    $("pgEnd").value = site.end || "";
+    $("pgPlan").value = (site.stages || []).map((x) =>
+      [x.name, x.weight].concat(x.ws > 0 && x.wd > 0 ? [x.ws, x.wd] : []).join(" | ")).join("\n");
+    setMsg("pgPlanMsg", "");
+  }
+  loadProgLog(id);
+  $("pgTitle").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function openStage(r) {
+  pg.stage = r.st;
+  $("pgEditTitle").textContent = r.st.name;
+  $("pgPct").value = r.pct;
+  $("pgPctVal").textContent = r.pct + "%";
+  $("pgNote").value = "";
+  setMsg("pgMsg", "");
+  show("pgEdit", true);
+  $("pgEdit").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+$("pgPct").addEventListener("input", () => { $("pgPctVal").textContent = $("pgPct").value + "%"; });
+$("pgCancel").addEventListener("click", () => { pg.stage = null; show("pgEdit", false); });
+$("pgBack").addEventListener("click", () => { pg.cur = null; show("pgDetail", false); show("pgListWrap", true); drawProgList(); });
+
+$("pgSave").addEventListener("click", async () => {
+  const site = pg.sites.find((x) => x.id === pg.cur);
+  if (!site || !pg.stage) return;
+  const pct = Number($("pgPct").value);
+  const note = $("pgNote").value.trim();
+  const old = pg.prog[site.id] && pg.prog[site.id].stages && pg.prog[site.id].stages[pg.stage.id];
+  const prev = old ? Number(old.pct) || 0 : 0;
+  if (pct === prev && !note) { setMsg("pgMsg", "لم تغيّر شيئاً.", "err"); return; }
+  $("pgSave").disabled = true;
+  try {
+    const rec = { pct, note, at: Date.now(), by: ctx.email, byName: ctx.name };
+    const batch = writeBatch(db);
+    batch.set(doc(db, "progress", site.id), { stages: { [pg.stage.id]: rec } }, { merge: true });
+    batch.set(doc(collection(db, "progressLog")), {
+      siteId: site.id, siteName: site.name, stageId: pg.stage.id, stageName: pg.stage.name,
+      prev, pct, note, by: ctx.email, byName: ctx.name, at: serverTimestamp()
+    });
+    await batch.commit();
+    pg.prog[site.id] = pg.prog[site.id] || { stages: {} };
+    pg.prog[site.id].stages = pg.prog[site.id].stages || {};
+    pg.prog[site.id].stages[pg.stage.id] = rec;
+    openProject(site.id);
+    setMsg("pgInfo", "حُفظ التحديث: " + pg.stage.name + " " + pct + "%", "ok");
+  } catch (e) { setMsg("pgMsg", dbError(e), "err"); }
+  $("pgSave").disabled = false;
+});
+
+async function loadProgLog(siteId) {
+  const box = $("pgLog");
+  box.replaceChildren(emptyRow("جارٍ التحميل..."));
+  try {
+    const snap = await getDocs(query(collection(db, "progressLog"), where("siteId", "==", siteId)));
+    const list = [];
+    snap.forEach((d) => list.push(d.data()));
+    list.sort((a, b) => (b.at && b.at.toMillis ? b.at.toMillis() : 0) - (a.at && a.at.toMillis ? a.at.toMillis() : 0));
+    box.replaceChildren();
+    if (!list.length) { box.appendChild(emptyRow("لا توجد تحديثات بعد.")); return; }
+    list.slice(0, 15).forEach((v) => {
+      const when = v.at && v.at.toDate ? v.at.toDate() : null;
+      const d = when ? new Intl.DateTimeFormat("ar-AE", { timeZone: "Asia/Dubai", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(when) : "";
+      box.appendChild(makeRow(v.stageName, v.prev + "% ← " + v.pct + "%",
+        { set: false, text: (v.byName || "") + " - " + d + (v.note ? " - " + v.note : "") }, null, null));
+    });
+  } catch (e) { box.replaceChildren(emptyRow(dbError(e))); }
+}
+
+$("pgPlanSave").addEventListener("click", async () => {
+  const site = pg.sites.find((x) => x.id === pg.cur);
+  if (!site || !ctx.owner) return;
+  const lines = $("pgPlan").value.split("\n").map((l) => toAsciiDigits(l).trim()).filter(Boolean);
+  const old = site.stages || [];
+  const used = new Set();
+  const stages = [];
+  for (let i = 0; i < lines.length; i++) {
+    const parts = lines[i].split(/[|｜]/).map((x) => x.trim());
+    const name = parts[0];
+    const weight = Number(parts[1]);
+    const ws = parts[2] ? Math.round(Number(parts[2])) : 0;
+    const wd = parts[3] ? Math.round(Number(parts[3])) : 0;
+    if (!name) { setMsg("pgPlanMsg", "السطر " + (i + 1) + " بلا اسم.", "err"); return; }
+    if (!(weight >= 0)) { setMsg("pgPlanMsg", "الوزن في السطر " + (i + 1) + " ليس رقماً.", "err"); return; }
+    if ((parts[2] || parts[3]) && !(ws >= 1 && wd >= 1)) { setMsg("pgPlanMsg", "أسبوع البداية والمدة في السطر " + (i + 1) + " يجب أن يكونا رقمين من 1 فما فوق.", "err"); return; }
+    const match = old.find((x) => x.name === name && !used.has(x.id));
+    const id = match ? match.id : "st" + Date.now().toString(36) + i;
+    used.add(id);
+    const st = { id, name, weight };
+    if (ws && wd) { st.ws = ws; st.wd = wd; }
+    stages.push(st);
+  }
+  if (!stages.length) { setMsg("pgPlanMsg", "أضف مرحلة واحدة على الأقل.", "err"); return; }
+  const start = $("pgStart").value, end = $("pgEnd").value;
+  try {
+    await updateDoc(doc(db, "sites", site.id), { stages, start, end });
+    Object.assign(site, { stages, start, end });
+    const tw = stages.reduce((t, x) => t + x.weight, 0);
+    openProject(site.id);
+    setMsg("pgPlanMsg", "حُفظ المشروع. مجموع الأوزان " + tw + (tw !== 100 ? " (ليس 100، فيُحسب الإنجاز نسبةً للمجموع)" : ""), "ok");
+    $("pgPlanWrap").open = true;
+  } catch (e) { setMsg("pgPlanMsg", dbError(e), "err"); }
+});
+
+$("pgImportBtn").addEventListener("click", async () => {
+  const f = $("pgImportFile").files[0];
+  if (!f) { setMsg("pgImportMsg", "اختر الملف أولاً.", "err"); return; }
+  let data;
+  try { data = JSON.parse(await f.text()); }
+  catch (e) { setMsg("pgImportMsg", "الملف غير صالح. نزّله من جديد ثم اختره.", "err"); return; }
+  if (!data || data.kind !== "alfayha-progress" || !Array.isArray(data.sites)) { setMsg("pgImportMsg", "هذا ليس ملف تقدم العمل.", "err"); return; }
+  $("pgImportBtn").disabled = true;
+  setMsg("pgImportMsg", "جارٍ الاستيراد...");
+  try {
+    const batch = writeBatch(db);
+    let n = 0;
+    data.sites.forEach((x) => {
+      batch.set(doc(db, "sites", x.id), { stages: x.stages || [], start: x.start || "", end: x.end || "" }, { merge: true });
+      const stg = {};
+      Object.entries(x.progress || {}).forEach(([k, v]) => { stg[k] = { pct: v.pct, at: v.at || Date.now(), note: "", byName: "التطبيق القديم" }; n++; });
+      batch.set(doc(db, "progress", x.id), { stages: stg });
+    });
+    await batch.commit();
+    setMsg("pgImportMsg", "تم استيراد " + data.sites.length + " مشاريع و" + n + " نسبة مراحل.", "ok");
+    $("pgImportFile").value = "";
+    loadProgress();
+  } catch (e) { setMsg("pgImportMsg", dbError(e), "err"); }
+  $("pgImportBtn").disabled = false;
 });
 
 /* ---------- الأشخاص وحساباتهم ---------- */
