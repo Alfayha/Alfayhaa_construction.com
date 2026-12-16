@@ -59,6 +59,10 @@
   .daybar { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
   .daybar input { flex: 1; text-align: center; }
   .daybar button { width: 74px; margin: 0; padding: 11px 0; font-size: 15px; }
+  .checks { border: 1px solid #ddd; border-radius: 8px; background: #fff; padding: 4px 10px; max-height: 260px; overflow-y: auto; }
+  .checks label { display: flex; align-items: center; gap: 10px; margin: 0; padding: 9px 0; border-bottom: 1px solid #f0f0f0; font-size: 15px; }
+  .checks label:last-child { border-bottom: 0; }
+  .checks input { width: 20px; height: 20px; flex: none; }
   hr { border: 0; border-top: 1px solid #eee; margin: 26px 0 6px; }
 </style>
 </head>
@@ -137,6 +141,9 @@
         <option value="engineer">مهندس: يسجّل حضوره فقط</option>
         <option value="full">صلاحيات كاملة: يسجّل حضوره ويرى حضور الجميع</option>
       </select>
+      <label>مواقع هذا الشخص</label>
+      <div id="akSites" class="checks"></div>
+      <p class="hint">يرى هذه المواقع فقط، ويسجّل حضوره من أيّ واحد منها. صاحب «الصلاحيات الكاملة» يرى كل المواقع.</p>
       <button id="akSave">حفظ الحساب</button>
       <button id="akRemove" class="second">إلغاء الربط</button>
       <button id="akCancel" class="plain">إغلاق</button>
@@ -167,7 +174,7 @@
     <div id="attToday" class="msg"></div>
     <button id="attBtn">سجّل حضوري</button>
     <div id="attMsg" class="msg"></div>
-    <h2>مواقع الشركة</h2>
+    <h2 id="engSitesTitle">مواقعي</h2>
     <div id="engSites" class="list"></div>
     <button class="logout plain">خروج</button>
   </div>
@@ -262,7 +269,8 @@ onAuthStateChanged(auth, async (user) => {
       return;
     }
     const acc = snap.data();
-    me = { email, personId: acc.personId, name: acc.name || shortName(email) };
+    me = { email, personId: acc.personId, name: acc.name || shortName(email),
+           full: acc.role === "full", sites: Array.isArray(acc.sites) ? acc.sites : [] };
     $("engWho").textContent = "مرحباً، " + me.name;
     showOnly("engBox");
     if (acc.role === "full") openAttView("attMsg", false);
@@ -376,15 +384,17 @@ function geoUnder(v) {
 }
 
 /* ---------- المواقع (صاحب الشركة) ---------- */
+let sitesCache = [];
 function loadSites() {
-  return loadList("sites", "sitesList", "sitesCount", "لا توجد مواقع بعد.", (id, v) =>
+  sitesCache = [];
+  return loadList("sites", "sitesList", "sitesCount", "لا توجد مواقع بعد.", (id, v) => (sitesCache.push({ id, name: v.name }),
     makeRow(v.name, v.project ? "مشروع" : "عام", geoUnder(v),
       { icon: "📍", label: "تحديد موقع", fn: () => openSiteGeo(id, v) },
       async () => {
         if (!confirm("حذف «" + v.name + "»؟")) return;
         try { await deleteDoc(doc(db, "sites", id)); loadSites(); }
         catch (e) { setMsg("dbMsg", dbError(e), "err"); }
-      }));
+      })));
 }
 
 $("siteAdd").addEventListener("click", async () => {
@@ -426,14 +436,25 @@ function fmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(1) + " كم" : Math.
 async function loadEngSites() {
   const box = $("engSites");
   box.replaceChildren(emptyRow("جارٍ التحميل..."));
+  $("engSitesTitle").textContent = me.full ? "مواقع الشركة" : "مواقعي";
   try {
-    const snap = await getDocs(query(collection(db, "sites"), orderBy("order")));
+    let items = [];
+    if (me.full) {
+      const snap = await getDocs(query(collection(db, "sites"), orderBy("order")));
+      snap.forEach((d) => items.push({ id: d.id, v: d.data() }));
+    } else {
+      const snaps = await Promise.all(me.sites.map((id) => getDoc(doc(db, "sites", id))));
+      snaps.forEach((d) => { if (d.exists()) items.push({ id: d.id, v: d.data() }); });
+      items.sort((a, b) => (a.v.order || 0) - (b.v.order || 0));
+    }
     engSitesData = [];
     box.replaceChildren();
-    if (snap.empty) { box.appendChild(emptyRow("لا توجد مواقع بعد.")); return; }
-    snap.forEach((d) => {
-      const v = d.data();
-      engSitesData.push({ id: d.id, name: v.name, lat: v.lat, lng: v.lng, radius: v.radius });
+    if (!items.length) {
+      box.appendChild(emptyRow(me.full ? "لا توجد مواقع بعد." : "لم يُحدد لك أي موقع بعد. راجع صاحب الشركة."));
+      return;
+    }
+    items.forEach(({ id, v }) => {
+      engSitesData.push({ id, name: v.name, lat: v.lat, lng: v.lng, radius: v.radius });
       box.appendChild(makeRow(v.name, v.project ? "مشروع" : "عام", geoUnder(v), null, null));
     });
   } catch (e) {
@@ -465,7 +486,7 @@ $("attBtn").addEventListener("click", () => {
   if (!me) return;
   if (!navigator.geolocation) { setMsg("attMsg", "هذا المتصفح لا يدعم قراءة الموقع.", "err"); return; }
   const withGeo = engSitesData.filter(hasGeo);
-  if (!withGeo.length) { setMsg("attMsg", "لم تُحدد مواقع المشاريع بعد. راجع صاحب الشركة.", "err"); return; }
+  if (!withGeo.length) { setMsg("attMsg", engSitesData.length ? "مواقعك لم تُحدد نقاطها على الخريطة بعد. راجع صاحب الشركة." : "لم يُحدد لك أي موقع بعد. راجع صاحب الشركة.", "err"); return; }
   $("attBtn").disabled = true;
   setMsg("attMsg", "جارٍ قراءة موقعك...");
   navigator.geolocation.getCurrentPosition(
@@ -484,7 +505,7 @@ $("attBtn").addEventListener("click", () => {
       });
       const radius = best.s.radius || 200;
       if (best.d > radius) {
-        setMsg("attMsg", "أنت خارج حدود المواقع، فلم يُسجَّل الحضور. أقرب موقع: «" + best.s.name
+        setMsg("attMsg", "أنت خارج حدود مواقعك، فلم يُسجَّل الحضور. أقرب موقع: «" + best.s.name
           + "» على بعد " + fmtDist(best.d) + "، والحد المسموح " + radius + " متر.", "err");
         $("attBtn").disabled = false;
         return;
@@ -605,7 +626,9 @@ $("dayNext").addEventListener("click", () => { $("attDate").value = shiftDay($("
 function loadPeople() {
   return loadList("people", "peopleList", "peopleCount", "لا يوجد أشخاص بعد.", (id, v) =>
     makeRow(v.name, v.job || "-",
-      v.account ? { set: true, text: "🔑 اسم الدخول: " + shortName(v.account) + (v.role === "full" ? " - صلاحيات كاملة" : "") }
+      v.account ? { set: true, text: "🔑 اسم الدخول: " + shortName(v.account)
+                    + (v.role === "full" ? " - صلاحيات كاملة"
+                       : " - " + ((v.sites || []).length ? (v.sites || []).length + " مواقع" : "بلا مواقع")) }
                 : { set: false, text: "بلا حساب دخول" },
       { icon: "🔑", label: "حساب", fn: () => openAccount(id, v) },
       async () => {
@@ -639,6 +662,21 @@ let akPerson = null;
 function openAccount(id, v) {
   akPerson = { id, name: v.name, job: v.job || "", account: v.account || "" };
   $("akRole").value = v.role === "full" ? "full" : "engineer";
+  const mine = new Set(v.sites || []);
+  const box = $("akSites");
+  box.replaceChildren();
+  if (!sitesCache.length) box.appendChild(emptyRow("لا توجد مواقع بعد."));
+  sitesCache.forEach((st) => {
+    const l = document.createElement("label");
+    const c = document.createElement("input");
+    c.type = "checkbox";
+    c.value = st.id;
+    c.checked = mine.has(st.id);
+    const t = document.createElement("span");
+    t.textContent = st.name;
+    l.append(c, t);
+    box.appendChild(l);
+  });
   $("akTitle").textContent = "حساب: " + v.name;
   $("akInput").value = v.account ? shortName(v.account) : "";
   show("akRemove", !!v.account);
@@ -658,6 +696,9 @@ $("akSave").addEventListener("click", async () => {
     setMsg("akMsg", "اسم الدخول يكون بأحرف إنجليزية صغيرة وأرقام فقط، بلا مسافات.", "err"); return;
   }
   if (email === OWNER) { setMsg("akMsg", "هذا حساب صاحب الشركة.", "err"); return; }
+  const role = $("akRole").value;
+  const sites = [...$("akSites").querySelectorAll("input:checked")].map((c) => c.value);
+  if (role === "engineer" && !sites.length) { setMsg("akMsg", "اختر موقعاً واحداً على الأقل لهذا المهندس.", "err"); return; }
   $("akSave").disabled = true;
   try {
     const taken = await getDoc(doc(db, "accounts", email));
@@ -669,12 +710,13 @@ $("akSave").addEventListener("click", async () => {
     const batch = writeBatch(db);
     if (akPerson.account && akPerson.account !== email) batch.delete(doc(db, "accounts", akPerson.account));
     batch.set(doc(db, "accounts", email),
-      { personId: akPerson.id, name: akPerson.name, job: akPerson.job, role: $("akRole").value });
-    batch.update(doc(db, "people", akPerson.id), { account: email, role: $("akRole").value });
+      { personId: akPerson.id, name: akPerson.name, job: akPerson.job, role, sites });
+    batch.update(doc(db, "people", akPerson.id), { account: email, role, sites });
     await batch.commit();
     akPerson.account = email;
     show("akRemove", true);
-    setMsg("akMsg", "تم الحفظ. يدخل باسم: " + shortName(email) + " - " + ($("akRole").value === "full" ? "صلاحيات كاملة" : "مهندس"), "ok");
+    setMsg("akMsg", "تم الحفظ. يدخل باسم: " + shortName(email) + " - "
+      + (role === "full" ? "صلاحيات كاملة" : "مهندس، " + sites.length + " مواقع"), "ok");
     loadPeople();
   } catch (e) { setMsg("akMsg", dbError(e), "err"); }
   $("akSave").disabled = false;
@@ -686,7 +728,7 @@ $("akRemove").addEventListener("click", async () => {
   try {
     const batch = writeBatch(db);
     batch.delete(doc(db, "accounts", akPerson.account));
-    batch.update(doc(db, "people", akPerson.id), { account: "", role: "" });
+    batch.update(doc(db, "people", akPerson.id), { account: "", role: "", sites: [] });
     await batch.commit();
     closeAccount();
     loadPeople();
