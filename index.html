@@ -82,6 +82,10 @@
     <p id="who" class="who"></p>
     <div id="dbMsg" class="msg"></div>
 
+    <h2>حضور اليوم (<span id="attCount">0</span>)</h2>
+    <div id="attList" class="list"></div>
+    <button id="attRefresh" class="second">تحديث الحضور</button>
+
     <h2>المواقع (<span id="sitesCount">0</span>)</h2>
     <div id="sitesList" class="list"></div>
 
@@ -109,7 +113,7 @@
     <div id="akBox" class="panel hidden">
       <h3 id="akTitle"></h3>
       <label for="akInput">اسم الدخول لهذا الشخص</label>
-      <input id="akInput" class="ltr" type="text" autocapitalize="none" spellcheck="false" placeholder="salah">
+      <input id="akInput" class="ltr" type="text" autocapitalize="none" spellcheck="false" placeholder="اكتب اسم الدخول هنا">
       <p class="hint">نفس الاسم الذي أنشأته في Firebase، بدون ما بعد علامة @.</p>
       <button id="akSave">ربط الحساب</button>
       <button id="akRemove" class="second">إلغاء الربط</button>
@@ -138,9 +142,11 @@
   <!-- شاشة المهندس -->
   <div id="engBox" class="hidden">
     <p id="engWho" class="who"></p>
+    <div id="attToday" class="msg"></div>
+    <button id="attBtn">سجّل حضوري</button>
+    <div id="attMsg" class="msg"></div>
     <h2>مواقع الشركة</h2>
     <div id="engSites" class="list"></div>
-    <p class="hint">زر «سجّل حضوري» يُضاف هنا في الخطوة القادمة.</p>
     <button class="logout plain">خروج</button>
   </div>
 
@@ -155,7 +161,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, doc, getDoc, getDocs, addDoc, updateDoc, deleteDoc, writeBatch, query, orderBy }
+import { getFirestore, collection, doc, getDoc, getDocs, addDoc, setDoc, updateDoc, deleteDoc, writeBatch, query, orderBy, where, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -220,6 +226,7 @@ onAuthStateChanged(auth, async (user) => {
     setMsg("dbMsg", "");
     closeSiteGeo();
     closeAccount();
+    loadAttendance();
     loadSites();
     loadPeople();
     return;
@@ -232,9 +239,12 @@ onAuthStateChanged(auth, async (user) => {
       showOnly("noAccBox");
       return;
     }
-    $("engWho").textContent = "مرحباً، " + (snap.data().name || shortName(email));
+    const acc = snap.data();
+    me = { email, personId: acc.personId, name: acc.name || shortName(email) };
+    $("engWho").textContent = "مرحباً، " + me.name;
     showOnly("engBox");
     loadEngSites();
+    loadMyToday();
   } catch (e) {
     $("noAccMsg").textContent = dbError(e);
     showOnly("noAccBox");
@@ -367,11 +377,135 @@ $("siteAdd").addEventListener("click", async () => {
   $("siteAdd").disabled = false;
 });
 
-/* ---------- المواقع (المهندس: عرض فقط) ---------- */
-function loadEngSites() {
-  return loadList("sites", "engSites", null, "لا توجد مواقع بعد.", (id, v) =>
-    makeRow(v.name, v.project ? "مشروع" : "عام", geoUnder(v), null, null));
+/* ---------- شاشة المهندس: المواقع والحضور ---------- */
+let me = null;
+let engSitesData = [];
+const MAX_ACC = 150;
+
+function todayStr() {
+  const p = new Intl.DateTimeFormat("en-GB",
+    { timeZone: "Asia/Dubai", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const g = (t) => p.find((x) => x.type === t).value;
+  return g("year") + "-" + g("month") + "-" + g("day");
 }
+function timeStr(d) {
+  return new Intl.DateTimeFormat("ar-AE", { timeZone: "Asia/Dubai", hour: "2-digit", minute: "2-digit" }).format(d);
+}
+function distM(lat1, lng1, lat2, lng2) {
+  const R = 6371000, r = Math.PI / 180;
+  const a = Math.sin((lat2 - lat1) * r / 2) ** 2
+          + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lng2 - lng1) * r / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+function fmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(1) + " كم" : Math.round(m) + " متر"; }
+
+async function loadEngSites() {
+  const box = $("engSites");
+  box.replaceChildren(emptyRow("جارٍ التحميل..."));
+  try {
+    const snap = await getDocs(query(collection(db, "sites"), orderBy("order")));
+    engSitesData = [];
+    box.replaceChildren();
+    if (snap.empty) { box.appendChild(emptyRow("لا توجد مواقع بعد.")); return; }
+    snap.forEach((d) => {
+      const v = d.data();
+      engSitesData.push({ id: d.id, name: v.name, lat: v.lat, lng: v.lng, radius: v.radius });
+      box.appendChild(makeRow(v.name, v.project ? "مشروع" : "عام", geoUnder(v), null, null));
+    });
+  } catch (e) {
+    box.replaceChildren(emptyRow(dbError(e)));
+  }
+}
+
+function showDone(siteName, when) {
+  setMsg("attToday", "✅ سُجّل حضورك اليوم في «" + siteName + "» الساعة " + timeStr(when), "ok");
+  $("attBtn").disabled = true;
+  $("attBtn").textContent = "تم تسجيل حضور اليوم";
+}
+
+async function loadMyToday() {
+  setMsg("attToday", "");
+  setMsg("attMsg", "");
+  $("attBtn").disabled = false;
+  $("attBtn").textContent = "سجّل حضوري";
+  try {
+    const snap = await getDoc(doc(db, "attendance", todayStr() + "_" + me.personId));
+    if (snap.exists()) {
+      const v = snap.data();
+      showDone(v.siteName, v.at && v.at.toDate ? v.at.toDate() : new Date());
+    }
+  } catch (e) { setMsg("attToday", dbError(e), "err"); }
+}
+
+$("attBtn").addEventListener("click", () => {
+  if (!me) return;
+  if (!navigator.geolocation) { setMsg("attMsg", "هذا المتصفح لا يدعم قراءة الموقع.", "err"); return; }
+  const withGeo = engSitesData.filter(hasGeo);
+  if (!withGeo.length) { setMsg("attMsg", "لم تُحدد مواقع المشاريع بعد. راجع صاحب الشركة.", "err"); return; }
+  $("attBtn").disabled = true;
+  setMsg("attMsg", "جارٍ قراءة موقعك...");
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const lat = pos.coords.latitude, lng = pos.coords.longitude;
+      const acc = Math.round(pos.coords.accuracy);
+      if (acc > MAX_ACC) {
+        setMsg("attMsg", "دقة الموقع ضعيفة (" + acc + " متر). اخرج إلى مكان مكشوف وحاول مرة أخرى.", "err");
+        $("attBtn").disabled = false;
+        return;
+      }
+      let best = null;
+      withGeo.forEach((s) => {
+        const d = distM(lat, lng, s.lat, s.lng);
+        if (!best || d < best.d) best = { s, d };
+      });
+      const radius = best.s.radius || 200;
+      if (best.d > radius) {
+        setMsg("attMsg", "أنت خارج حدود المواقع، فلم يُسجَّل الحضور. أقرب موقع: «" + best.s.name
+          + "» على بعد " + fmtDist(best.d) + "، والحد المسموح " + radius + " متر.", "err");
+        $("attBtn").disabled = false;
+        return;
+      }
+      try {
+        const date = todayStr();
+        await setDoc(doc(db, "attendance", date + "_" + me.personId), {
+          personId: me.personId, name: me.name, email: me.email,
+          siteId: best.s.id, siteName: best.s.name, date,
+          at: serverTimestamp(), lat, lng, acc, dist: Math.round(best.d)
+        });
+        showDone(best.s.name, new Date());
+        setMsg("attMsg", "المسافة عن نقطة المشروع: " + fmtDist(best.d) + "، ودقة القراءة: " + acc + " متر.", "ok");
+      } catch (e) {
+        setMsg("attMsg", e.code === "permission-denied"
+          ? "المخزن رفض التسجيل. قد تكون على حافة حد الموقع، أو سُجّل حضورك اليوم من قبل. اقترب من الموقع وحاول."
+          : dbError(e), "err");
+        $("attBtn").disabled = false;
+      }
+    },
+    (err) => { setMsg("attMsg", geoErrorText(err), "err"); $("attBtn").disabled = false; },
+    GEO_OPTS
+  );
+});
+
+/* ---------- حضور اليوم (صاحب الشركة) ---------- */
+async function loadAttendance() {
+  const box = $("attList");
+  box.replaceChildren(emptyRow("جارٍ التحميل..."));
+  try {
+    const snap = await getDocs(query(collection(db, "attendance"), where("date", "==", todayStr())));
+    $("attCount").textContent = snap.size;
+    box.replaceChildren();
+    if (snap.empty) { box.appendChild(emptyRow("لم يسجّل أحد حضوره اليوم بعد.")); return; }
+    snap.forEach((d) => {
+      const v = d.data();
+      const t = v.at && v.at.toDate ? timeStr(v.at.toDate()) : "";
+      box.appendChild(makeRow(v.name, t,
+        { set: true, text: "📍 " + v.siteName + " - على بعد " + fmtDist(v.dist || 0) + " من نقطة الموقع" }, null, null));
+    });
+  } catch (e) {
+    box.replaceChildren(emptyRow(dbError(e)));
+  }
+}
+$("attRefresh").addEventListener("click", loadAttendance);
 
 /* ---------- الأشخاص وحساباتهم ---------- */
 function loadPeople() {
