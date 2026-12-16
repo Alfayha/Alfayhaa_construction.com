@@ -399,6 +399,7 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
   }
   window.__assetUrl = function(id){ if(cache[id]) return cache[id]; fetchAsset(id).catch(function(){}); return placeholder(id); };
   window.__assetUrlAsync = fetchAsset;
+  window.__serverTime = function(){ return firebase.firestore.FieldValue.serverTimestamp(); };
   var assets = {
     upload: function(file, opt){
       var type = (opt && opt.type) || file.type || "";
@@ -940,6 +941,7 @@ function renderHome(m){
   <h2><bdi data-raw>شركة الفيحاء لمقاولات البناء ذ م م</bdi></h2>
   <div class="hero-row"><span>مرحباً${name?`، <bdi data-raw>${esc(name)}</bdi>`:""}</span><span style="opacity:.9">${esc(dl)}</span></div></section>
   ${docAlertCard()}
+  ${gpsHomeCard()}
   ${stockReminder()}${pendCard(true)}${supHome()}
   ${sum}
   <div class="group-title">الأقسام</div>
@@ -971,6 +973,7 @@ function renderToday(m){
     <div class="tile"><b>${c["شهري"]+c["مقطوعية"]}</b><span>مجموع الحاضرين</span></div>
   </div>
   ${loaded?"":'<div class="muted">جارٍ تحميل تسجيلات هذا اليوم…</div>'}
+  ${gpsDayCard(S.date)}
   <div class="card"><h2>الحضور حسب الموقع</h2>${siteRows.length?`<div class="tbl-wrap"><table><thead><tr><th>الموقع</th><th class="n">شهري</th><th class="n">مقطوعية</th><th class="n">مهندسون</th><th class="n">عمال</th><th class="n">المجموع</th></tr></thead><tbody>${siteRows.map(([s,v])=>`<tr><td>${raw(s)}</td><td class="n">${v["شهري"]}</td><td class="n">${v["مقطوعية"]}</td><td class="n">${v.eng}</td><td class="n">${v.wrk}</td><td class="n"><b>${v["شهري"]+v["مقطوعية"]}</b></td></tr>`).join("")}</tbody></table></div>`:'<div class="muted">لا يوجد حضور مسجّل في هذا اليوم.</div>'}</div>
   <div class="card"><h2>الغائبون (${absent.length})</h2>${absent.length?`<div class="names">${absent.map(n=>`<span class="pill abs">${raw(n)}</span>`).join("")}</div>`:'<div class="muted">لا يوجد.</div>'}</div>
   <div class="card"><h2>لم يُسجَّلوا بعد (${unrec.length})</h2>${unrec.length?`<div class="names">${unrec.map(n=>`<span class="pill">${raw(n)}</span>`).join("")}</div>`:'<div class="muted">الجميع مسجَّل.</div>'}</div>`;
@@ -1618,6 +1621,11 @@ function renderSetup(m){
       <label class="pill" style="display:inline-flex;gap:6px;margin-top:10px"><input type="checkbox" id="sprojIn" ${s.project!==false?"checked":""}> مشروع بناء (يظهر في تقدم العمل)</label>
       <div class="controls" style="margin-top:8px"><label class="f">تاريخ البدء<input type="date" id="sstartIn" value="${esc(s.start||"")}"></label><label class="f">تاريخ التسليم<input type="date" id="sendIn" value="${esc(s.end||"")}"></label></div>
     </div>
+    <div class="card"><h2>موقع المشروع على الخريطة (للحضور)</h2><p class="muted">الصق الإحداثيات من خرائط Google، مثل 25.3463, 55.4209 (اضغط مطولاً على مكان المشروع في الخرائط وانسخ الرقمين)، أو اضغط «استخدم موقعي الآن» إن كنت واقفاً في الموقع. المهندس يسجّل حضوره إذا كان داخل حد المسافة.</p>
+      <label class="f">الإحداثيات<input id="sgeoIn" value="${s.lat!=null?esc(s.lat+", "+s.lng):""}" dir="ltr" placeholder="25.3463, 55.4209"></label>
+      <div class="row-tools" style="margin-top:8px"><button type="button" class="btn" id="sgeoHere">استخدم موقعي الآن</button>${s.lat!=null?`<a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${s.lat},${s.lng}">عرض على الخريطة</a>`:""}</div>
+      <label class="f" style="margin-top:8px">حد المسافة حول الموقع (متر)<input type="number" id="sradIn" value="${esc(s.radius||200)}" min="50" max="2000" dir="ltr"></label>
+      <div class="muted" id="sgeoMsg"></div></div>
     <div class="card"><h2>المراحل ووزن كل مرحلة</h2><p class="muted">كل مرحلة في سطر بهذا الشكل: اسم المرحلة | الوزن. الوزن هو نصيب المرحلة من المشروع، ويُفضّل أن يكون مجموع الأوزان 100.</p>
       <textarea id="stagesTa" style="min-height:300px">${esc(lines)}</textarea><div class="muted" id="wsum"></div></div>
     <div class="row-tools">${!isNew?'<button type="button" class="btn danger" id="delSite">حذف الموقع</button>':""}<button type="button" class="btn solid" id="saveSite">حفظ</button></div>`;
@@ -1734,14 +1742,26 @@ async function saveSite(){
   const old=isNew?null:list.find(x=>x.id===S.setupSel);
   const stages=parseStages($("stagesTa").value, old&&old.stages?old.stages:stagesOf({}));
   if(!stages.length){ toast("أضف مرحلة واحدة على الأقل."); return; }
+  const gRaw=$("sgeoIn").value.trim(); let geo=null;
+  if(gRaw){
+    if(/goo\.gl|maps\.app/i.test(gRaw)){ toast("هذا رابط قصير لا يحمل الإحداثيات. اضغط مطولاً على مكان المشروع في الخرائط وانسخ الرقمين."); return; }
+    geo=gpsParse(gRaw); if(!geo){ toast("لم أفهم الإحداثيات. الشكل الصحيح: 25.3463, 55.4209"); return; }
+    if(geo.lat<22||geo.lat>27||geo.lng<51||geo.lng>57){ toast("الإحداثيات خارج الإمارات. تأكد من الرقمين وترتيبهما."); return; }
+  }
+  const radius=Math.round(Number(gpsDigits($("sradIn").value))||200);
+  if(radius<50||radius>2000){ toast("حد المسافة يكون بين 50 و2000 متر."); return; }
   const rec={id:isNew?newId("site"):old.id, name, project:$("sprojIn").checked, start:$("sstartIn").value||"", end:$("sendIn").value||"", stages};
+  if(geo){ rec.lat=geo.lat; rec.lng=geo.lng; rec.radius=radius; }
   if(isNew) list.push(rec); else list[list.findIndex(x=>x.id===old.id)]=rec;
-  try{ await S.db.doc("team/sites").set({list}); logEvent({k:"site", action:isNew?"add":"edit", site:name}); S.setupSel=null; toast("حُفظ الموقع"); render(); }
+  try{ await S.db.doc("team/sites").set({list});
+    try{ if(geo) await S.db.doc("geo/"+rec.id).set({name, lat:geo.lat, lng:geo.lng, radius}); else await S.db.doc("geo/"+rec.id).delete(); }
+    catch(e){ toast("حُفظ الموقع لكن لم يُحفظ مكانه على الخريطة. حاول مرة أخرى."); }
+    logEvent({k:"site", action:isNew?"add":"edit", site:name}); S.setupSel=null; toast("حُفظ الموقع"); render(); }
   catch(e){ toast("لم يُحفظ. حاول مرة أخرى."); }
 }
 async function deleteSite(){
   const s=siteById(S.setupSel); if(!s) return;
-  try{ await S.db.doc("team/sites").set({list:siteList().filter(x=>x.id!==s.id)}); logEvent({k:"site", action:"delete", site:s.name}); S.setupSel=null; toast("حُذف الموقع"); render(); }
+  try{ await S.db.doc("team/sites").set({list:siteList().filter(x=>x.id!==s.id)}); try{ await S.db.doc("geo/"+s.id).delete(); }catch(e){} logEvent({k:"site", action:"delete", site:s.name}); S.setupSel=null; toast("حُذف الموقع"); render(); }
   catch(e){ toast("لم يُحذف. حاول مرة أخرى."); }
 }
 
@@ -3002,6 +3022,71 @@ async function exportPdf(kind){
     }catch(e2){ if(!(e2&&e2.code==="declined")) toast("تعذّر تجهيز الملف. حاول مرة أخرى."); }
   }finally{ host.remove(); }
 }
+
+/* ---------- الحضور بالموقع GPS: geo/<siteId> = {name, lat, lng, radius}; gps/<date>_<uid> = سجل حضور واحد في اليوم ---------- */
+function gpsDigits(x){ return String(x||"").replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x0660)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x06F0)).replace(/٫/g,".").replace(/،/g,","); }
+function gpsParse(raw){
+  const t=gpsDigits(raw).trim(); const n="(-?\\d+(?:\\.\\d+)?)";
+  const m=t.match(new RegExp("!3d"+n+"!4d"+n)) || t.match(new RegExp("[?&](?:q|query|ll|destination)="+n+"(?:,|%2C)\\s*"+n,"i")) || t.match(new RegExp("@"+n+","+n)) || t.match(new RegExp("^\\(?\\s*"+n+"\\s*[,\\s]\\s*"+n+"\\s*\\)?$"));
+  return m ? {lat:Number(m[1]), lng:Number(m[2])} : null;
+}
+function gpsDist(a1,o1,a2,o2){ const R=6371000, r=Math.PI/180; const x=Math.sin((a2-a1)*r/2)**2+Math.cos(a1*r)*Math.cos(a2*r)*Math.sin((o2-o1)*r/2)**2; return 2*R*Math.asin(Math.sqrt(x)); }
+const gpsFmt = m => m>=1000 ? (m/1000).toFixed(1)+" كم" : Math.round(m)+" متر";
+const gpsTime = v => { const d = v && v.toDate ? v.toDate() : (typeof v==="number" ? new Date(v) : null); return d ? d.toLocaleTimeString("ar-AE-u-nu-latn",{timeZone:TZ,hour:"2-digit",minute:"2-digit"}) : ""; };
+const GEO_OPT = {enableHighAccuracy:true, timeout:20000, maximumAge:0};
+const geoErr = e => e.code===1 ? "لم يُسمح بقراءة الموقع. اسمح للموقع من إعدادات المتصفح." : e.code===2 ? "تعذّر تحديد الموقع. تأكد أن GPS يعمل." : "انتهى الوقت قبل قراءة الموقع. حاول مرة أخرى.";
+function canGps(){ return ["engineer","site","supervisor","full"].includes(myRole()); }
+function gpsSites(){ const names=new Set(allowedSites()); return siteList().filter(x=>names.has(x.name) && typeof x.lat==="number" && typeof x.lng==="number"); }
+
+function loadGpsMe(){
+  const key=todayStr()+"_"+S.me; if(S.gpsMeKey===key) return; S.gpsMeKey=key; S.gpsMe=undefined;
+  S.db.doc("gps/"+key).get().then(s=>{ S.gpsMe = s.exists ? s.data() : null; softRender(); }, ()=>{ S.gpsMe=null; softRender(); });
+}
+function gpsHomeCard(){
+  if(!S.db || !S.me || !canGps()) return "";
+  loadGpsMe();
+  if(S.gpsMe===undefined) return `<div class="card"><b>📍 حضوري اليوم</b><div class="muted">جارٍ التحميل…</div></div>`;
+  if(S.gpsMe) return `<div class="card"><b>📍 حضوري اليوم</b><div style="color:var(--s1);margin-top:6px">✅ سُجّل حضورك اليوم في «${raw(S.gpsMe.siteName)}» الساعة ${esc(gpsTime(S.gpsMe.at))}</div></div>`;
+  return `<div class="card"><b>📍 حضوري اليوم</b><button type="button" class="btn solid" id="gpsBtn" style="width:100%;margin-top:8px" ${S.gpsBusy?"disabled":""}>${S.gpsBusy?"جارٍ قراءة موقعك…":"سجّل حضوري"}</button>${S.gpsMsg?`<div style="margin-top:8px;color:${S.gpsMsgErr?"var(--s3)":"var(--s1)"}">${esc(S.gpsMsg)}</div>`:""}</div>`;
+}
+function gpsCheckIn(){
+  if(!navigator.geolocation){ S.gpsMsg="هذا المتصفح لا يدعم قراءة الموقع."; S.gpsMsgErr=true; render(); return; }
+  const list=gpsSites();
+  if(!list.length){ S.gpsMsg=allowedSites().length ? "مواقعك لم تُحدد نقاطها على الخريطة بعد. راجع صاحب الشركة." : "لم يُحدد لك أي موقع بعد. راجع صاحب الشركة."; S.gpsMsgErr=true; render(); return; }
+  S.gpsBusy=true; S.gpsMsg=""; render();
+  navigator.geolocation.getCurrentPosition(async pos=>{
+    const lat=pos.coords.latitude, lng=pos.coords.longitude, acc=Math.round(pos.coords.accuracy);
+    if(acc>150){ S.gpsBusy=false; S.gpsMsg="دقة الموقع ضعيفة ("+acc+" متر). اخرج إلى مكان مكشوف وحاول مرة أخرى."; S.gpsMsgErr=true; render(); return; }
+    let best=null; for(const x of list){ const d=gpsDist(lat,lng,x.lat,x.lng); if(!best || d<best.d) best={x,d}; }
+    const rad=best.x.radius||200;
+    if(best.d>rad){ S.gpsBusy=false; S.gpsMsg="أنت خارج حدود مواقعك، فلم يُسجَّل الحضور. أقرب موقع: «"+best.x.name+"» على بعد "+gpsFmt(best.d)+"، والحد "+rad+" متر."; S.gpsMsgErr=true; render(); return; }
+    const date=todayStr();
+    const rec={uid:S.me, name:(($("who").textContent)||"").trim(), siteId:best.x.id, siteName:best.x.name, date, at:window.__serverTime(), lat, lng, acc, dist:Math.round(best.d)};
+    try{ await S.db.doc("gps/"+date+"_"+S.me).set(rec); S.gpsMe={...rec, at:Date.now()}; S.gpsMsg=""; toast("سُجّل حضورك في «"+best.x.name+"»"); logEvent({k:"gps", site:best.x.name}); }
+    catch(e){ S.gpsMsg="المخزن رفض التسجيل. قد تكون على حافة حد الموقع، أو سُجّل حضورك اليوم من قبل. اقترب من الموقع وحاول."; S.gpsMsgErr=true; }
+    S.gpsBusy=false; render();
+  }, e=>{ S.gpsBusy=false; S.gpsMsg=geoErr(e); S.gpsMsgErr=true; render(); }, GEO_OPT);
+}
+S.gpsDay={}; S.gpsSubs={};
+function gpsDayCard(date){
+  if(!S.db || !canManage()) return "";
+  if(!S.gpsSubs[date]){
+    S.gpsSubs[date]=S.db.collection("gps").where("date","==",date).onSnapshot(snap=>{ S.gpsDay[date]=snap.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()})); softRender(); }, ()=>{ S.gpsDay[date]=[]; delete S.gpsSubs[date]; });
+  }
+  const rows=(S.gpsDay[date]||[]).slice().sort((a,b)=>((a.at&&a.at.toMillis?a.at.toMillis():0)-(b.at&&b.at.toMillis?b.at.toMillis():0)));
+  return `<div class="card"><h2>حضور المهندسين بالموقع GPS (${rows.length})</h2>${rows.length?`<div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th>الموقع</th><th class="n">الساعة</th><th class="n">المسافة</th>${S.isOwner?"<th></th>":""}</tr></thead><tbody>${rows.map(r=>`<tr><td>${raw(r.name||"")}</td><td>${raw(r.siteName||"")}</td><td class="n">${esc(gpsTime(r.at))}</td><td class="n">${esc(gpsFmt(r.dist||0))}</td>${S.isOwner?`<td><button type="button" class="ic" data-gpsdel="${esc(r.id)}" aria-label="حذف حضور ${esc(r.name||"")}">✕</button></td>`:""}</tr>`).join("")}</tbody></table></div>`:'<div class="muted">لم يسجّل أحد حضوره بالموقع في هذا اليوم.</div>'}</div>`;
+}
+document.addEventListener("click", ev=>{
+  const t=ev.target.closest("button"); if(!t) return;
+  if(t.id==="gpsBtn"){ if(!S.gpsBusy) gpsCheckIn(); return; }
+  if(t.dataset.gpsdel){ const id=t.dataset.gpsdel; if(S.gpsDelAsk!==id){ S.gpsDelAsk=id; toast("اضغط ✕ مرة أخرى لتأكيد الحذف."); setTimeout(()=>{ if(S.gpsDelAsk===id) S.gpsDelAsk=null; },4000); return; } S.gpsDelAsk=null; S.db.doc("gps/"+id).delete().then(()=>toast("حُذف"), ()=>toast("لم يُحذف.")); return; }
+  if(t.id==="sgeoHere"){
+    if(!navigator.geolocation){ toast("هذا المتصفح لا يدعم قراءة الموقع."); return; }
+    const msg=$("sgeoMsg"); if(msg) msg.textContent="جارٍ قراءة موقعك…";
+    navigator.geolocation.getCurrentPosition(pos=>{ const i=$("sgeoIn"); if(i) i.value=pos.coords.latitude.toFixed(6)+", "+pos.coords.longitude.toFixed(6); if(msg) msg.textContent="قُرئ موقعك بدقة "+Math.round(pos.coords.accuracy)+" متر. احفظ فقط إن كنت واقفاً في المشروع."; }, e=>{ if(msg) msg.textContent=geoErr(e); }, GEO_OPT);
+    return;
+  }
+});
 
 /* ---------- boot ---------- */
 applyLang();
