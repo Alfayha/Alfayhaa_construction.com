@@ -871,6 +871,7 @@ function drawWork() {
         b.className = cls + (wk.pend[w.id] === key ? " on" : "");
         b.addEventListener("click", () => {
           if (wk.pend[w.id] === key) delete wk.pend[w.id]; else wk.pend[w.id] = key;
+          setMsg("wkMsg", "");
           drawWork();
         });
         st.appendChild(b);
