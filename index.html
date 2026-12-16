@@ -56,6 +56,9 @@
   .check input { width: 20px; height: 20px; }
   .panel { margin-top: 12px; padding: 14px 12px; border: 2px solid #C9480C; border-radius: 10px; background: #fff8f4; }
   .hint { margin: 6px 0 0; font-size: 12px; color: #777; line-height: 1.6; }
+  .daybar { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .daybar input { flex: 1; text-align: center; }
+  .daybar button { width: 48px; margin: 0; padding: 11px 0; font-size: 18px; }
   hr { border: 0; border-top: 1px solid #eee; margin: 26px 0 6px; }
 </style>
 </head>
@@ -77,14 +80,28 @@
     <div id="msg" class="msg err"></div>
   </div>
 
+  <!-- شاشة الحضور: لصاحب الشركة ولمن له صلاحيات كاملة -->
+  <div id="attView" class="hidden">
+    <h2>الحضور</h2>
+    <div class="daybar">
+      <button id="dayPrev" class="second" aria-label="اليوم السابق">›</button>
+      <input id="attDate" class="ltr" type="date">
+      <button id="dayNext" class="second" aria-label="اليوم التالي">‹</button>
+    </div>
+    <h3 style="margin-top:14px">حضروا (<span id="attCount">0</span>)</h3>
+    <div id="attList" class="list"></div>
+    <h3 style="margin-top:14px">لم يسجّلوا (<span id="absCount">0</span>)</h3>
+    <div id="absList" class="list"></div>
+    <h3 style="margin-top:14px">ملخص الشهر: <span id="monthTitle"></span></h3>
+    <div id="monthList" class="list"></div>
+    <button id="attRefresh" class="second">تحديث الحضور</button>
+    <div id="attViewMsg" class="msg"></div>
+  </div>
+
   <!-- شاشة صاحب الشركة -->
   <div id="homeBox" class="hidden">
     <p id="who" class="who"></p>
     <div id="dbMsg" class="msg"></div>
-
-    <h2>حضور اليوم (<span id="attCount">0</span>)</h2>
-    <div id="attList" class="list"></div>
-    <button id="attRefresh" class="second">تحديث الحضور</button>
 
     <h2>المواقع (<span id="sitesCount">0</span>)</h2>
     <div id="sitesList" class="list"></div>
@@ -115,7 +132,12 @@
       <label for="akInput">اسم الدخول لهذا الشخص</label>
       <input id="akInput" class="ltr" type="text" autocapitalize="none" spellcheck="false" placeholder="اكتب اسم الدخول هنا">
       <p class="hint">نفس الاسم الذي أنشأته في Firebase، بدون ما بعد علامة @.</p>
-      <button id="akSave">ربط الحساب</button>
+      <label for="akRole">الصلاحية</label>
+      <select id="akRole">
+        <option value="engineer">مهندس: يسجّل حضوره فقط</option>
+        <option value="full">صلاحيات كاملة: يسجّل حضوره ويرى حضور الجميع</option>
+      </select>
+      <button id="akSave">حفظ الحساب</button>
       <button id="akRemove" class="second">إلغاء الربط</button>
       <button id="akCancel" class="plain">إغلاق</button>
       <div id="akMsg" class="msg"></div>
@@ -216,7 +238,7 @@ function showOnly(id) { BOXES.forEach((b) => show(b, b === id)); }
 
 onAuthStateChanged(auth, async (user) => {
   show("loading", false);
-  if (!user) { showOnly("loginBox"); return; }
+  if (!user) { showOnly("loginBox"); show("attView", false); return; }
   const email = (user.email || "").toLowerCase();
 
   if (email === OWNER) {
@@ -226,7 +248,7 @@ onAuthStateChanged(auth, async (user) => {
     setMsg("dbMsg", "");
     closeSiteGeo();
     closeAccount();
-    loadAttendance();
+    openAttView("dbMsg", true);
     loadSites();
     loadPeople();
     return;
@@ -243,6 +265,8 @@ onAuthStateChanged(auth, async (user) => {
     me = { email, personId: acc.personId, name: acc.name || shortName(email) };
     $("engWho").textContent = "مرحباً، " + me.name;
     showOnly("engBox");
+    if (acc.role === "full") openAttView("attMsg", false);
+    else show("attView", false);
     loadEngSites();
     loadMyToday();
   } catch (e) {
@@ -486,32 +510,102 @@ $("attBtn").addEventListener("click", () => {
   );
 });
 
-/* ---------- حضور اليوم (صاحب الشركة) ---------- */
+/* ---------- شاشة الحضور (صاحب الشركة ومن له صلاحيات كاملة) ---------- */
+let canDeleteAtt = false;
+const MONTHS = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+
+function openAttView(afterId, canDelete) {
+  canDeleteAtt = canDelete;
+  $(afterId).after($("attView"));
+  $("attDate").value = todayStr();
+  show("attView", true);
+  loadAttendance();
+}
+
+function shiftDay(str, n) {
+  const d = new Date(str + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+function dayLabel(str) {
+  if (str === todayStr()) return "اليوم";
+  if (str === shiftDay(todayStr(), -1)) return "أمس";
+  return str;
+}
+
 async function loadAttendance() {
-  const box = $("attList");
-  box.replaceChildren(emptyRow("جارٍ التحميل..."));
+  const date = $("attDate").value || todayStr();
+  const ym = date.slice(0, 7);
+  $("monthTitle").textContent = MONTHS[Number(ym.slice(5)) - 1] + " " + ym.slice(0, 4);
+  ["attList", "absList", "monthList"].forEach((id) => $(id).replaceChildren(emptyRow("جارٍ التحميل...")));
+  setMsg("attViewMsg", "");
   try {
-    const snap = await getDocs(query(collection(db, "attendance"), where("date", "==", todayStr())));
-    $("attCount").textContent = snap.size;
-    box.replaceChildren();
-    if (snap.empty) { box.appendChild(emptyRow("لم يسجّل أحد حضوره اليوم بعد.")); return; }
-    snap.forEach((d) => {
-      const v = d.data();
+    const [daySnap, peopleSnap, monthSnap] = await Promise.all([
+      getDocs(query(collection(db, "attendance"), where("date", "==", date))),
+      getDocs(query(collection(db, "people"), orderBy("order"))),
+      getDocs(query(collection(db, "attendance"), where("date", ">=", ym + "-01"), where("date", "<=", ym + "-31")))
+    ]);
+
+    // حضروا
+    const present = new Set();
+    const attBox = $("attList");
+    attBox.replaceChildren();
+    $("attCount").textContent = daySnap.size;
+    if (daySnap.empty) attBox.appendChild(emptyRow("لم يسجّل أحد حضوره " + (dayLabel(date) === date ? "في " + date : dayLabel(date)) + "."));
+    const rows = [];
+    daySnap.forEach((d) => rows.push({ id: d.id, v: d.data() }));
+    rows.sort((a, b) => ((a.v.at && a.v.at.toMillis ? a.v.at.toMillis() : 0) - (b.v.at && b.v.at.toMillis ? b.v.at.toMillis() : 0)));
+    rows.forEach(({ id, v }) => {
+      present.add(v.personId);
       const t = v.at && v.at.toDate ? timeStr(v.at.toDate()) : "";
-      box.appendChild(makeRow(v.name, t,
-        { set: true, text: "📍 " + v.siteName + " - على بعد " + fmtDist(v.dist || 0) + " من نقطة الموقع" }, null, null));
+      attBox.appendChild(makeRow(v.name, t,
+        { set: true, text: "📍 " + v.siteName + " - على بعد " + fmtDist(v.dist || 0) + " من نقطة الموقع" },
+        null,
+        canDeleteAtt ? async () => {
+          if (!confirm("حذف حضور «" + v.name + "» في " + date + "؟")) return;
+          try { await deleteDoc(doc(db, "attendance", id)); loadAttendance(); }
+          catch (e) { setMsg("attViewMsg", dbError(e), "err"); }
+        } : null));
     });
+
+    // لم يسجّلوا: من له حساب دخول ولم يسجّل في هذا اليوم
+    const staff = [];
+    peopleSnap.forEach((d) => { const v = d.data(); if (v.account) staff.push({ id: d.id, name: v.name, job: v.job || "" }); });
+    const absBox = $("absList");
+    absBox.replaceChildren();
+    const absent = staff.filter((p) => !present.has(p.id));
+    $("absCount").textContent = absent.length;
+    if (!staff.length) absBox.appendChild(emptyRow("لا يوجد أحد له حساب دخول بعد."));
+    else if (!absent.length) absBox.appendChild(emptyRow("الجميع سجّلوا حضورهم."));
+    absent.forEach((p) => absBox.appendChild(makeRow(p.name, p.job, { set: false, text: "لم يسجّل حضوره" }, null, null)));
+
+    // ملخص الشهر: عدد أيام الحضور لكل شخص
+    const days = {};
+    const names = {};
+    monthSnap.forEach((d) => { const v = d.data(); days[v.personId] = (days[v.personId] || 0) + 1; names[v.personId] = v.name; });
+    const list = staff.map((p) => ({ id: p.id, name: p.name }));
+    Object.keys(days).forEach((id) => { if (!list.some((p) => p.id === id)) list.push({ id, name: names[id] }); });
+    const mBox = $("monthList");
+    mBox.replaceChildren();
+    if (!list.length) mBox.appendChild(emptyRow("لا توجد بيانات لهذا الشهر."));
+    list.forEach((p) => mBox.appendChild(makeRow(p.name, (days[p.id] || 0) + " يوم", null, null, null)));
   } catch (e) {
-    box.replaceChildren(emptyRow(dbError(e)));
+    ["attList", "absList", "monthList"].forEach((id) => $(id).replaceChildren());
+    setMsg("attViewMsg", dbError(e), "err");
   }
 }
+
 $("attRefresh").addEventListener("click", loadAttendance);
+$("attDate").addEventListener("change", loadAttendance);
+$("dayPrev").addEventListener("click", () => { $("attDate").value = shiftDay($("attDate").value || todayStr(), -1); loadAttendance(); });
+$("dayNext").addEventListener("click", () => { $("attDate").value = shiftDay($("attDate").value || todayStr(), 1); loadAttendance(); });
 
 /* ---------- الأشخاص وحساباتهم ---------- */
 function loadPeople() {
   return loadList("people", "peopleList", "peopleCount", "لا يوجد أشخاص بعد.", (id, v) =>
     makeRow(v.name, v.job || "-",
-      v.account ? { set: true, text: "🔑 اسم الدخول: " + shortName(v.account) }
+      v.account ? { set: true, text: "🔑 اسم الدخول: " + shortName(v.account) + (v.role === "full" ? " - صلاحيات كاملة" : "") }
                 : { set: false, text: "بلا حساب دخول" },
       { icon: "🔑", label: "حساب", fn: () => openAccount(id, v) },
       async () => {
@@ -544,6 +638,7 @@ let akPerson = null;
 
 function openAccount(id, v) {
   akPerson = { id, name: v.name, job: v.job || "", account: v.account || "" };
+  $("akRole").value = v.role === "full" ? "full" : "engineer";
   $("akTitle").textContent = "حساب: " + v.name;
   $("akInput").value = v.account ? shortName(v.account) : "";
   show("akRemove", !!v.account);
@@ -574,12 +669,12 @@ $("akSave").addEventListener("click", async () => {
     const batch = writeBatch(db);
     if (akPerson.account && akPerson.account !== email) batch.delete(doc(db, "accounts", akPerson.account));
     batch.set(doc(db, "accounts", email),
-      { personId: akPerson.id, name: akPerson.name, job: akPerson.job, role: "engineer" });
-    batch.update(doc(db, "people", akPerson.id), { account: email });
+      { personId: akPerson.id, name: akPerson.name, job: akPerson.job, role: $("akRole").value });
+    batch.update(doc(db, "people", akPerson.id), { account: email, role: $("akRole").value });
     await batch.commit();
     akPerson.account = email;
     show("akRemove", true);
-    setMsg("akMsg", "تم الربط. يدخل الآن باسم: " + shortName(email), "ok");
+    setMsg("akMsg", "تم الحفظ. يدخل باسم: " + shortName(email) + " - " + ($("akRole").value === "full" ? "صلاحيات كاملة" : "مهندس"), "ok");
     loadPeople();
   } catch (e) { setMsg("akMsg", dbError(e), "err"); }
   $("akSave").disabled = false;
@@ -591,7 +686,7 @@ $("akRemove").addEventListener("click", async () => {
   try {
     const batch = writeBatch(db);
     batch.delete(doc(db, "accounts", akPerson.account));
-    batch.update(doc(db, "people", akPerson.id), { account: "" });
+    batch.update(doc(db, "people", akPerson.id), { account: "", role: "" });
     await batch.commit();
     closeAccount();
     loadPeople();
