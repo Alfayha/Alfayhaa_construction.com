@@ -58,7 +58,7 @@
   .hint { margin: 6px 0 0; font-size: 12px; color: #777; line-height: 1.6; }
   .daybar { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
   .daybar input { flex: 1; text-align: center; }
-  .daybar button { width: 48px; margin: 0; padding: 11px 0; font-size: 18px; }
+  .daybar button { width: 74px; margin: 0; padding: 11px 0; font-size: 15px; }
   hr { border: 0; border-top: 1px solid #eee; margin: 26px 0 6px; }
 </style>
 </head>
@@ -84,9 +84,9 @@
   <div id="attView" class="hidden">
     <h2>الحضور</h2>
     <div class="daybar">
-      <button id="dayPrev" class="second" aria-label="اليوم السابق">›</button>
+      <button id="dayPrev" class="second">السابق</button>
       <input id="attDate" class="ltr" type="date">
-      <button id="dayNext" class="second" aria-label="اليوم التالي">‹</button>
+      <button id="dayNext" class="second">التالي</button>
     </div>
     <h3 style="margin-top:14px">حضروا (<span id="attCount">0</span>)</h3>
     <div id="attList" class="list"></div>
