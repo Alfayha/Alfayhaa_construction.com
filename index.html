@@ -27,7 +27,10 @@
     width: 100%; padding: 12px; font-size: 16px; font-family: inherit;
     border: 1px solid #ccc; border-radius: 8px; background: #fff;
   }
-  input.ltr { direction: ltr; text-align: left; }
+  input.ltr, textarea.ltr { direction: ltr; text-align: left; }
+  textarea { width: 100%; min-height: 120px; padding: 10px; font-size: 13px; border: 1px solid #ccc; border-radius: 8px; }
+  details { margin-top: 26px; border: 1px dashed #ccc; border-radius: 8px; padding: 10px 12px; }
+  summary { cursor: pointer; color: #555; font-size: 15px; }
   button {
     width: 100%; margin-top: 12px; padding: 13px; font-size: 16px; font-family: inherit;
     border: 0; border-radius: 8px; background: #C9480C; color: #fff; cursor: pointer;
@@ -63,6 +66,18 @@
   .checks label { display: flex; align-items: center; gap: 10px; margin: 0; padding: 9px 0; border-bottom: 1px solid #f0f0f0; font-size: 15px; }
   .checks label:last-child { border-bottom: 0; }
   .checks input { width: 20px; height: 20px; flex: none; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
+  .tabs button { width: auto; flex: 1 1 auto; margin: 0; padding: 9px 10px; font-size: 14px;
+                 background: #fff; color: #C9480C; border: 1px solid #C9480C; }
+  .tabs button.on { background: #C9480C; color: #fff; }
+  .st { display: flex; gap: 4px; flex: none; }
+  .st button { width: auto; margin: 0; padding: 6px 8px; font-size: 13px; background: #fff; color: #555; border: 1px solid #ccc; }
+  .st button.on.m { background: #1b6e2d; color: #fff; border-color: #1b6e2d; }
+  .st button.on.p { background: #2a5d9f; color: #fff; border-color: #2a5d9f; }
+  .st button.on.a { background: #b00020; color: #fff; border-color: #b00020; }
+  .tag.m { background: #e3f1e6; color: #1b6e2d; }
+  .tag.p { background: #e3ecf8; color: #2a5d9f; }
+  .tag.a { background: #f8e3e6; color: #b00020; }
   hr { border: 0; border-top: 1px solid #eee; margin: 26px 0 6px; }
 </style>
 </head>
@@ -70,6 +85,9 @@
 <div class="card">
   <h1>شركة الفيحاء لمقاولات البناء</h1>
   <p class="sub">الموقع الجديد - قيد الإنشاء</p>
+
+  <p id="hello" class="who hidden"></p>
+  <div id="tabs" class="tabs hidden"></div>
 
   <div id="loading">جارٍ التحميل...</div>
 
@@ -104,7 +122,6 @@
 
   <!-- شاشة صاحب الشركة -->
   <div id="homeBox" class="hidden">
-    <p id="who" class="who"></p>
     <div id="dbMsg" class="msg"></div>
 
     <h2>المواقع (<span id="sitesCount">0</span>)</h2>
@@ -164,20 +181,94 @@
     <hr>
     <button id="geoBtn">اقرأ موقعي الآن</button>
     <div id="geoMsg" class="msg"></div>
-
-    <button class="logout plain">خروج</button>
   </div>
 
   <!-- شاشة المهندس -->
   <div id="engBox" class="hidden">
-    <p id="engWho" class="who"></p>
     <div id="attToday" class="msg"></div>
     <button id="attBtn">سجّل حضوري</button>
     <div id="attMsg" class="msg"></div>
     <h2 id="engSitesTitle">مواقعي</h2>
     <div id="engSites" class="list"></div>
-    <button class="logout plain">خروج</button>
   </div>
+
+  <!-- تسجيل دوام العمال -->
+  <div id="workBox" class="hidden">
+    <h2>تسجيل دوام العمال</h2>
+    <label for="wkDate">التاريخ</label>
+    <input id="wkDate" class="ltr" type="date">
+    <label for="wkSite">الموقع</label>
+    <select id="wkSite"></select>
+    <label for="wkSearch">بحث</label>
+    <input id="wkSearch" type="text" placeholder="ابحث بالاسم">
+    <div class="check"><input id="wkOnlyNew" type="checkbox" checked><label for="wkOnlyNew" style="margin:0">غير المسجّلين فقط</label></div>
+    <p class="hint">لكل عامل اضغط: شهري، أو مقطوعية، أو غائب. ثم «حفظ التسجيل». بعد الحفظ لا يعدّله إلا صاحب الصلاحيات الكاملة.</p>
+    <div id="wkList" class="list"></div>
+    <button id="wkSave">حفظ التسجيل</button>
+    <div id="wkMsg" class="msg"></div>
+  </div>
+
+  <!-- تقرير دوام العمال -->
+  <div id="repBox" class="hidden">
+    <h2>تقرير دوام العمال</h2>
+    <div class="daybar">
+      <button id="repPrev" class="second">السابق</button>
+      <input id="repDate" class="ltr" type="date">
+      <button id="repNext" class="second">التالي</button>
+    </div>
+    <div id="repSum" class="msg"></div>
+    <h3 style="margin-top:14px">حسب الموقع</h3>
+    <div id="repSites" class="list"></div>
+    <h3 style="margin-top:14px">التسجيلات (<span id="repCount">0</span>)</h3>
+    <div id="repList" class="list"></div>
+    <h3 style="margin-top:14px">لم يُسجَّلوا (<span id="repMissCount">0</span>)</h3>
+    <div id="repMiss" class="list"></div>
+    <h3 style="margin-top:14px">ملخص الشهر: <span id="repMonthTitle"></span></h3>
+    <p class="hint">ش = شهري، م = مقطوعية، غ = غائب (عدد الأيام).</p>
+    <div id="repMonth" class="list"></div>
+    <button id="repRefresh" class="second">تحديث التقرير</button>
+    <div id="repMsg" class="msg"></div>
+  </div>
+
+  <!-- قائمة العمال (صاحب الشركة) -->
+  <div id="wkAdmin" class="hidden">
+    <h2>العمال (<span id="waCount">0</span>)</h2>
+    <div id="waList" class="list"></div>
+
+    <div id="weBox" class="panel hidden">
+      <h3 id="weTitle"></h3>
+      <label for="weName">الاسم</label>
+      <input id="weName" type="text">
+      <label for="weStatus">الحالة</label>
+      <select id="weStatus">
+        <option value="active">نشط: يظهر في التسجيل</option>
+        <option value="leave">في إجازة</option>
+        <option value="ended">انتهى عقده</option>
+      </select>
+      <label for="weSince">منذ تاريخ (للإجازة أو انتهاء العقد)</label>
+      <input id="weSince" class="ltr" type="date">
+      <p class="hint">يختفي العامل من التسجيل من هذا التاريخ، وتبقى تسجيلاته السابقة.</p>
+      <button id="weSave">حفظ</button>
+      <button id="weDel" class="second">حذف العامل</button>
+      <button id="weCancel" class="plain">إغلاق</button>
+      <div id="weMsg" class="msg"></div>
+    </div>
+
+    <label for="waName">إضافة عامل جديد</label>
+    <input id="waName" type="text" placeholder="الاسم">
+    <button id="waAdd" class="second">إضافة العامل</button>
+    <div id="waMsg" class="msg"></div>
+
+    <details>
+      <summary>استيراد العمال من التطبيق القديم</summary>
+      <label for="waImport">الصق النص هنا كما هو</label>
+      <textarea id="waImport" class="ltr"></textarea>
+      <button id="waImportBtn">استيراد</button>
+      <div id="waImportMsg" class="msg"></div>
+    </details>
+  </div>
+
+  <button id="logoutAll" class="logout plain hidden">خروج</button>
 
   <!-- حساب غير مربوط -->
   <div id="noAccBox" class="hidden">
@@ -239,25 +330,68 @@ function geoErrorText(err) {
 }
 const GEO_OPTS = { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 };
 
-/* ---------- الدخول وتحديد الشاشة ---------- */
-const BOXES = ["loginBox", "homeBox", "engBox", "noAccBox"];
-function showOnly(id) { BOXES.forEach((b) => show(b, b === id)); }
+/* ---------- الدخول وتحديد الشاشة والأقسام ---------- */
+const BOXES = ["loginBox", "noAccBox", "attView", "homeBox", "engBox", "workBox", "repBox", "wkAdmin"];
+function hideAll() { BOXES.forEach((b) => show(b, false)); }
+let ctx = null;   // { owner, full, email, name, personId, sites }
+
+const TAB_SETS = {
+  owner: [["att", "الحضور"], ["work", "دوام العمال"], ["rep", "تقرير الدوام"], ["workers", "العمال"], ["admin", "المواقع والأشخاص"]],
+  full: [["mine", "حضوري"], ["att", "الحضور"], ["work", "دوام العمال"], ["rep", "تقرير الدوام"]],
+  engineer: [["mine", "حضوري"], ["work", "دوام العمال"]]
+};
+const TAB_BOX = { att: "attView", work: "workBox", rep: "repBox", workers: "wkAdmin", admin: "homeBox", mine: "engBox" };
+const TAB_LOAD = {
+  att: () => { $("attDate").value = $("attDate").value || todayStr(); loadAttendance(); },
+  work: () => openWork(),
+  rep: () => { $("repDate").value = $("repDate").value || todayStr(); loadReport(); },
+  workers: () => loadWorkersAdmin(),
+  admin: () => { loadSites(); loadPeople(); },
+  mine: () => { loadEngSites(); loadMyToday(); }
+};
+
+function buildTabs(set) {
+  const bar = $("tabs");
+  bar.replaceChildren();
+  TAB_SETS[set].forEach(([key, label]) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.dataset.tab = key;
+    b.addEventListener("click", () => openTab(key));
+    bar.appendChild(b);
+  });
+  show("tabs", true);
+  show("logoutAll", true);
+  openTab(TAB_SETS[set][0][0]);
+}
+
+function openTab(key) {
+  Object.values(TAB_BOX).forEach((b) => show(b, false));
+  show(TAB_BOX[key], true);
+  $("tabs").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.tab === key));
+  TAB_LOAD[key]();
+}
 
 onAuthStateChanged(auth, async (user) => {
   show("loading", false);
-  if (!user) { showOnly("loginBox"); show("attView", false); return; }
+  hideAll();
+  show("tabs", false);
+  show("hello", false);
+  show("logoutAll", false);
+  ctx = null;
+  if (!user) { show("loginBox", true); return; }
   const email = (user.email || "").toLowerCase();
 
   if (email === OWNER) {
-    showOnly("homeBox");
-    $("who").textContent = "مرحباً، دخلت بحساب: " + email;
+    ctx = { owner: true, full: true, email, name: "صاحب الشركة", personId: "", sites: [] };
+    canDeleteAtt = true;
+    $("hello").textContent = "مرحباً، دخلت بحساب: " + email;
+    show("hello", true);
     setMsg("geoMsg", "");
     setMsg("dbMsg", "");
     closeSiteGeo();
     closeAccount();
-    openAttView("dbMsg", true);
-    loadSites();
-    loadPeople();
+    buildTabs("owner");
     return;
   }
 
@@ -265,21 +399,20 @@ onAuthStateChanged(auth, async (user) => {
     const snap = await getDoc(doc(db, "accounts", email));
     if (!snap.exists()) {
       $("noAccMsg").textContent = "الحساب «" + shortName(email) + "» لم يُربط باسم بعد. راجع صاحب الشركة.";
-      showOnly("noAccBox");
+      show("noAccBox", true);
       return;
     }
     const acc = snap.data();
     me = { email, personId: acc.personId, name: acc.name || shortName(email),
            full: acc.role === "full", sites: Array.isArray(acc.sites) ? acc.sites : [] };
-    $("engWho").textContent = "مرحباً، " + me.name;
-    showOnly("engBox");
-    if (acc.role === "full") openAttView("attMsg", false);
-    else show("attView", false);
-    loadEngSites();
-    loadMyToday();
+    ctx = { owner: false, full: me.full, email, name: me.name, personId: me.personId, sites: me.sites };
+    canDeleteAtt = false;
+    $("hello").textContent = "مرحباً، " + me.name;
+    show("hello", true);
+    buildTabs(me.full ? "full" : "engineer");
   } catch (e) {
     $("noAccMsg").textContent = dbError(e);
-    showOnly("noAccBox");
+    show("noAccBox", true);
   }
 });
 
@@ -535,13 +668,6 @@ $("attBtn").addEventListener("click", () => {
 let canDeleteAtt = false;
 const MONTHS = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
 
-function openAttView(afterId, canDelete) {
-  canDeleteAtt = canDelete;
-  $(afterId).after($("attView"));
-  $("attDate").value = todayStr();
-  show("attView", true);
-  loadAttendance();
-}
 
 function shiftDay(str, n) {
   const d = new Date(str + "T12:00:00Z");
@@ -621,6 +747,355 @@ $("attRefresh").addEventListener("click", loadAttendance);
 $("attDate").addEventListener("change", loadAttendance);
 $("dayPrev").addEventListener("click", () => { $("attDate").value = shiftDay($("attDate").value || todayStr(), -1); loadAttendance(); });
 $("dayNext").addEventListener("click", () => { $("attDate").value = shiftDay($("attDate").value || todayStr(), 1); loadAttendance(); });
+
+/* ---------- العمال: القائمة والتسجيل اليومي والتقرير ---------- */
+const STATUS = { monthly: ["شهري", "m"], piece: ["مقطوعية", "p"], absent: ["غائب", "a"] };
+const WSTATE = { active: "نشط", leave: "في إجازة", ended: "انتهى عقده" };
+
+async function getWorkers() {
+  const snap = await getDocs(query(collection(db, "workers"), orderBy("order")));
+  const list = [];
+  snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+  return list;
+}
+function activeOn(w, date) {
+  if (!w.status || w.status === "active") return true;
+  return !!w.since && date < w.since;
+}
+async function getSitesFor() {
+  if (ctx.owner || ctx.full) {
+    const snap = await getDocs(query(collection(db, "sites"), orderBy("order")));
+    const out = [];
+    snap.forEach((d) => out.push({ id: d.id, name: d.data().name }));
+    return out;
+  }
+  const snaps = await Promise.all(ctx.sites.map((id) => getDoc(doc(db, "sites", id))));
+  const out = [];
+  snaps.forEach((d) => { if (d.exists()) out.push({ id: d.id, name: d.data().name, order: d.data().order || 0 }); });
+  return out.sort((a, b) => a.order - b.order);
+}
+async function getWork(date) {
+  const snap = await getDocs(query(collection(db, "work"), where("date", "==", date)));
+  const map = {};
+  snap.forEach((d) => { map[d.data().workerId] = { id: d.id, ...d.data() }; });
+  return map;
+}
+
+let wk = { workers: [], sites: [], recs: {}, pend: {} };
+
+async function openWork() {
+  const canPick = ctx.owner || ctx.full;
+  $("wkDate").disabled = !canPick;
+  if (!canPick || !$("wkDate").value) $("wkDate").value = todayStr();
+  setMsg("wkMsg", "");
+  $("wkList").replaceChildren(emptyRow("جارٍ التحميل..."));
+  try {
+    const [workers, sites] = await Promise.all([getWorkers(), getSitesFor()]);
+    wk.workers = workers;
+    wk.sites = sites;
+    const sel = $("wkSite");
+    const keep = sel.value;
+    sel.replaceChildren();
+    if (!sites.length) {
+      const o = document.createElement("option");
+      o.textContent = "لم يُحدد لك أي موقع بعد";
+      o.value = "";
+      sel.appendChild(o);
+    }
+    sites.forEach((st) => {
+      const o = document.createElement("option");
+      o.value = st.id;
+      o.textContent = st.name;
+      sel.appendChild(o);
+    });
+    if (keep && sites.some((x) => x.id === keep)) sel.value = keep;
+    await loadWorkDay();
+  } catch (e) {
+    $("wkList").replaceChildren(emptyRow(dbError(e)));
+  }
+}
+
+async function loadWorkDay() {
+  wk.pend = {};
+  try { wk.recs = await getWork($("wkDate").value || todayStr()); }
+  catch (e) { $("wkList").replaceChildren(emptyRow(dbError(e))); return; }
+  drawWork();
+}
+
+function drawWork() {
+  const date = $("wkDate").value || todayStr();
+  const q = $("wkSearch").value.trim();
+  const onlyNew = $("wkOnlyNew").checked;
+  const box = $("wkList");
+  box.replaceChildren();
+  const list = wk.workers.filter((w) => activeOn(w, date) || wk.recs[w.id])
+    .filter((w) => !q || w.name.includes(q))
+    .filter((w) => !onlyNew || !wk.recs[w.id]);
+  if (!wk.workers.length) { box.appendChild(emptyRow("لم تُضف أسماء العمال بعد.")); }
+  else if (!list.length) { box.appendChild(emptyRow(onlyNew ? "✓ كل العمال مسجّلون لهذا اليوم." : "لا توجد أسماء مطابقة.")); }
+  list.forEach((w) => {
+    const r = wk.recs[w.id];
+    const row = document.createElement("div");
+    row.className = "row";
+    const n = document.createElement("span");
+    n.className = "name";
+    n.textContent = w.name;
+    row.appendChild(n);
+    if (r) {
+      const u = document.createElement("span");
+      u.className = "under";
+      u.textContent = "📍 " + r.siteName + " - سجّله: " + (r.byName || "");
+      n.appendChild(u);
+      const t = document.createElement("span");
+      t.className = "tag " + STATUS[r.status][1];
+      t.textContent = STATUS[r.status][0];
+      row.appendChild(t);
+      if (ctx.owner || ctx.full) {
+        const x = document.createElement("button");
+        x.className = "x";
+        x.textContent = "×";
+        x.setAttribute("aria-label", "حذف تسجيل " + w.name);
+        x.addEventListener("click", async () => {
+          if (!confirm("حذف تسجيل «" + w.name + "» ليوم " + date + "؟")) return;
+          try { await deleteDoc(doc(db, "work", r.id)); await loadWorkDay(); }
+          catch (e) { setMsg("wkMsg", dbError(e), "err"); }
+        });
+        row.appendChild(x);
+      }
+    } else {
+      const st = document.createElement("span");
+      st.className = "st";
+      Object.entries(STATUS).forEach(([key, [label, cls]]) => {
+        const b = document.createElement("button");
+        b.textContent = label;
+        b.className = cls + (wk.pend[w.id] === key ? " on" : "");
+        b.addEventListener("click", () => {
+          if (wk.pend[w.id] === key) delete wk.pend[w.id]; else wk.pend[w.id] = key;
+          drawWork();
+        });
+        st.appendChild(b);
+      });
+      row.appendChild(st);
+    }
+    box.appendChild(row);
+  });
+  const n = Object.keys(wk.pend).length;
+  $("wkSave").textContent = n ? "حفظ التسجيل (" + n + ")" : "حفظ التسجيل";
+  $("wkSave").disabled = !n;
+}
+
+$("wkSearch").addEventListener("input", drawWork);
+$("wkOnlyNew").addEventListener("change", drawWork);
+$("wkDate").addEventListener("change", () => {
+  if (Object.keys(wk.pend).length) setMsg("wkMsg", "غيّرت التاريخ قبل الحفظ، فأُلغيت التحديدات غير المحفوظة.", "err");
+  loadWorkDay();
+});
+
+$("wkSave").addEventListener("click", async () => {
+  const date = $("wkDate").value || todayStr();
+  const siteId = $("wkSite").value;
+  const site = wk.sites.find((x) => x.id === siteId);
+  if (!site) { setMsg("wkMsg", "اختر الموقع.", "err"); return; }
+  const ids = Object.keys(wk.pend);
+  if (!ids.length) return;
+  if (!confirm("سيتم حفظ " + ids.length + " تسجيل ليوم " + date + " في موقع «" + site.name
+      + "».\nبعد الحفظ لا يمكنك تعديلها. التعديل لصاحب الصلاحيات الكاملة فقط.")) return;
+  $("wkSave").disabled = true;
+  setMsg("wkMsg", "جارٍ الحفظ...");
+  try {
+    const fresh = await getWork(date);
+    const taken = ids.filter((id) => fresh[id]);
+    const todo = ids.filter((id) => !fresh[id]);
+    const batch = writeBatch(db);
+    todo.forEach((id) => {
+      const w = wk.workers.find((x) => x.id === id);
+      batch.set(doc(db, "work", date + "_" + id), {
+        date, workerId: id, name: w ? w.name : "", status: wk.pend[id],
+        siteId: site.id, siteName: site.name, by: ctx.email, byName: ctx.name, at: serverTimestamp()
+      });
+    });
+    if (todo.length) await batch.commit();
+    wk.recs = fresh;
+    wk.pend = {};
+    const msg = "تم حفظ " + todo.length + " تسجيل."
+      + (taken.length ? " وسبقك مهندس آخر إلى " + taken.length + "، فلم يُحفظوا مرة ثانية." : "");
+    await loadWorkDay();
+    setMsg("wkMsg", msg, "ok");
+  } catch (e) {
+    setMsg("wkMsg", e.code === "permission-denied"
+      ? "المخزن رفض الحفظ. قد يكون أحد العمال سُجّل للتو من مهندس آخر، أو الموقع ليس من مواقعك. حدّث الصفحة وحاول."
+      : dbError(e), "err");
+    $("wkSave").disabled = false;
+  }
+});
+
+/* تقرير الدوام (صاحب الشركة ومن له صلاحيات كاملة) */
+async function loadReport() {
+  const date = $("repDate").value || todayStr();
+  const ym = date.slice(0, 7);
+  $("repMonthTitle").textContent = MONTHS[Number(ym.slice(5)) - 1] + " " + ym.slice(0, 4);
+  ["repSites", "repList", "repMiss", "repMonth"].forEach((id) => $(id).replaceChildren(emptyRow("جارٍ التحميل...")));
+  setMsg("repMsg", "");
+  setMsg("repSum", "");
+  try {
+    const [workers, daySnap, monthSnap] = await Promise.all([
+      getWorkers(),
+      getDocs(query(collection(db, "work"), where("date", "==", date))),
+      getDocs(query(collection(db, "work"), where("date", ">=", ym + "-01"), where("date", "<=", ym + "-31")))
+    ]);
+    const recs = [];
+    daySnap.forEach((d) => recs.push({ id: d.id, ...d.data() }));
+    const cnt = { monthly: 0, piece: 0, absent: 0 };
+    const bySite = {};
+    recs.forEach((r) => {
+      cnt[r.status]++;
+      const k = r.siteName || "-";
+      bySite[k] = bySite[k] || { monthly: 0, piece: 0, absent: 0 };
+      bySite[k][r.status]++;
+    });
+    setMsg("repSum", "حاضر: " + (cnt.monthly + cnt.piece) + " (شهري " + cnt.monthly + "، مقطوعية " + cnt.piece
+      + ") - غائب: " + cnt.absent, "ok");
+
+    const sBox = $("repSites");
+    sBox.replaceChildren();
+    const keys = Object.keys(bySite);
+    if (!keys.length) sBox.appendChild(emptyRow("لا يوجد تسجيل في هذا اليوم."));
+    keys.forEach((k) => {
+      const c = bySite[k];
+      sBox.appendChild(makeRow(k, (c.monthly + c.piece) + " حاضر",
+        { set: false, text: "شهري " + c.monthly + " - مقطوعية " + c.piece + " - غائب " + c.absent }, null, null));
+    });
+
+    const lBox = $("repList");
+    lBox.replaceChildren();
+    $("repCount").textContent = recs.length;
+    if (!recs.length) lBox.appendChild(emptyRow("لا يوجد تسجيل في هذا اليوم."));
+    recs.sort((a, b) => (a.siteName || "").localeCompare(b.siteName || "", "ar") || a.name.localeCompare(b.name, "ar"));
+    recs.forEach((r) => {
+      const row = makeRow(r.name, STATUS[r.status][0],
+        { set: false, text: "📍 " + r.siteName + " - سجّله: " + (r.byName || "") }, null,
+        async () => {
+          if (!confirm("حذف تسجيل «" + r.name + "» ليوم " + date + "؟")) return;
+          try { await deleteDoc(doc(db, "work", r.id)); loadReport(); }
+          catch (e) { setMsg("repMsg", dbError(e), "err"); }
+        });
+      row.querySelector(".tag").classList.add(STATUS[r.status][1]);
+      lBox.appendChild(row);
+    });
+
+    const done = new Set(recs.map((r) => r.workerId));
+    const miss = workers.filter((w) => activeOn(w, date) && !done.has(w.id));
+    const mBox = $("repMiss");
+    mBox.replaceChildren();
+    $("repMissCount").textContent = miss.length;
+    if (!miss.length) mBox.appendChild(emptyRow(workers.length ? "الجميع مسجَّل." : "لم تُضف أسماء العمال بعد."));
+    miss.forEach((w) => mBox.appendChild(makeRow(w.name, "لم يُسجَّل", null, null, null)));
+
+    const per = {};
+    monthSnap.forEach((d) => {
+      const v = d.data();
+      per[v.workerId] = per[v.workerId] || { name: v.name, monthly: 0, piece: 0, absent: 0 };
+      per[v.workerId][v.status]++;
+    });
+    const moBox = $("repMonth");
+    moBox.replaceChildren();
+    const rows = workers.filter((w) => activeOn(w, ym + "-01") || per[w.id]).map((w) => ({ id: w.id, name: w.name }));
+    Object.keys(per).forEach((id) => { if (!rows.some((x) => x.id === id)) rows.push({ id, name: per[id].name }); });
+    if (!rows.length) moBox.appendChild(emptyRow("لا توجد بيانات لهذا الشهر."));
+    rows.forEach((x) => {
+      const c = per[x.id] || { monthly: 0, piece: 0, absent: 0 };
+      moBox.appendChild(makeRow(x.name, "ش " + c.monthly + " · م " + c.piece + " · غ " + c.absent, null, null, null));
+    });
+  } catch (e) {
+    ["repSites", "repList", "repMiss", "repMonth"].forEach((id) => $(id).replaceChildren());
+    setMsg("repMsg", dbError(e), "err");
+  }
+}
+$("repRefresh").addEventListener("click", loadReport);
+$("repDate").addEventListener("change", loadReport);
+$("repPrev").addEventListener("click", () => { $("repDate").value = shiftDay($("repDate").value || todayStr(), -1); loadReport(); });
+$("repNext").addEventListener("click", () => { $("repDate").value = shiftDay($("repDate").value || todayStr(), 1); loadReport(); });
+
+/* قائمة العمال (صاحب الشركة) */
+let weId = null;
+async function loadWorkersAdmin() {
+  const box = $("waList");
+  box.replaceChildren(emptyRow("جارٍ التحميل..."));
+  try {
+    const list = await getWorkers();
+    $("waCount").textContent = list.length;
+    box.replaceChildren();
+    if (!list.length) box.appendChild(emptyRow("لا يوجد عمال بعد. استوردهم من الأسفل أو أضفهم واحداً واحداً."));
+    list.forEach((w) => {
+      const stt = w.status || "active";
+      box.appendChild(makeRow(w.name, WSTATE[stt],
+        stt === "active" ? null : { set: false, text: "منذ " + (w.since || "-") },
+        { icon: "✎", label: "تعديل", fn: () => openWorkerEdit(w) }, null));
+    });
+  } catch (e) { box.replaceChildren(emptyRow(dbError(e))); }
+}
+function openWorkerEdit(w) {
+  weId = w.id;
+  $("weTitle").textContent = "تعديل: " + w.name;
+  $("weName").value = w.name;
+  $("weStatus").value = w.status || "active";
+  $("weSince").value = w.since || "";
+  setMsg("weMsg", "");
+  show("weBox", true);
+  $("weBox").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+$("weCancel").addEventListener("click", () => { weId = null; show("weBox", false); });
+$("weSave").addEventListener("click", async () => {
+  if (!weId) return;
+  const name = $("weName").value.trim();
+  const status = $("weStatus").value;
+  const since = status === "active" ? "" : $("weSince").value;
+  if (!name) { setMsg("weMsg", "اكتب الاسم.", "err"); return; }
+  if (status !== "active" && !since) { setMsg("weMsg", "اختر التاريخ.", "err"); return; }
+  try {
+    await updateDoc(doc(db, "workers", weId), { name, status, since });
+    setMsg("weMsg", "تم الحفظ.", "ok");
+    loadWorkersAdmin();
+  } catch (e) { setMsg("weMsg", dbError(e), "err"); }
+});
+$("weDel").addEventListener("click", async () => {
+  if (!weId) return;
+  if (!confirm("حذف «" + $("weName").value + "» من القائمة؟ تسجيلاته السابقة تبقى في التقارير. الأفضل «انتهى عقده» بدل الحذف.")) return;
+  try { await deleteDoc(doc(db, "workers", weId)); weId = null; show("weBox", false); loadWorkersAdmin(); }
+  catch (e) { setMsg("weMsg", dbError(e), "err"); }
+});
+$("waAdd").addEventListener("click", async () => {
+  const name = $("waName").value.trim();
+  if (!name) { setMsg("waMsg", "اكتب اسم العامل.", "err"); return; }
+  $("waAdd").disabled = true;
+  try {
+    await addDoc(collection(db, "workers"), { name, job: "عامل", status: "active", since: "", order: Date.now() });
+    $("waName").value = "";
+    setMsg("waMsg", "");
+    await loadWorkersAdmin();
+  } catch (e) { setMsg("waMsg", dbError(e), "err"); }
+  $("waAdd").disabled = false;
+});
+$("waImportBtn").addEventListener("click", async () => {
+  let data;
+  try { data = JSON.parse($("waImport").value); }
+  catch (e) { setMsg("waImportMsg", "النص غير مكتمل. انسخه كاملاً من أوله إلى آخره ثم الصقه.", "err"); return; }
+  const list = Array.isArray(data.workers) ? data.workers : [];
+  const good = (x) => x && typeof x.id === "string" && x.id && typeof x.name === "string" && x.name;
+  if (!list.length || !list.every(good)) { setMsg("waImportMsg", "النص ليس بالشكل المتوقع.", "err"); return; }
+  $("waImportBtn").disabled = true;
+  try {
+    const batch = writeBatch(db);
+    list.forEach((w, i) => batch.set(doc(db, "workers", w.id), {
+      name: w.name, job: w.job || "عامل", status: w.status || "active", since: w.since || "", order: i
+    }, { merge: true }));
+    await batch.commit();
+    $("waImport").value = "";
+    setMsg("waImportMsg", "تم استيراد " + list.length + " عاملاً.", "ok");
+    loadWorkersAdmin();
+  } catch (e) { setMsg("waImportMsg", dbError(e), "err"); }
+  $("waImportBtn").disabled = false;
+});
 
 /* ---------- الأشخاص وحساباتهم ---------- */
 function loadPeople() {
