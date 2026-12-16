@@ -446,6 +446,7 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
     $("fbGo").disabled = true; $("fbErr").textContent = "";
     auth.signInWithEmailAndPassword(u, p).catch(function(e){ $("fbErr").textContent = loginError(e.code); $("fbGo").disabled = false; });
   }
+  document.addEventListener("click", function(ev){ if(ev.target.closest && ev.target.closest("#fbOut2")) auth.signOut(); });
   document.addEventListener("DOMContentLoaded", function(){
     $("fbGo").addEventListener("click", doLogin);
     $("fbPass").addEventListener("keydown", function(e){ if(e.key === "Enter") doLogin(); });
@@ -935,7 +936,7 @@ function renderHome(m){
     <div class="home-sum"><div><b style="color:var(--s1)">${c["شهري"]+c["مقطوعية"]}</b><span>حاضر</span></div><div><b style="color:var(--s3)">${c["غائب"]}</b><span>غائب</span></div><div><b style="color:var(--s2)">${c["إجازة"]}</b><span>إجازة</span></div><div><b style="color:var(--s4)">${un}</b><span>لم يُسجَّل</span></div></div></div>`;
   }
   const keys=myTabs().filter(k=>k!=="home");
-  m.innerHTML=`<section class="hero"><div class="hero-top"><span class="hero-logo"><i>${ICONS.progress}</i>الدوام وتقدم العمل</span><button type="button" class="hero-lang" id="langBtn2" data-raw>${LANG==="en"?"عربي":"English"}</button></div>
+  m.innerHTML=`<section class="hero"><div class="hero-top"><span class="hero-logo"><i>${ICONS.progress}</i>الدوام وتقدم العمل</span><span style="display:flex;gap:6px"><button type="button" class="hero-lang" id="langBtn2" data-raw>${LANG==="en"?"عربي":"English"}</button><button type="button" class="hero-lang" id="fbOut2">خروج</button></span></div>
   <h2><bdi data-raw>شركة الفيحاء لمقاولات البناء ذ م م</bdi></h2>
   <div class="hero-row"><span>مرحباً${name?`، <bdi data-raw>${esc(name)}</bdi>`:""}</span><span style="opacity:.9">${esc(dl)}</span></div></section>
   ${docAlertCard()}
