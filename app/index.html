@@ -293,7 +293,14 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
 <!-- ===== طبقة الربط بـ Firebase: تحل محل خدمات Claude (db, user, assets, downloads) دون تغيير شاشات التطبيق ===== -->
 <style>
 #fbLogin{position:fixed;inset:0;z-index:9999;background:var(--bg,#F2F4F1);display:flex;align-items:center;justify-content:center;padding:16px;font-family:var(--font,system-ui)}
-#fbLogin[hidden],#fbPwDlg[hidden]{display:none}
+#fbLogin[hidden],#fbPwDlg[hidden],#bkDlg[hidden]{display:none}
+#bkDlg{position:fixed;inset:0;z-index:9997;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+#bkDlg .card{width:100%;max-width:400px;background:var(--surface,#fff);color:var(--ink,#222);border-radius:14px;padding:22px 20px}
+#bkDlg p{font-size:18px;line-height:1.7;margin:0 0 14px}
+#bkDlg .acts{display:flex;gap:10px;justify-content:flex-start}
+#bkDlg button{flex:1;padding:12px;font-size:16px;border:0;border-radius:8px;background:#1F3A6B;color:#fff;font-family:inherit;cursor:pointer}
+#bkDlg button.sec{background:#eee;color:#333}
+#bkDlg button:disabled{opacity:.6}
 #fbPwDlg{position:fixed;inset:0;z-index:9998;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;font-family:var(--font,system-ui)}
 #fbPwDlg .card{width:100%;max-width:400px;background:var(--surface,#fff);border-radius:14px;padding:22px 20px;border-top:6px solid #C9480C}
 #fbPwDlg h1{margin:0 0 6px;font-size:18px;color:#C9480C;text-align:center}
@@ -3297,10 +3304,11 @@ function backupSection(){
   return `<div class="card" style="margin-top:8px"><h2>النسخ الاحتياطي</h2>
   <p class="muted">ملف واحد فيه كل بيانات التطبيق: القوائم والمواقع والدوام والحضور بالموقع والإضافي والمعدات وطلبات المواد والمقاولين والرواتب والصلاحيات والسجل. احفظه في مكان آمن (مثل Google Drive)، ولا ترسله لأحد لأن فيه الرواتب. الكود نفسه محفوظ في GitHub بكل نسخه.</p>
   <label class="pill" style="margin-top:8px"><input type="checkbox" id="bkBlobs"> مع الصور والملفات (الملف أكبر)</label>
-  <div class="row-tools" style="margin-top:8px"><button type="button" class="btn solid" id="bkDown" ${S.bkBusy?"disabled":""}>تنزيل نسخة احتياطية الآن</button></div>
+  <div class="row-tools" style="margin-top:8px"><button type="button" class="btn solid" id="bkDrive">حفظ على جوجل درايف</button><button type="button" class="btn" id="bkDown" ${S.bkBusy?"disabled":""}>تنزيل في المبايل</button></div>
+  <div class="muted" style="margin-top:6px">آخر نسخة: ${S.bkLast?esc(new Date(S.bkLast).toLocaleString("ar-AE-u-nu-latn",{timeZone:TZ,dateStyle:"medium",timeStyle:"short"})):"لم تؤخذ بعد"} · يذكّرك التطبيق كل 7 أيام.</div>
   <details style="margin-top:12px"><summary>استعادة من نسخة احتياطية</summary>
     <p class="muted">تكتب الاستعادة بيانات الملف فوق البيانات الحالية التي لها نفس المكان، ولا تحذف ما أُضيف بعد النسخة. استعملها فقط إذا ضاعت بيانات.</p>
-    <input type="file" id="bkFile" accept=".json,application/json">
+    <input type="file" id="bkFile" accept=".json,.txt,application/json,text/plain">
     <div class="row-tools" style="margin-top:8px"><button type="button" class="btn" id="bkUp" ${S.bkBusy?"disabled":""}>استعادة</button></div>
   </details>
   <div class="muted" id="bkMsg" style="margin-top:8px">${esc(S.bkMsg||"")}</div></div>`;
@@ -3308,6 +3316,7 @@ function backupSection(){
 document.addEventListener("click", async ev=>{
   const t=ev.target.closest("button"); if(!t || !S.isOwner) return;
   const say = m => { S.bkMsg=m; const e=$("bkMsg"); if(e) e.textContent=m; };
+  if(t.id==="bkDrive"){ bkDlgOpen(true); return; }
   if(t.id==="bkDown"){
     S.bkBusy=true; t.disabled=true; say("جارٍ التحضير…");
     try{
@@ -3316,6 +3325,7 @@ document.addEventListener("click", async ev=>{
       const blob=new Blob([JSON.stringify(data)],{type:"application/json"});
       await S.downloads.save({filename:"alfayha-backup-"+todayStr()+".json", data:blob});
       say("✓ نُزّلت النسخة: "+n+" مستنداً، "+Math.round(blob.size/1024)+" كيلوبايت. تجدها في مجلد التنزيلات.");
+      bkMark();
       logEvent({k:"backup", n});
     }catch(e){ say("تعذّر إنشاء النسخة: "+((e&&e.message)||e)); }
     S.bkBusy=false; t.disabled=false; return;
@@ -3331,6 +3341,64 @@ document.addEventListener("click", async ev=>{
     S.bkBusy=false; t.disabled=false; return;
   }
 });
+/* ---------- تذكير النسخ الاحتياطي + الحفظ على جوجل درايف ---------- */
+const BK_DAYS=7;
+function bkMark(){ S.bkLast=Date.now(); try{ S.db.doc("config/backup").set({at:S.bkLast, by:S.me||""},{merge:true}); }catch(e){} }
+function bkDlgEl(){
+  let d=$("bkDlg"); if(d) return d;
+  d=document.createElement("div"); d.id="bkDlg"; d.hidden=true; d.dir="rtl";
+  d.innerHTML='<div class="card"><p id="bkDlgTxt"></p><div class="acts" id="bkDlgActs"></div></div>';
+  document.body.appendChild(d); return d;
+}
+function bkDlgShow(txt, btns){
+  const d=bkDlgEl(); $("bkDlgTxt").textContent=txt;
+  const a=$("bkDlgActs"); a.innerHTML="";
+  btns.forEach(b=>{ const e=document.createElement("button"); e.type="button"; e.textContent=b.t; if(b.sec) e.className="sec"; if(b.off) e.disabled=true; e.onclick=b.f; a.appendChild(e); });
+  d.hidden=false;
+}
+function bkDlgClose(){ const d=$("bkDlg"); if(d) d.hidden=true; }
+function bkDlgOpen(direct){
+  if(direct){ bkPrepare(); return; }
+  bkDlgShow("هل تريد حفظ نسخة احتياطية على جوجل درايف؟",[
+    {t:"نعم", f:bkPrepare},
+    {t:"لا", sec:true, f:()=>{ try{ localStorage.setItem("bkAsk", todayStr()); }catch(e){} bkDlgClose(); }}]);
+}
+async function bkPrepare(){
+  bkDlgShow("جارٍ تجهيز النسخة… لا تغلق الصفحة.",[{t:"انتظر…", off:true, f:()=>{}}]);
+  let file, n;
+  try{
+    const data=await window.__backup(false, m=>{ const e=$("bkDlgTxt"); if(e) e.textContent="جارٍ تجهيز النسخة… "+m; });
+    n=Object.keys(data.docs).length;
+    // نوع نصي .txt حتى يقبله المبايل في قائمة المشاركة؛ الاستعادة تقبله
+    file=new File([JSON.stringify(data)], "alfayha-backup-"+todayStr()+".txt", {type:"text/plain"});
+  }catch(e){
+    bkDlgShow("تعذّر تجهيز النسخة: "+((e&&e.message)||e),[{t:"إغلاق", sec:true, f:bkDlgClose}]); return;
+  }
+  const canShare = !!(navigator.canShare && navigator.share && navigator.canShare({files:[file]}));
+  if(canShare){
+    bkDlgShow("النسخة جاهزة ("+Math.max(1,Math.round(file.size/1024))+" كيلوبايت). اضغط «حفظ في درايف» ثم اختر Drive من القائمة واضغط حفظ.",[
+      {t:"حفظ في درايف", f:async()=>{
+        try{ await navigator.share({files:[file], title:"نسخة احتياطية - الفيحاء"}); bkMark(); logEvent({k:"backup", n}); bkDlgClose(); toast("✓ تمّ. تأكد أنها ظهرت في جوجل درايف."); if(S.tab==="settings") render(); }
+        catch(e){ if(e && e.name==="AbortError") return; toast("تعذّر فتح المشاركة، نزّلناها في التنزيلات."); await bkSaveLocal(file,n); }
+      }},
+      {t:"لاحقاً", sec:true, f:()=>{ try{ localStorage.setItem("bkAsk", todayStr()); }catch(e){} bkDlgClose(); }}]);
+  } else {
+    await bkSaveLocal(file,n);
+  }
+}
+async function bkSaveLocal(file,n){
+  try{ await S.downloads.save({filename:file.name, data:file}); bkMark(); logEvent({k:"backup", n});
+    bkDlgShow("✓ نُزّلت النسخة في مجلد التنزيلات. ارفعها إلى جوجل درايف من هناك.",[{t:"تمام", f:()=>{ bkDlgClose(); if(S.tab==="settings") render(); }}]); }
+  catch(e){ bkDlgShow("تعذّر حفظ الملف: "+((e&&e.message)||e),[{t:"إغلاق", sec:true, f:bkDlgClose}]); }
+}
+async function bkRemind(){
+  if(!S.isOwner || !S.db) return;
+  try{ const sn=await S.db.doc("config/backup").get(); S.bkLast = sn.exists ? (sn.data().at||0) : 0; }catch(e){ return; }
+  let asked=""; try{ asked=localStorage.getItem("bkAsk")||""; }catch(e){}
+  if(asked===todayStr()) return;
+  if(Date.now()-(S.bkLast||0) < BK_DAYS*864e5) return;
+  setTimeout(()=>bkDlgOpen(false), 2500);
+}
 function hoursRead(){
   const d=S.hoursDraft; if(!d) return;
   document.querySelectorAll("[data-hp-from]").forEach(e=>{ d.periods[+e.dataset.hpFrom].from=e.value; });
@@ -3385,6 +3453,7 @@ render();
   }
   S.roleKnown=true;
   if(!S.db){ render(); return; }
+  bkRemind();
   const timer=setTimeout(()=>{ if(!S.configLoaded) setBanner("تعذّر تحميل القوائم حتى الآن. تأكد من الاتصال بالإنترنت.",true); },10000);
   // Lists live in team/main (editable by full-access users); config/main is the original copy, used until team/main exists.
   const lists={team:undefined, old:undefined};
