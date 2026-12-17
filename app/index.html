@@ -1093,6 +1093,7 @@ function renderPeople(m){
     ${ROLES[r.role]?`<label class="pill" style="display:inline-flex;gap:6px;margin-top:8px"><input type="checkbox" data-log-for="${esc(id)}" ${r.log?"checked":""}> يرى قسم السجل</label>`:""}
     ${ROLES[r.role] && r.role!=="viewer"?`<label class="pill" style="display:inline-flex;gap:6px;margin-top:8px;margin-inline-start:6px"><input type="checkbox" data-prog-for="${esc(id)}" ${r.prog?"checked":""}> يرى تقدم العمل</label>`:""}
     ${ROLES[r.role] && (r.prog || r.role==="viewer")?`<div class="muted" style="margin-top:8px">المشاريع التي يراها:</div><div class="names" style="margin-top:4px">${siteList().filter(x=>x.project!==false).map(x=>`<label class="pill"><input type="checkbox" data-psite-for="${esc(id)}" value="${esc(x.name)}" ${(r.progSites||[]).includes(x.name)?"checked":""}> ${raw(x.name)}</label>`).join("")}</div>`:""}
+    ${ROLES[r.role]?`<label class="f" style="margin-top:8px">يبدأ دوامه بعد دوام الشركة بـ (دقيقة)<input type="number" data-shift-for="${esc(id)}" value="${esc(r.shift||0)}" min="0" max="300" step="15" dir="ltr"></label><div class="muted">0 = نفس وقت الشركة. مثلاً 60 إذا كان دوامه 8:00 ودوام الشركة 7:00.</div>`:""}
     ${ROLES[r.role]?`<label class="f" style="margin-top:8px">اسمه في قائمة المهندسين (لربط حضوره بالموقع بالدوام والراتب)<select data-wid-for="${esc(id)}"><option value="">— غير مربوط —</option>${workers().filter(w=>w.job==="مهندس" && !endedOf(w.id)).map(w=>`<option value="${esc(w.id)}" ${r.wid===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>`:""}
     ${r.role==="site"?`<div class="names" style="margin-top:8px">${ss.map(s=>`<label class="pill"><input type="checkbox" data-site-for="${esc(id)}" value="${esc(s)}" ${(r.sites||[]).includes(s)?"checked":""}> ${raw(s)}</label>`).join("")}</div>`:""}</div>`;
   }
@@ -1381,7 +1382,7 @@ async function save(){
 }
 
 async function saveRoles(){
-  const users={}; for(const [id,r] of Object.entries(S.rolesDraft||{})) if(r && ROLES[r.role]) users[id]={role:r.role, wid: r.wid||"", sites: r.role==="site" ? (r.sites||[]) : [], log: !!r.log, prog: !!r.prog, progSites: (r.prog||r.role==="viewer") ? (r.progSites||[]) : []};
+  const users={}; for(const [id,r] of Object.entries(S.rolesDraft||{})) if(r && ROLES[r.role]) users[id]={role:r.role, wid: r.wid||"", shift: Math.max(0, Math.min(300, Math.round(+r.shift||0))), sites: r.role==="site" ? (r.sites||[]) : [], log: !!r.log, prog: !!r.prog, progSites: (r.prog||r.role==="viewer") ? (r.progSites||[]) : []};
   const old=(S.roles&&S.roles.users)||{}; const lbl=r=>r&&ROLES[r.role]?ROLES[r.role].split(":")[0]:"بلا صلاحية";
   const changes=[...new Set(Object.keys(old).concat(Object.keys(users)))].filter(id=>JSON.stringify(old[id]||null)!==JSON.stringify(users[id]||null)).map(id=>({who:id, from:lbl(old[id]), to:lbl(users[id])+(users[id]&&users[id].role==="site"?" ("+users[id].sites.join("، ")+")":"")+(users[id]&&users[id].log?" + السجل":"")+(users[id]&&users[id].prog?" + تقدم العمل":"")}));
   try{ await S.db.doc("config/roles").set({users}); logEvent({k:"roles", changes}); toast("حُفظت الصلاحيات"); }
@@ -3112,7 +3113,7 @@ function gpsHomeCard(){
   if(!S.db || !S.me || !canGps()) return "";
   loadGpsMe(); gpsMineSub(); const H=hoursCfg();
   if(S.gpsMe===undefined) return `<div class="card"><b>📍 حضوري اليوم</b><div class="muted">جارٍ التحميل…</div></div>`;
-  const startTxt = H ? `<div class="muted" style="margin-top:4px">الدوام يبدأ ${esc(gpsStartFor(todayStr(),H))}</div>` : "";
+  const startTxt = H ? `<div class="muted" style="margin-top:4px">الدوام يبدأ ${esc(startFor(S.me,todayStr(),H))}</div>` : "";
   if(S.gpsMe){
     const st = H && S.gpsMineLoaded ? gpsStatus(S.me, todayStr(), S.gpsMine||[]) : null;
     let warn="";
@@ -3148,6 +3149,8 @@ function hoursCfg(){
   return S.hours && S.hours.since ? S.hours : null;
 }
 function gpsStartFor(date, H){ const ps=(H.periods||[]).filter(p=>p && p.from && p.start && p.from<=date).sort((a,b)=>a.from<b.from?-1:1); return ps.length ? ps[ps.length-1].start : "07:00"; }
+function shiftOf(uid){ const r=S.roles&&S.roles.users&&S.roles.users[uid]; return r && +r.shift>0 ? +r.shift : 0; }
+function startFor(uid, date, H){ return min2hm(hm2min(gpsStartFor(date,H)) + shiftOf(uid)); }
 const hm2min = t => { const [h,m]=String(t||"07:00").split(":").map(Number); return (h||0)*60+(m||0); };
 const min2hm = n => String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
 function dayOf(date){ const [y,m,d]=date.split("-").map(Number); return new Date(Date.UTC(y,m-1,d)).getUTCDay(); }
@@ -3158,7 +3161,7 @@ function nowDubaiMin(){ return dubaiMin(Date.now()); }
 /* حالة المهندس في يوم: حاضر، متأخر، غائب (تأخر أكثر من الحد، أو التأخر المتكرر، أو لم يسجّل)، معذور */
 function gpsStatus(uid, date, list){
   const H=hoursCfg(); if(!H || date<H.since || date>todayStr() || isOffDay(date,H)) return null;
-  const start=hm2min(gpsStartFor(date,H)), grace=+H.grace||30, absAfter=+H.absentAfter||60, limit=+H.lateLimit||3;
+  const start=hm2min(gpsStartFor(date,H))+shiftOf(uid), grace=+H.grace||30, absAfter=+H.absentAfter||60, limit=+H.lateLimit||3;
   const mine=list.filter(r=>r.uid===uid);
   const rec=mine.find(r=>r.date===date);
   if(rec && rec.excused) return {status:"شهري", kind:"excused", site:rec.siteName||"", time:rec.at?min2hm(dubaiMin(atMs(rec.at))):"", start:min2hm(start)};
@@ -3170,7 +3173,7 @@ function gpsStatus(uid, date, list){
   if(t > start+absAfter) return {...base, status:"غائب", kind:"absent_late"};
   if(t > start+grace){
     const mon=date.slice(0,7);
-    const lateN=mine.filter(r=>r.date.slice(0,7)===mon && r.date<=date && !r.excused && !r.noCheckin && r.date>=H.since && !isOffDay(r.date,H) && (()=>{ const s0=hm2min(gpsStartFor(r.date,H)); const tt=dubaiMin(atMs(r.at)); return tt>s0+grace && tt<=s0+absAfter; })()).length;
+    const lateN=mine.filter(r=>r.date.slice(0,7)===mon && r.date<=date && !r.excused && !r.noCheckin && r.date>=H.since && !isOffDay(r.date,H) && (()=>{ const s0=hm2min(gpsStartFor(r.date,H))+shiftOf(uid); const tt=dubaiMin(atMs(r.at)); return tt>s0+grace && tt<=s0+absAfter; })()).length;
     if(lateN>=limit) return {...base, status:"غائب", kind:"absent_repeat", lateN};
     return {...base, status:"شهري", kind:"late", lateN};
   }
@@ -3264,6 +3267,7 @@ async function saveHours(){
 }
 document.addEventListener("input", ev=>{ const t=ev.target; if(t && (t.id==="hGrace"||t.id==="hAbs"||t.id==="hLimit"||t.id==="hSince"||(t.dataset&&(t.dataset.hpFrom!==undefined||t.dataset.hpStart!==undefined)))) hoursRead(); });
 document.addEventListener("change", ev=>{ const t=ev.target; if(t && t.dataset && (t.dataset.hoff!==undefined||t.dataset.hpFrom!==undefined||t.dataset.hpStart!==undefined)) hoursRead(); });
+document.addEventListener("input", ev=>{ const t=ev.target; if(t && t.dataset && t.dataset.shiftFor){ const id=t.dataset.shiftFor; const cur=S.rolesDraft[id]||{role:"pending",sites:[]}; S.rolesDraft[id]={...cur, shift:+t.value||0}; } });
 document.addEventListener("change", ev=>{ const t=ev.target; if(t.dataset && t.dataset.widFor){ const id=t.dataset.widFor; const cur=S.rolesDraft[id]||{role:"pending",sites:[]}; S.rolesDraft[id]={...cur, wid:t.value}; } });
 document.addEventListener("click", ev=>{
   const t=ev.target.closest("button"); if(!t) return;
