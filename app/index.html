@@ -947,6 +947,7 @@ function renderRecord(m){
     html += `<div class="group-title">${title} (${g.length})</div><div class="list">`+ g.map(({w,cur,p,rec})=>{
       let note="";
       if(p!==undefined) note = `<span class="w-note changed">${p?("لم يُحفظ · "+raw(p.site)):"سيُحذف التسجيل"}</span>`;
+      else if(rec && rec.by==="gps") note = `<span class="w-note">📍 من الحضور بالموقع: ${esc((rec.gps&&GPS_KIND[rec.gps.kind])||"")}${rec.site?" · "+raw(rec.site):""}</span>`;
       else if(rec) note = `<span class="w-note">${raw(rec.site||"")} · ${esc(personName(rec.by))}</span>`;
       const locked=isLocked(w.id);
       const other = !canManage() && !rec ? takenByOther(w.id) : null;
@@ -1214,6 +1215,7 @@ document.addEventListener("click", async ev=>{
     const wid=t.dataset.w, s=t.dataset.s;
     if(pastLocked()){ toast(PAST_MSG); return; }
     if(!canManage() && takenByOther(wid) && !(ownDoc(S.date)&&ownDoc(S.date).entries&&ownDoc(S.date).entries[wid])){ const t=takenByOther(wid); toast(`هذا العامل سُجّل اليوم في ${t.site||"موقع آخر"}. لتغييره تواصل مع صاحب الصلاحيات الكاملة.`); return; }
+    { const g=merged(S.date)[wid]; if(g && g.by==="gps"){ toast("دوام هذا المهندس يُحسب من حضوره بالموقع. للتصحيح اضغط «معذور» في تقرير اليوم (لصاحب الشركة)."); return; } }
     if(isLocked(wid)){ toast("هذا التسجيل محفوظ ولا يمكن تعديله. لتصحيحه تواصل مع صاحب الصلاحيات الكاملة."); return; }
     const rec=merged(S.date)[wid];
     const p=S.pending[wid];
