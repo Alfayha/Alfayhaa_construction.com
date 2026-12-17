@@ -452,6 +452,49 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
     }
   };
 
+  /* النسخ الاحتياطي: كل المستندات في ملف واحد، والاستعادة منه (لصاحب الشركة) */
+  var TOP = ["config","team","att","members","box","profiles","geo","gps","accounts","sites","attendance","workers","work","progress","progressLog","people"];
+  function enc(v){
+    if(v === null || v === undefined) return v;
+    if(v instanceof firebase.firestore.Timestamp) return { __ts: v.toMillis() };
+    if(Array.isArray(v)) return v.map(enc);
+    if(typeof v === "object"){ var o = {}; for(var k in v) o[k] = enc(v[k]); return o; }
+    return v;
+  }
+  function dec(v){
+    if(v === null || v === undefined) return v;
+    if(Array.isArray(v)) return v.map(dec);
+    if(typeof v === "object"){ if(Object.keys(v).length === 1 && typeof v.__ts === "number") return firebase.firestore.Timestamp.fromMillis(v.__ts); var o = {}; for(var k in v) o[k] = dec(v[k]); return o; }
+    return v;
+  }
+  async function readCol(ref, out){ var sn = await ref.get(); sn.docs.forEach(function(d){ out[d.ref.path] = enc(d.data()); }); return sn.docs.map(function(d){ return d.id; }); }
+  window.__backup = async function(withBlobs, progress){
+    var out = {}, i;
+    for(i = 0; i < TOP.length; i++){ progress && progress("جارٍ قراءة " + TOP[i] + "…"); try{ await readCol(fs.collection(TOP[i]), out); }catch(e){} }
+    progress && progress("جارٍ قراءة السجلات اليومية…");
+    try{ await readCol(fs.collection("team/taken/d"), out); }catch(e){}
+    try{ await readCol(fs.collection("team/hist/m"), out); }catch(e){}
+    var uids = {};
+    Object.keys(out).forEach(function(p){ var m = p.match(/^(att|members|profiles)\/([^\/]+)$/); if(m) uids[m[2]] = 1; });
+    var list = Object.keys(uids);
+    for(i = 0; i < list.length; i++){
+      try{ await readCol(fs.collection("att/" + list[i] + "/days"), out); }catch(e){}
+      try{ await readCol(fs.collection("box/" + list[i] + "/days"), out); }catch(e){}
+    }
+    if(withBlobs){ progress && progress("جارٍ قراءة الصور والملفات…"); try{ await readCol(fs.collection("blobs"), out); }catch(e){} }
+    return { kind: "alfayha-backup", version: 1, at: Date.now(), by: me.email, withBlobs: !!withBlobs, docs: out };
+  };
+  window.__restore = async function(data, progress){
+    if(!data || data.kind !== "alfayha-backup" || !data.docs) throw { message: "هذا ليس ملف نسخة احتياطية من التطبيق." };
+    var paths = Object.keys(data.docs), done = 0;
+    while(done < paths.length){
+      var b = fs.batch(), n = 0;
+      while(done < paths.length && n < 300){ b.set(fs.doc(paths[done]), dec(data.docs[paths[done]])); done++; n++; }
+      await b.commit(); progress && progress("استُعيد " + done + " من " + paths.length);
+    }
+    return paths.length;
+  };
+
   /* الدخول */
   var resolveReady, ready = new Promise(function(r){ resolveReady = r; });
   window.claude = { use: function(name){ return ready.then(function(){ return { db: db, user: user, assets: assets, downloads: downloads }[name] || null; }); } };
@@ -1158,6 +1201,7 @@ function renderSettings(m){
   <div class="card"><h2>العمال</h2><p class="muted">اسم كل عامل في سطر. إذا غيّرت اسماً تبدأ له سجلات جديدة، فالأفضل أن تصحّح الاسم قبل بدء التسجيل.</p><textarea id="wrkTa" style="min-height:220px">${esc(wrk)}</textarea></div></div>
   <button type="button" class="btn solid" id="saveLists">حفظ القوائم</button>
   ${hoursSection()}
+  ${backupSection()}
   ${docsSection()}
   ${endedSection()}`;
 }
@@ -3248,6 +3292,45 @@ function hoursSection(){
   <div class="names" style="margin-top:4px">${DAYS.map((n,i)=>`<label class="pill"><input type="checkbox" data-hoff="${i}" ${d.offDays.includes(i)?"checked":""} ${ro?"disabled":""}> ${n}</label>`).join("")}</div>
   ${ro?'<div class="muted" style="margin-top:8px">التعديل لصاحب التطبيق فقط.</div>':'<button type="button" class="btn solid" id="saveHours" style="margin-top:10px">حفظ أوقات الدوام</button>'}</div>`;
 }
+function backupSection(){
+  if(!S.isOwner) return "";
+  return `<div class="card" style="margin-top:8px"><h2>النسخ الاحتياطي</h2>
+  <p class="muted">ملف واحد فيه كل بيانات التطبيق: القوائم والمواقع والدوام والحضور بالموقع والإضافي والمعدات وطلبات المواد والمقاولين والرواتب والصلاحيات والسجل. احفظه في مكان آمن (مثل Google Drive)، ولا ترسله لأحد لأن فيه الرواتب. الكود نفسه محفوظ في GitHub بكل نسخه.</p>
+  <label class="pill" style="margin-top:8px"><input type="checkbox" id="bkBlobs"> مع الصور والملفات (الملف أكبر)</label>
+  <div class="row-tools" style="margin-top:8px"><button type="button" class="btn solid" id="bkDown" ${S.bkBusy?"disabled":""}>تنزيل نسخة احتياطية الآن</button></div>
+  <details style="margin-top:12px"><summary>استعادة من نسخة احتياطية</summary>
+    <p class="muted">تكتب الاستعادة بيانات الملف فوق البيانات الحالية التي لها نفس المكان، ولا تحذف ما أُضيف بعد النسخة. استعملها فقط إذا ضاعت بيانات.</p>
+    <input type="file" id="bkFile" accept=".json,application/json">
+    <div class="row-tools" style="margin-top:8px"><button type="button" class="btn" id="bkUp" ${S.bkBusy?"disabled":""}>استعادة</button></div>
+  </details>
+  <div class="muted" id="bkMsg" style="margin-top:8px">${esc(S.bkMsg||"")}</div></div>`;
+}
+document.addEventListener("click", async ev=>{
+  const t=ev.target.closest("button"); if(!t || !S.isOwner) return;
+  const say = m => { S.bkMsg=m; const e=$("bkMsg"); if(e) e.textContent=m; };
+  if(t.id==="bkDown"){
+    S.bkBusy=true; t.disabled=true; say("جارٍ التحضير…");
+    try{
+      const data=await window.__backup(!!($("bkBlobs")&&$("bkBlobs").checked), say);
+      const n=Object.keys(data.docs).length;
+      const blob=new Blob([JSON.stringify(data)],{type:"application/json"});
+      await S.downloads.save({filename:"alfayha-backup-"+todayStr()+".json", data:blob});
+      say("✓ نُزّلت النسخة: "+n+" مستنداً، "+Math.round(blob.size/1024)+" كيلوبايت. تجدها في مجلد التنزيلات.");
+      logEvent({k:"backup", n});
+    }catch(e){ say("تعذّر إنشاء النسخة: "+((e&&e.message)||e)); }
+    S.bkBusy=false; t.disabled=false; return;
+  }
+  if(t.id==="bkUp"){
+    const f=$("bkFile")&&$("bkFile").files[0]; if(!f){ say("اختر ملف النسخة أولاً."); return; }
+    let data; try{ data=JSON.parse(await f.text()); }catch(e){ say("الملف غير صالح."); return; }
+    const n=data&&data.docs?Object.keys(data.docs).length:0;
+    if(!confirm("استعادة "+n+" مستنداً من نسخة "+(data&&data.at?new Date(data.at).toLocaleString("ar-AE-u-nu-latn",{timeZone:TZ}):"")+"؟\nستُكتب فوق البيانات الحالية التي لها نفس المكان.")) return;
+    S.bkBusy=true; t.disabled=true; say("جارٍ الاستعادة…");
+    try{ const k=await window.__restore(data, say); say("✓ استُعيد "+k+" مستنداً. أعد فتح الصفحة."); logEvent({k:"restore", n:k}); }
+    catch(e){ say("تعذّرت الاستعادة: "+((e&&e.message)||e)); }
+    S.bkBusy=false; t.disabled=false; return;
+  }
+});
 function hoursRead(){
   const d=S.hoursDraft; if(!d) return;
   document.querySelectorAll("[data-hp-from]").forEach(e=>{ d.periods[+e.dataset.hpFrom].from=e.value; });
