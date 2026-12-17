@@ -293,7 +293,18 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
 <!-- ===== طبقة الربط بـ Firebase: تحل محل خدمات Claude (db, user, assets, downloads) دون تغيير شاشات التطبيق ===== -->
 <style>
 #fbLogin{position:fixed;inset:0;z-index:9999;background:var(--bg,#F2F4F1);display:flex;align-items:center;justify-content:center;padding:16px;font-family:var(--font,system-ui)}
-#fbLogin[hidden]{display:none}
+#fbLogin[hidden],#fbPwDlg[hidden]{display:none}
+#fbPwDlg{position:fixed;inset:0;z-index:9998;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;font-family:var(--font,system-ui)}
+#fbPwDlg .card{width:100%;max-width:400px;background:var(--surface,#fff);border-radius:14px;padding:22px 20px;border-top:6px solid #C9480C}
+#fbPwDlg h1{margin:0 0 6px;font-size:18px;color:#C9480C;text-align:center}
+#fbPwDlg label{display:block;margin:12px 0 6px;font-size:14px;color:var(--ink,#222)}
+#fbPwDlg input{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid var(--line,#ccc);border-radius:8px;direction:ltr;text-align:left;background:var(--surface,#fff);color:var(--ink,#222)}
+#fbPwDlg button{width:100%;margin-top:12px;padding:12px;font-size:16px;border:0;border-radius:8px;background:#C9480C;color:#fff;font-family:inherit;cursor:pointer}
+#fbPwDlg button.sec{background:#eee;color:#333}
+#fbPwDlg button:disabled{opacity:.6}
+#fbPwDlg .hint{font-size:12px;color:var(--muted,#777);margin:6px 0 0}
+#fbPwDlg .err{min-height:20px;margin-top:10px;font-size:14px;color:#b00020}
+#fbPwDlg .err.ok{color:#1b6e2d}
 #fbLogin .card{width:100%;max-width:400px;background:var(--surface,#fff);border-radius:14px;padding:24px 20px;box-shadow:0 4px 18px rgba(0,0,0,.08);border-top:6px solid #C9480C}
 #fbLogin h1{margin:0 0 4px;font-size:19px;color:#C9480C;text-align:center}
 #fbLogin p.s{margin:0 0 18px;font-size:13px;color:var(--muted,#777);text-align:center}
@@ -307,6 +318,21 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
 .gps-warn{margin-top:8px;padding:10px 12px;border-radius:10px;background:#fff4e0;color:#8a4b00;font-weight:600;line-height:1.7}
 .gps-warn.bad{background:#fde8ea;color:#a3001b}
 </style>
+<div id="fbPwDlg" hidden>
+  <div class="card">
+    <h1>تغيير كلمة المرور</h1>
+    <label for="fbPwOld">كلمة المرور الحالية</label>
+    <input id="fbPwOld" type="password" autocomplete="current-password">
+    <label for="fbPwNew">كلمة المرور الجديدة</label>
+    <input id="fbPwNew" type="password" autocomplete="new-password">
+    <label for="fbPwNew2">أعد كتابة الجديدة</label>
+    <input id="fbPwNew2" type="password" autocomplete="new-password">
+    <p class="hint">8 خانات على الأقل، ولا تجعلها اسمك أو رقم هاتفك.</p>
+    <button id="fbPwGo" type="button">حفظ كلمة المرور</button>
+    <button id="fbPwNo" type="button" class="sec">إلغاء</button>
+    <div id="fbPwMsg" class="err"></div>
+  </div>
+</div>
 <div id="fbLogin" hidden>
   <div class="card">
     <h1>شركة الفيحاء لمقاولات البناء</h1>
@@ -449,9 +475,40 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
     $("fbGo").disabled = true; $("fbErr").textContent = "";
     auth.signInWithEmailAndPassword(u, p).catch(function(e){ $("fbErr").textContent = loginError(e.code); $("fbGo").disabled = false; });
   }
-  document.addEventListener("click", function(ev){ if(ev.target.closest && ev.target.closest("#fbOut2")) auth.signOut(); });
+  document.addEventListener("click", function(ev){
+    if(!ev.target.closest) return;
+    if(ev.target.closest("#fbOut2")) auth.signOut();
+    if(ev.target.closest("#fbPw") || ev.target.closest("#fbPw2")) openPw();
+  });
+  function pwMsg(t, ok){ var m = $("fbPwMsg"); m.textContent = t; m.className = "err" + (ok ? " ok" : ""); }
+  function openPw(){ ["fbPwOld","fbPwNew","fbPwNew2"].forEach(function(i){ $(i).value = ""; }); pwMsg(""); $("fbPwGo").disabled = false; $("fbPwDlg").hidden = false; $("fbPwOld").focus(); }
+  function savePw(){
+    var u = auth.currentUser; if(!u) return;
+    var o = $("fbPwOld").value, n = $("fbPwNew").value, n2 = $("fbPwNew2").value;
+    if(!o || !n){ pwMsg("اكتب كلمة المرور الحالية والجديدة."); return; }
+    if(n.length < 8){ pwMsg("كلمة المرور الجديدة يجب أن تكون 8 خانات على الأقل."); return; }
+    if(n !== n2){ pwMsg("الكلمتان الجديدتان غير متطابقتين."); return; }
+    if(n === o){ pwMsg("الكلمة الجديدة مثل الحالية."); return; }
+    $("fbPwGo").disabled = true; pwMsg("جارٍ الحفظ…", true);
+    var cred = firebase.auth.EmailAuthProvider.credential(u.email, o);
+    u.reauthenticateWithCredential(cred).then(function(){ return u.updatePassword(n); }).then(function(){
+      ["fbPwOld","fbPwNew","fbPwNew2"].forEach(function(i){ $(i).value = ""; });
+      pwMsg("✓ تم تغيير كلمة المرور. استعملها في الدخول القادم.", true);
+      setTimeout(function(){ $("fbPwDlg").hidden = true; }, 2000);
+    }).catch(function(e){
+      var c = e && e.code;
+      pwMsg(c === "auth/wrong-password" || c === "auth/invalid-credential" || c === "auth/invalid-login-credentials" ? "كلمة المرور الحالية غير صحيحة."
+        : c === "auth/weak-password" ? "كلمة المرور الجديدة ضعيفة. اختر أطول وأصعب."
+        : c === "auth/too-many-requests" ? "محاولات كثيرة. انتظر قليلاً ثم حاول."
+        : c === "auth/network-request-failed" ? "لا يوجد اتصال بالإنترنت." : "تعذّر التغيير: " + c);
+      $("fbPwGo").disabled = false;
+    });
+  }
   document.addEventListener("DOMContentLoaded", function(){
     $("fbGo").addEventListener("click", doLogin);
+    $("fbPwGo").addEventListener("click", savePw);
+    $("fbPwNo").addEventListener("click", function(){ $("fbPwDlg").hidden = true; });
+    $("fbPwNew2").addEventListener("keydown", function(e){ if(e.key === "Enter") savePw(); });
     $("fbPass").addEventListener("keydown", function(e){ if(e.key === "Enter") doLogin(); });
   });
 
@@ -476,7 +533,9 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
       if(end && !$("fbOut")){
         var b = document.createElement("button"); b.type = "button"; b.id = "fbOut"; b.className = "chipbtn"; b.textContent = "خروج";
         b.addEventListener("click", function(){ auth.signOut(); });
-        end.appendChild(b);
+        var pw = document.createElement("button"); pw.type = "button"; pw.id = "fbPw"; pw.className = "chipbtn"; pw.textContent = "كلمة المرور";
+        var row = document.createElement("span"); row.style.cssText = "display:flex;gap:6px";
+        row.appendChild(pw); row.appendChild(b); end.appendChild(row);
       }
       resolveReady();
     });
@@ -940,7 +999,7 @@ function renderHome(m){
     <div class="home-sum"><div><b style="color:var(--s1)">${c["شهري"]+c["مقطوعية"]}</b><span>حاضر</span></div><div><b style="color:var(--s3)">${c["غائب"]}</b><span>غائب</span></div><div><b style="color:var(--s2)">${c["إجازة"]}</b><span>إجازة</span></div><div><b style="color:var(--s4)">${un}</b><span>لم يُسجَّل</span></div></div></div>`;
   }
   const keys=myTabs().filter(k=>k!=="home");
-  m.innerHTML=`<section class="hero"><div class="hero-top"><span class="hero-logo"><i>${ICONS.progress}</i>الدوام وتقدم العمل</span><span style="display:flex;gap:6px"><button type="button" class="hero-lang" id="langBtn2" data-raw>${LANG==="en"?"عربي":"English"}</button><button type="button" class="hero-lang" id="fbOut2">خروج</button></span></div>
+  m.innerHTML=`<section class="hero"><div class="hero-top"><span class="hero-logo"><i>${ICONS.progress}</i>الدوام وتقدم العمل</span><span style="display:flex;gap:6px"><button type="button" class="hero-lang" id="langBtn2" data-raw>${LANG==="en"?"عربي":"English"}</button><button type="button" class="hero-lang" id="fbPw2">كلمة المرور</button><button type="button" class="hero-lang" id="fbOut2">خروج</button></span></div>
   <h2><bdi data-raw>شركة الفيحاء لمقاولات البناء ذ م م</bdi></h2>
   <div class="hero-row"><span>مرحباً${name?`، <bdi data-raw>${esc(name)}</bdi>`:""}</span><span style="opacity:.9">${esc(dl)}</span></div></section>
   ${docAlertCard()}
