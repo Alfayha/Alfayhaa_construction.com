@@ -4038,6 +4038,8 @@ function nowDubaiMin(){ return dubaiMin(Date.now()); }
    gps/{date}_{uid} = الحضور (drv:true)، gps/{date}_{uid}_a<ms> = وصول (arr:true)، gps/{date}_{uid}_out = الانصراف (out:true).
    الوقت المطلوب: الحضور قبل بداية الدوام بـ drvBefore دقيقة، والانصراف بعد نهايته بـ drvAfter دقيقة (config/hours).
    نفس قواعد المهندسين: بعد المهلة تنبيه، بعد حد الغياب غياب، والمخالفة رقم lateLimit في الشهر (تأخر أو انصراف مبكر أو بدون انصراف) غياب. ---------- */
+function drvSince(H){ return (H && (H.drvSince||H.since)) || ""; }
+function rulesFirst(H){ const a=H.since||"", b=drvSince(H); return a<b?a:b; }
 function drivers(){ return allNames().filter(w=>w.job==="سائق"); }
 function isDriverUid(uid){ const r=S.roles&&S.roles.users&&S.roles.users[uid]; return !!(r && r.wid && drivers().some(v=>v.id===r.wid)); }
 function gpsEndFor(date, H){ const ps=(H.periods||[]).filter(p=>p && p.from && p.start && p.from<=date).sort((a,b)=>a.from<b.from?-1:1); return ps.length && ps[ps.length-1].end ? ps[ps.length-1].end : "17:00"; }
@@ -4053,7 +4055,7 @@ function drvDayViol(uid, date, list, H){
   return {t, to, T, late, absLate, early, absEarly, noOut, inR, outR, v: late||early||noOut};
 }
 function drvStatus(uid, date, list){
-  const H=hoursCfg(); if(!H || date<H.since || date>todayStr() || isOffDay(date,H)) return null;
+  const H=hoursCfg(); const dS=drvSince(H); if(!H || date<dS || date>todayStr() || isOffDay(date,H)) return null;
   const limit=+H.lateLimit||3; const T=drvTimes(uid,date,H);
   const inR=list.find(r=>r.uid===uid && r.date===date && !r.arr && !r.out && !r.visit);
   const base={start:min2hm(T.start), end:min2hm(T.end)};
@@ -4064,7 +4066,7 @@ function drvStatus(uid, date, list){
   if(d.absEarly) return {...b, status:"غائب", kind:"absent_early"};
   if(d.v){
     const mon=date.slice(0,7);
-    const n=[...new Set(list.filter(r=>r.uid===uid && r.date.slice(0,7)===mon && r.date<=date && r.date>=H.since && !isOffDay(r.date,H)).map(r=>r.date))].filter(ds=>{ const x=drvDayViol(uid,ds,list,H); return x && x.v; }).length;
+    const n=[...new Set(list.filter(r=>r.uid===uid && r.date.slice(0,7)===mon && r.date<=date && r.date>=dS && !isOffDay(r.date,H)).map(r=>r.date))].filter(ds=>{ const x=drvDayViol(uid,ds,list,H); return x && x.v; }).length;
     const why = d.late ? "late" : d.early ? "early" : "noout";
     if(n>=limit) return {...b, status:"غائب", kind:"absent_repeat", lateN:n, why};
     return {...b, status:"شهري", kind:why, lateN:n};
@@ -4160,7 +4162,7 @@ function gpsMineSub(force){
   S.db.collection("gps").where("uid","==",S.me).get().then(sn=>{ S.gpsMine=sn.docs.filter(d=>d.exists).map(d=>({id:d.id,...d.data()})); S.gpsMineLoaded=true; softRender(); }, ()=>{ S.gpsMine=[]; S.gpsMineLoaded=true; });
 }
 function gpsOverlay(date, out){
-  if(!canManage()) return; const H=hoursCfg(); if(!H || date<H.since || date>todayStr()) return;
+  if(!canManage()) return; const H=hoursCfg(); if(!H || date<rulesFirst(H) || date>todayStr()) return;
   const m=date.slice(0,7); gpsEnsureMonth(m); if(!S.gpsMonthLoaded[m]) return;
   for(const x of linkedEngineers()){
     if(!activeOn(x.wid,date) || onLeave(x.wid,date)) continue;
@@ -4171,7 +4173,7 @@ function gpsOverlay(date, out){
 function gpsDates(mon){
   const H=hoursCfg(); if(!H || !canManage() || !linkedEngineers().length) return [];
   const out=[]; const [y,mo]=mon.split("-").map(Number); const days=new Date(Date.UTC(y,mo,0)).getUTCDate();
-  for(let d=1; d<=days; d++){ const ds=mon+"-"+String(d).padStart(2,"0"); if(ds>=H.since && ds<=todayStr() && !isOffDay(ds,H)) out.push(ds); }
+  for(let d=1; d<=days; d++){ const ds=mon+"-"+String(d).padStart(2,"0"); if(ds>=rulesFirst(H) && ds<=todayStr() && !isOffDay(ds,H)) out.push(ds); }
   return out;
 }
 function gpsDayCard(date){
@@ -4199,7 +4201,7 @@ async function gpsExcuse(uid, name, on){
 }
 function hoursSection(){
   if(!canManage()) return "";
-  const H=S.hours||{}; const d=S.hoursDraft || {since:H.since||todayStr(), periods:(H.periods&&H.periods.length?H.periods:[{from:H.since||todayStr(), start:"07:00", end:"17:00"}]).map(x=>({end:"17:00", ...x})), offDays:(H.offDays||[5]).slice(), grace:H.grace||30, absentAfter:H.absentAfter||60, lateLimit:H.lateLimit||3, drvBefore:H.drvBefore!=null?H.drvBefore:30, drvAfter:H.drvAfter!=null?H.drvAfter:0};
+  const H=S.hours||{}; const d=S.hoursDraft || {since:H.since||todayStr(), periods:(H.periods&&H.periods.length?H.periods:[{from:H.since||todayStr(), start:"07:00", end:"17:00"}]).map(x=>({end:"17:00", ...x})), offDays:(H.offDays||[5]).slice(), grace:H.grace||30, absentAfter:H.absentAfter||60, lateLimit:H.lateLimit||3, drvBefore:H.drvBefore!=null?H.drvBefore:30, drvAfter:H.drvAfter!=null?H.drvAfter:0, drvSince:H.drvSince||H.since||todayStr()};
   S.hoursDraft=d; const ro=!S.isOwner;
   const DAYS=["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
   return `<div class="card" style="margin-top:8px"><h2>أوقات الدوام وقواعد التأخير (للمهندسين)</h2>
@@ -4217,6 +4219,7 @@ function hoursSection(){
   <div class="controls" style="margin-top:6px">
     <label class="f">حضور السائق قبل بداية الدوام بـ (دقيقة)<input type="number" id="hDrvB" value="${esc(d.drvBefore)}" min="0" max="300" ${ro?"disabled":""}></label>
     <label class="f">انصراف السائق بعد نهاية الدوام بـ (دقيقة)<input type="number" id="hDrvA" value="${esc(d.drvAfter)}" min="0" max="300" ${ro?"disabled":""}></label>
+    <label class="f">تبدأ قواعد السواق من تاريخ<input type="date" id="hDrvS" value="${esc(d.drvSince)}" ${ro?"disabled":""}></label>
   </div>
   <div class="muted" style="margin-top:8px">أيام العطلة الأسبوعية:</div>
   <div class="names" style="margin-top:4px">${DAYS.map((n,i)=>`<label class="pill"><input type="checkbox" data-hoff="${i}" ${d.offDays.includes(i)?"checked":""} ${ro?"disabled":""}> ${n}</label>`).join("")}</div>
@@ -4328,7 +4331,7 @@ function hoursRead(){
   document.querySelectorAll("[data-hp-from]").forEach(e=>{ d.periods[+e.dataset.hpFrom].from=e.value; });
   document.querySelectorAll("[data-hp-start]").forEach(e=>{ d.periods[+e.dataset.hpStart].start=e.value; });
   document.querySelectorAll("[data-hp-end]").forEach(e=>{ d.periods[+e.dataset.hpEnd].end=e.value; });
-  const db=$("hDrvB"), da=$("hDrvA"); if(db) d.drvBefore=+db.value||0; if(da) d.drvAfter=+da.value||0;
+  const db=$("hDrvB"), da=$("hDrvA"), dsn=$("hDrvS"); if(db) d.drvBefore=+db.value||0; if(da) d.drvAfter=+da.value||0; if(dsn) d.drvSince=dsn.value;
   const g=$("hGrace"), a=$("hAbs"), l=$("hLimit"), sn=$("hSince");
   if(g) d.grace=+g.value; if(a) d.absentAfter=+a.value; if(l) d.lateLimit=+l.value; if(sn) d.since=sn.value;
   d.offDays=[...document.querySelectorAll("[data-hoff]")].filter(e=>e.checked).map(e=>+e.dataset.hoff);
@@ -4339,10 +4342,10 @@ async function saveHours(){
   const periods=d.periods.filter(p=>p.from && p.start); if(!periods.length){ toast("حدد وقت بداية الدوام."); return; }
   if(!(d.grace>=0) || !(d.absentAfter>d.grace)){ toast("حد الغياب يجب أن يكون أكبر من مهلة التأخر."); return; }
   if(!(d.lateLimit>=1)){ toast("عدد مرات التأخر يجب أن يكون 1 أو أكثر."); return; }
-  try{ await S.db.doc("config/hours").set({since:d.since, periods, offDays:d.offDays, grace:d.grace, absentAfter:d.absentAfter, lateLimit:d.lateLimit, drvBefore:+d.drvBefore||0, drvAfter:+d.drvAfter||0, updatedAt:Date.now()}); S.hoursDraft=null; logEvent({k:"hours"}); toast("حُفظت أوقات الدوام"); render(); }
+  try{ await S.db.doc("config/hours").set({since:d.since, periods, offDays:d.offDays, grace:d.grace, absentAfter:d.absentAfter, lateLimit:d.lateLimit, drvBefore:+d.drvBefore||0, drvAfter:+d.drvAfter||0, drvSince:d.drvSince||d.since, updatedAt:Date.now()}); S.hoursDraft=null; logEvent({k:"hours"}); toast("حُفظت أوقات الدوام"); render(); }
   catch(e){ toast("لم تُحفظ. حاول مرة أخرى."); }
 }
-document.addEventListener("input", ev=>{ const t=ev.target; if(t && (t.id==="hGrace"||t.id==="hAbs"||t.id==="hLimit"||t.id==="hSince"||t.id==="hDrvB"||t.id==="hDrvA"||(t.dataset&&(t.dataset.hpFrom!==undefined||t.dataset.hpStart!==undefined||t.dataset.hpEnd!==undefined)))) hoursRead(); });
+document.addEventListener("input", ev=>{ const t=ev.target; if(t && (t.id==="hGrace"||t.id==="hAbs"||t.id==="hLimit"||t.id==="hSince"||t.id==="hDrvB"||t.id==="hDrvA"||t.id==="hDrvS"||(t.dataset&&(t.dataset.hpFrom!==undefined||t.dataset.hpStart!==undefined||t.dataset.hpEnd!==undefined)))) hoursRead(); });
 document.addEventListener("change", ev=>{ const t=ev.target; if(t && t.dataset && (t.dataset.hoff!==undefined||t.dataset.hpFrom!==undefined||t.dataset.hpStart!==undefined||t.dataset.hpEnd!==undefined)) hoursRead(); });
 document.addEventListener("input", ev=>{ const t=ev.target; if(t && t.dataset && t.dataset.shiftFor){ const id=t.dataset.shiftFor; const cur=S.rolesDraft[id]||{role:"pending",sites:[]}; S.rolesDraft[id]={...cur, shift:+t.value||0}; } });
 document.addEventListener("change", ev=>{ const t=ev.target; if(t.dataset && t.dataset.widFor){ const id=t.dataset.widFor; const cur=S.rolesDraft[id]||{role:"pending",sites:[]}; S.rolesDraft[id]={...cur, wid:t.value}; } });
