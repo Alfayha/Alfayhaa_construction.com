@@ -957,10 +957,11 @@ function renderTabs(){
 /* ---------- القائمة الجانبية ☰ ---------- */
 const BAR_ORDER=["home","record","today","progress","sup","extra"];
 function barTabs(keys){ return BAR_ORDER.filter(k=>keys.includes(k)).slice(0,5); }
-function extraTabs(){ const l=[]; if(S.roleKnown && canManage()) l.push("hours"); if(S.isOwner) l.push("backup"); return l; }
+function extraTabs(){ const l=[]; if(S.roleKnown && canManage()) l.push("acct","hours"); if(S.isOwner) l.push("backup"); return l; }
 const DW_ICONS={
   hours:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
   backup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v4h16v-4"/></svg>',
+  acct:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9.5h17M7.5 14h3M14 14h2.5"/></svg>',
   install:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v7M9 11l3 3 3-3M10 18.5h4"/></svg>',
   lang:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 2.5 14.5 0 17M12 3.5c-2.5 2.5-2.5 14.5 0 17"/></svg>',
   pw:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5 19 4M16 7l2 2M14 9l1.5 1.5"/></svg>',
@@ -981,8 +982,8 @@ function openDrawer(){
   const item=(k,label,icon,attr)=>`<button type="button" class="dw-item" ${attr} ${S.tab===k?'aria-current="page"':""}>${icon}<span>${label}</span></button>`;
   const rest=keys.filter(k=>!bar.includes(k));
   let h="";
-  if(rest.length) h+=`<div class="dw-sec">الأقسام</div>`+rest.map(k=>item(k,TAB_LABELS[k],ICONS[k],`data-tab="${k}"`)).join("");
-  const ex=extraTabs();
+  const exAll=extraTabs(); const ex=exAll.filter(k=>k!=="acct");
+  if(rest.length || exAll.includes("acct")) h+=`<div class="dw-sec">الأقسام</div>`+(exAll.includes("acct")?item("acct","حسابات المشاريع",DW_ICONS.acct,'data-tab="acct"'):"")+rest.map(k=>item(k,TAB_LABELS[k],ICONS[k],`data-tab="${k}"`)).join("");
   if(ex.length) h+=`<div class="dw-sec">الإعدادات</div>`+ex.map(k=>item(k,k==="hours"?"أوقات الدوام":"النسخ الاحتياطي",DW_ICONS[k],`data-tab="${k}"`)).join("");
   h+=`<div class="dw-sec">الحساب</div>`
     + item("", LANG==="en"?"عربي":"English", DW_ICONS.lang, 'id="langBtn2" data-raw')
@@ -1002,7 +1003,7 @@ document.addEventListener("click", ev=>{
   if(t.id==="dwInstall"){ closeDrawer(); doInstall(); return; }
   if(t.classList && t.classList.contains("dw-item")) setTimeout(closeDrawer,0);
 });
-document.addEventListener("keydown", ev=>{ if(ev.key==="Escape") closeDrawer(); });
+document.addEventListener("keydown", ev=>{ if(ev.key==="Escape") closeDrawer(); if(ev.key==="Enter" && ev.target && ev.target.id==="acQ"){ ev.preventDefault(); const b=$("acGo"); if(b) b.click(); } });
 
 function render(){
   renderTabs();
@@ -1027,6 +1028,7 @@ function render(){
   else if(S.tab==="extra") renderExtra(m);
   else if(S.tab==="moves") renderMoves(m);
   else if(S.tab==="sup") renderSup(m);
+  else if(S.tab==="acct") renderAcct(m);
   else if(S.tab==="hours") m.innerHTML=hoursSection();
   else if(S.tab==="backup") m.innerHTML=backupSection();
   else renderSettings(m);
@@ -1215,6 +1217,129 @@ async function ownerSync(){
     if(ch) await S.db.doc("config/roles").set({users:nu});
   }catch(e){}
 }
+/* ---------- حسابات المشاريع: acct/main = {projects:{<siteId>:{contract}}, pays:[{id,site,date,amount,note,by,at}], exp:[{id,site,date,amount,note,by,at}]}
+   الإدخال لصاحب الشركة والصلاحيات الكاملة. الربح والخسارة ومجموع المصروفات لصاحب الشركة ولمن أُعطي «يرى الأرباح والخسائر» (config/roles.users[uid].profit). ---------- */
+function canSeeProfit(){ return S.isOwner || (myRole()==="full" && !!((roleOf(S.me)||{}).profit)); }
+function acctSub(){
+  if(S.acctSubbed || !S.db || !canManage()) return; S.acctSubbed=true;
+  S.db.doc("acct/main").onSnapshot(sn=>{ S.acct=sn.exists?sn.data():{}; S.acctLoaded=true; S.acctErr=false;
+    const a=document.activeElement; if(a && a.closest && a.closest("#acctPage") && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return; softRender(); },
+    ()=>{ S.acctLoaded=true; S.acctErr=true; softRender(); });
+}
+function acctData(){ const d=S.acct||{}; return {projects:(d.projects&&typeof d.projects==="object")?d.projects:{}, pays:Array.isArray(d.pays)?d.pays:[], exp:Array.isArray(d.exp)?d.exp:[]}; }
+async function acctMutate(fn, ev){
+  try{
+    const ref=S.db.doc("acct/main"); const sn=await ref.get(); const d=sn.exists?sn.data():{};
+    const D={projects:{...((d.projects&&typeof d.projects==="object")?d.projects:{})}, pays:Array.isArray(d.pays)?[...d.pays]:[], exp:Array.isArray(d.exp)?[...d.exp]:[]};
+    if(fn(D)===false) return false;
+    await ref.set({...D, updatedAt:Date.now()}); S.acct=D; if(ev) logEvent(ev); render(); return true;
+  }catch(e){ toast(e&&e.code==="permission_denied" ? "قاعدة البيانات رفضت الحفظ: تحتاج نشر القاعدة الجديدة في Firebase." : "لم يُحفظ. تحقق من الإنترنت وحاول مرة أخرى."); return false; }
+}
+function acctProjects(){ return siteList().filter(s=>s.project!==false); }
+function acctSite(id){ const d=acctData(); const p=d.projects[id]||{};
+  const pays=d.pays.filter(x=>x.site===id), exp=d.exp.filter(x=>x.site===id);
+  const got=pays.reduce((a,x)=>a+(+x.amount||0),0), other=exp.reduce((a,x)=>a+(+x.amount||0),0);
+  return {contract:+p.contract||0, pays, exp, got, other, remain:(+p.contract||0)-got};
+}
+function acctCost(s){ const c=siteCost(s); const a=acctSite(s.id); return {...c, other:a.other, total:c.total+a.other}; }
+const acPct = (a,b) => b>0 ? Math.round(a/b*100) : 0;
+function acctEntries(){
+  const out=[]; const d=acctData();
+  for(const x of d.pays) out.push({date:x.date||"", kind:"دفعة من العميل", inc:true, site:x.site, text:x.note||"", amount:+x.amount||0});
+  for(const x of d.exp) out.push({date:x.date||"", kind:"مصروف آخر", site:x.site, text:x.note||"", amount:+x.amount||0});
+  for(const o of supData().orders) if(supPriced(o)) out.push({date:supDate(o), kind:"مواد", site:o.site, text:[o.mat, supVName(o.vendor), o.note].filter(Boolean).join(" · "), amount:supTotal(o)});
+  const sd=scData();
+  for(const p of sd.pays){ const k=sd.contracts.find(x=>x.id===p.kid); if(!k) continue; out.push({date:p.date||"", kind:"مقاول", site:k.site, text:[(scById(k.cid)||{}).name, k.scope, p.note].filter(Boolean).join(" · "), amount:+p.amount||0}); }
+  for(const it of eqData().items) if(isRent(it) && it.rent){ const c=rentCost(it); if(c>0) out.push({date:it.rent.from||"", kind:"إيجار معدات", site:it.rent.site, text:[it.name, it.rent.vendor].filter(Boolean).join(" · "), amount:c}); }
+  return out;
+}
+function acctSearchCard(){
+  const q=S.acctQ||{}; const ps=siteList();
+  let res="";
+  if(q.go){
+    const words=String(q.q||"").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let l=acctEntries().filter(e=>(!q.site || e.site===q.site) && (!q.from || e.date>=q.from) && (!q.to || e.date<=q.to));
+    if(words.length) l=l.filter(e=>{ const h=(e.kind+" "+e.text+" "+locName(e.site)+" "+e.amount+" "+money(e.amount)).toLowerCase(); return words.every(w=>h.includes(w)); });
+    l.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
+    const exp=l.filter(e=>!e.inc).reduce((a,e)=>a+e.amount,0), inc=l.filter(e=>e.inc).reduce((a,e)=>a+e.amount,0);
+    res = l.length ? `<div class="muted" style="margin:8px 0">${l.length} نتيجة${exp?` · مجموع المصروفات <b>${money(exp)}</b> درهم`:""}${inc?` · مجموع دفعات العملاء <b>${money(inc)}</b> درهم`:""}</div>
+      <div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>النوع</th><th>المشروع</th><th>البيان</th><th class="n">المبلغ</th></tr></thead><tbody>${l.slice(0,300).map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(e.kind)}</td><td>${raw(locName(e.site))}</td><td>${raw(e.text)}</td><td class="n" style="${e.inc?"color:var(--s1)":""}">${money(e.amount)}</td></tr>`).join("")}</tbody></table></div>${l.length>300?'<div class="muted">تظهر أول 300 نتيجة. ضيّق البحث.</div>':""}`
+      : '<div class="muted" style="margin-top:8px">لا توجد نتائج.</div>';
+  }
+  return `<div class="card"><h2>🔎 البحث في المصروفات والدفعات</h2>
+  <div class="row-tools" style="align-items:flex-end">
+    <label class="f" style="flex:2;min-width:180px">كلمة أو مبلغ<input type="search" id="acQ" value="${esc(q.q||"")}" placeholder="اسم مورد، مادة، مقاول، ملاحظة، مبلغ…"></label>
+    <label class="f" style="flex:1;min-width:150px">المشروع<select id="acSite" data-raw><option value="">كل المشاريع</option>${ps.map(s=>`<option value="${esc(s.id)}" ${q.site===s.id?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label>
+    <label class="f" style="min-width:140px">من<input type="date" id="acFrom" value="${esc(q.from||"")}"></label>
+    <label class="f" style="min-width:140px">إلى<input type="date" id="acTo" value="${esc(q.to||"")}"></label>
+    <button type="button" class="btn solid" id="acGo">بحث</button>${q.go?'<button type="button" class="btn" id="acClear">مسح</button>':""}
+  </div>${res}</div>`;
+}
+function acctListRows(l, prof){
+  return `<div class="sites">${l.map(s=>{ const a=acctSite(s.id); const o=Math.round(overall(s)); const pp=acPct(a.got,a.contract);
+    let pr=""; if(prof && a.contract){ const c=acctCost(s); const p=a.contract-c.total; pr=`<span>الربح حتى الآن <b style="color:${p>=0?"var(--s1)":"var(--s3)"}">${money0(p)}</b></span>`; }
+    const warn = a.contract && o-pp>=15 ? `<div style="color:var(--s3);font-size:13px;margin-top:4px">⚠ الإنجاز ${o}% والمدفوع ${pp}%: العميل متأخر في الدفع.</div>` : "";
+    return `<button type="button" class="site-card" data-acsel="${esc(s.id)}"><div class="w-head"><span class="w-name">${raw(s.name)}</span><span class="pill">الإنجاز ${o}%</span>${s.done?'<span class="pill">منجز</span>':""}</div>
+    ${a.contract?`<div class="labor"><span>العقد <b>${money0(a.contract)}</b></span><span>المستلم <b>${money0(a.got)}</b> (${pp}%)</span><span>الباقي على العميل <b>${money0(a.remain)}</b></span>${pr}</div>${warn}`:'<div class="muted">لم تُسجَّل قيمة العقد بعد.</div>'}</button>`; }).join("")}</div>`;
+}
+function acctMoneyRows(list, key){
+  const rows=[...list].sort((a,b)=>a.date<b.date?1:-1);
+  return `<div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th class="n">المبلغ</th><th>ملاحظة</th><th>أدخلها</th><th></th></tr></thead><tbody>${rows.length?rows.map(x=>`<tr><td>${esc(x.date||"")}</td><td class="n">${money(+x.amount||0)}</td><td>${raw(x.note||"")}</td><td>${esc(personName(x.by))}</td><td><button type="button" class="ic" data-acdel="${key}:${esc(x.id)}" aria-label="حذف">✕</button></td></tr>`).join(""):`<tr><td colspan="5" class="muted">لا يوجد بعد.</td></tr>`}</tbody></table></div>
+  <div class="row-tools" style="align-items:flex-end;margin-top:8px"><label class="f" style="min-width:140px">التاريخ<input type="date" id="${key}Date" value="${todayStr()}"></label><label class="f" style="min-width:130px">المبلغ (درهم)<input type="number" id="${key}Amt" min="0" step="any" inputmode="decimal"></label><label class="f" style="flex:1;min-width:150px">ملاحظة<input type="text" id="${key}Note"></label><button type="button" class="btn solid" data-acadd="${key}">+ إضافة</button></div>`;
+}
+function renderAcctOne(s, prof){
+  const a=acctSite(s.id); const o=Math.round(overall(s)); const pp=acPct(a.got,a.contract);
+  let h=`<div class="row-tools"><button type="button" class="btn" id="acBack">› كل المشاريع</button></div>
+  <div class="card"><h2>${raw(s.name)}</h2><div class="muted">الإنجاز ${o}%${a.contract?` · المدفوع من العقد ${pp}%`:""}</div>
+  <div class="row-tools" style="align-items:flex-end;margin-top:8px"><label class="f" style="min-width:200px">قيمة العقد مع العميل (درهم)<input type="number" id="acContract" min="0" step="any" inputmode="decimal" value="${a.contract||""}"></label><button type="button" class="btn solid" id="acSaveContract">حفظ قيمة العقد</button></div>
+  ${a.contract?`<div class="labor" style="margin-top:8px"><span>العقد <b>${money(a.contract)}</b></span><span>المستلم <b>${money(a.got)}</b></span><span>الباقي على العميل <b>${money(a.remain)}</b></span></div>`:""}
+  ${a.contract && o-pp>=15?`<div style="color:var(--s3);margin-top:6px">⚠ الإنجاز ${o}% والمدفوع ${pp}%: العميل متأخر في الدفع.</div>`:""}</div>
+  <div class="card"><h2>دفعات العميل</h2>${acctMoneyRows(a.pays,"pays")}</div>
+  <div class="card"><h2>مصروفات أخرى</h2><p class="muted">ما لا يُسجَّل في الأقسام الأخرى: رسوم البلدية، كهرباء ومياه الموقع، تصاريح…</p>${acctMoneyRows(a.exp,"exp")}</div>`;
+  if(prof){
+    const c=acctCost(s); const p=a.contract-c.total, cash=a.got-c.total;
+    const R=(l,v,b)=>`<tr><td>${b?"<b>"+l+"</b>":l}</td><td class="n">${b?"<b>"+money(v)+"</b>":money(v)}</td></tr>`;
+    h+=`<div class="card" style="border-color:var(--accent)"><h2>الربح والخسارة 🔒</h2>${c.loaded?"":'<div class="muted">جارٍ تحميل الدوام… قد تتغير العمالة بعد اكتمال التحميل.</div>'}
+    <div class="tbl-wrap"><table><tbody>${R("العمالة (من الدوام والرواتب، بدون المهندسين)",c.labor)}${R("المقاولون (المدفوع لهم حتى الآن)",c.sub)}${R("المواد (طلبات المواد المسعّرة)",c.mat)}${R("إيجار المعدات",c.rent)}${R("مصروفات أخرى",c.other)}${R("مجموع المصروفات",c.total,1)}
+    ${a.contract?`<tr><td><b>الربح حتى الآن</b> <span class="muted">(قيمة العقد − المصروفات)</span></td><td class="n"><b style="color:${p>=0?"var(--s1)":"var(--s3)"}">${money(p)}</b>${a.contract?` <span class="muted">(${acPct(p,a.contract)}%)</span>`:""}</td></tr>`:""}
+    <tr><td>النقد <span class="muted">(المستلم من العميل − المصروفات)</span></td><td class="n" style="color:${cash>=0?"var(--s1)":"var(--s3)"}">${money(cash)}</td></tr></tbody></table></div>
+    <div class="muted" style="margin-top:6px">الربح يقترب من الربح النهائي كلما اقترب المشروع من التسليم، لأن المقاولين يُحسبون بما دُفع لهم فعلاً. هذا الجزء لا يراه إلا صاحب الشركة ومن أُعطي «يرى الأرباح والخسائر».</div></div>`;
+  }
+  return h;
+}
+function renderAcct(m){
+  if(!canManage()){ m.innerHTML=""; return; }
+  acctSub(); const prof=canSeeProfit();
+  if(!S.acctLoaded){ m.innerHTML='<div class="empty">جارٍ التحميل…</div>'; return; }
+  let h=`<div id="acctPage">`;
+  if(S.acctErr) h+=`<div class="banner err">قاعدة البيانات لا تسمح بفتح الحسابات بعد. على صاحب الشركة نشر القاعدة الجديدة في Firebase.</div>`;
+  const s=S.acctSel && siteById(S.acctSel);
+  if(s) h+=renderAcctOne(s, prof);
+  else {
+    const l=acctProjects(); const T={c:0,g:0,cost:0}; l.forEach(x=>{ const a=acctSite(x.id); T.c+=a.contract; T.g+=a.got; if(prof && a.contract) T.cost+=acctCost(x).total; });
+    const withC=l.filter(x=>acctSite(x.id).contract);
+    h+=`<div class="tiles"><div class="tile t5"><b>${money0(T.c)}</b><span>قيمة العقود (درهم)</span></div><div class="tile t1"><b>${money0(T.g)}</b><span>المستلم من العملاء</span></div><div class="tile t2"><b>${money0(T.c-T.g)}</b><span>الباقي على العملاء</span></div>${prof?`<div class="tile t3"><b style="color:${T.c-T.cost>=0?"var(--s1)":"var(--s3)"}">${money0(T.c-T.cost)}</b><span>الربح حتى الآن 🔒 (${withC.length} مشروع)</span></div>`:""}</div>`;
+    h+=acctSearchCard();
+    h+= l.length ? acctListRows(l, prof) : '<div class="card"><div class="empty">لا توجد مشاريع بعد.</div></div>';
+  }
+  m.innerHTML=h+`</div>`;
+}
+async function acctClick(t){
+  if(t.dataset.acsel){ S.acctSel=t.dataset.acsel; render(); window.scrollTo(0,0); return true; }
+  if(t.id==="acBack"){ S.acctSel=null; render(); window.scrollTo(0,0); return true; }
+  if(t.id==="acGo"){ S.acctQ={q:$("acQ").value, site:$("acSite").value, from:$("acFrom").value, to:$("acTo").value, go:true}; render(); return true; }
+  if(t.id==="acClear"){ S.acctQ={}; render(); return true; }
+  if(t.id==="acSaveContract"){ const v=+$("acContract").value; if(!(v>=0)){ toast("اكتب قيمة العقد."); return true; } const id=S.acctSel; const nm=(siteById(id)||{}).name||"";
+    if(await acctMutate(D=>{ D.projects[id]={...(D.projects[id]||{}), contract:v}; }, {k:"acct", a:"contract", site:nm, amount:v})) toast("حُفظت قيمة العقد"); return true; }
+  if(t.dataset.acadd){ const key=t.dataset.acadd; const amt=+$(key+"Amt").value, date=$(key+"Date").value, note=$(key+"Note").value.trim(); const id=S.acctSel; const nm=(siteById(id)||{}).name||"";
+    if(!(amt>0)){ toast("اكتب المبلغ."); return true; } if(!date){ toast("اختر التاريخ."); return true; }
+    if(await acctMutate(D=>{ D[key].push({id:newId(key==="pays"?"cp":"x"), site:id, date, amount:amt, note, by:S.me, at:Date.now()}); }, {k:"acct", a:key==="pays"?"pay":"exp", site:nm, amount:amt})) toast(key==="pays"?"سُجّلت الدفعة":"سُجّل المصروف"); return true; }
+  if(t.dataset.acdel){ const [key,id]=t.dataset.acdel.split(":"); const x=acctData()[key].find(y=>y.id===id); if(!x) return true;
+    if(!confirm("حذف "+(key==="pays"?"الدفعة":"المصروف")+" "+money(+x.amount||0)+" درهم بتاريخ "+(x.date||"")+"؟")) return true;
+    if(await acctMutate(D=>{ D[key]=D[key].filter(y=>y.id!==id); }, {k:"acct", a:"del", site:(siteById(x.site)||{}).name||"", amount:+x.amount||0})) toast("حُذف"); return true; }
+  return false;
+}
+
 function renderMonth(m){
   ensureMonth(S.month);
   const per=monthSummary(S.month);
@@ -1245,7 +1370,7 @@ function renderPeople(m){
     html+=`<div class="card"><div class="w-head"><span class="w-name">${esc(pr.name||"شخص بلا اسم")}</span><span class="w-note">${esc(pr.email||"")}</span></div>
     <label class="f" style="margin-top:8px">الصلاحية<select data-role-for="${esc(id)}"><option value="pending" ${r.role==="pending"||!ROLES[r.role]?"selected":""}>بلا صلاحية (موقوف)</option>${Object.entries(ROLES).map(([k,l])=>`<option value="${k}" ${r.role===k?"selected":""}>${l}</option>`).join("")}</select></label>
     ${ROLES[r.role]?`<label class="pill" style="display:inline-flex;gap:6px;margin-top:8px"><input type="checkbox" data-log-for="${esc(id)}" ${r.log?"checked":""}> يرى قسم السجل</label>`:""}
-    ${ROLES[r.role] && r.role!=="viewer"?`<label class="pill" style="display:inline-flex;gap:6px;margin-top:8px;margin-inline-start:6px"><input type="checkbox" data-prog-for="${esc(id)}" ${r.prog?"checked":""}> يرى تقدم العمل</label>`:""}
+    ${ROLES[r.role] && r.role!=="viewer"?`<label class="pill" style="display:inline-flex;gap:6px;margin-top:8px;margin-inline-start:6px"><input type="checkbox" data-prog-for="${esc(id)}" ${r.prog?"checked":""}> يرى تقدم العمل</label>`:""}${r.role==="full"?`<label class="pill" style="display:inline-flex;gap:6px;margin-top:8px;margin-inline-start:6px"><input type="checkbox" data-profit-for="${esc(id)}" ${r.profit?"checked":""}> يرى الأرباح والخسائر 🔒</label>`:""}
     ${ROLES[r.role] && (r.prog || r.role==="viewer")?`<div class="muted" style="margin-top:8px">المشاريع التي يراها:</div><div class="names" style="margin-top:4px">${siteList().filter(x=>x.project!==false).map(x=>`<label class="pill"><input type="checkbox" data-psite-for="${esc(id)}" value="${esc(x.name)}" ${(r.progSites||[]).includes(x.name)?"checked":""}> ${raw(x.name)}</label>`).join("")}</div>`:""}
     ${ROLES[r.role]?`<label class="f" style="margin-top:8px">يبدأ دوامه بعد دوام الشركة بـ (دقيقة)<input type="number" data-shift-for="${esc(id)}" value="${esc(r.shift||0)}" min="0" max="300" step="15" dir="ltr"></label><div class="muted">0 = نفس وقت الشركة. مثلاً 60 إذا كان دوامه 8:00 ودوام الشركة 7:00.</div>`:""}
     ${ROLES[r.role]?`<label class="f" style="margin-top:8px">اسمه في قائمة المهندسين (لربط حضوره بالموقع بالدوام والراتب)<select data-wid-for="${esc(id)}"><option value="">— غير مربوط —</option>${workers().filter(w=>w.job==="مهندس" && !endedOf(w.id)).concat(visitors()).map(w=>`<option value="${esc(w.id)}" ${r.wid===w.id?"selected":""}>${esc(w.name)}${w.job==="زائر"?" (زائر)":""}</option>`).join("")}</select></label>`:""}
@@ -1483,6 +1608,7 @@ document.addEventListener("change", ev=>{
   else if(t.id==="jobIn"){ S.jobFilter=t.value; render(); }
   else if(t.id==="logDateIn" && t.value){ S.logDate=t.value; S.logData=null; render(); }
   else if(t.dataset.roleFor){ const id=t.dataset.roleFor; const cur=S.rolesDraft[id]||{sites:[]}; S.rolesDraft[id]={...cur, role:t.value, sites:cur.sites||[]}; render(); }
+  else if(t.dataset.profitFor){ const id=t.dataset.profitFor; const cur=S.rolesDraft[id]||{role:"pending",sites:[]}; S.rolesDraft[id]={...cur, profit:t.checked}; }
   else if(t.dataset.progFor){ const id=t.dataset.progFor; const cur=S.rolesDraft[id]||{role:"pending",sites:[]}; S.rolesDraft[id]={...cur, prog:t.checked}; render(); }
   else if(t.dataset.psiteFor){ const id=t.dataset.psiteFor; const cur=S.rolesDraft[id]||{role:"pending",sites:[]}; const set=new Set(cur.progSites||[]); t.checked?set.add(t.value):set.delete(t.value); S.rolesDraft[id]={...cur, progSites:[...set]}; }
   else if(t.dataset.logFor){ const id=t.dataset.logFor; const cur=S.rolesDraft[id]||{role:"pending",sites:[]}; S.rolesDraft[id]={...cur, log:t.checked}; }
@@ -1538,7 +1664,7 @@ async function save(){
 }
 
 async function saveRoles(){
-  const users={}; for(const [id,r] of Object.entries(S.rolesDraft||{})) if(r && ROLES[r.role]) users[id]={role:r.role, wid: r.wid||"", shift: Math.max(0, Math.min(300, Math.round(+r.shift||0))), sites: r.role==="site" ? (r.sites||[]) : [], log: !!r.log, prog: !!r.prog, progSites: (r.prog||r.role==="viewer") ? (r.progSites||[]) : [], visitor: visitors().some(v=>v.id===(r.wid||""))};
+  const users={}; for(const [id,r] of Object.entries(S.rolesDraft||{})) if(r && ROLES[r.role]) users[id]={role:r.role, wid: r.wid||"", shift: Math.max(0, Math.min(300, Math.round(+r.shift||0))), sites: r.role==="site" ? (r.sites||[]) : [], log: !!r.log, prog: !!r.prog, progSites: (r.prog||r.role==="viewer") ? (r.progSites||[]) : [], visitor: visitors().some(v=>v.id===(r.wid||"")), profit: r.role==="full" && !!r.profit};
   const old=(S.roles&&S.roles.users)||{}; const lbl=r=>r&&ROLES[r.role]?ROLES[r.role].split(":")[0]:"بلا صلاحية";
   const changes=[...new Set(Object.keys(old).concat(Object.keys(users)))].filter(id=>JSON.stringify(old[id]||null)!==JSON.stringify(users[id]||null)).map(id=>({who:id, from:lbl(old[id]), to:lbl(users[id])+(users[id]&&users[id].role==="site"?" ("+users[id].sites.join("، ")+")":"")+(users[id]&&users[id].log?" + السجل":"")+(users[id]&&users[id].prog?" + تقدم العمل":"")}));
   try{ await S.db.doc("config/roles").set({users}); logEvent({k:"roles", changes}); toast("حُفظت الصلاحيات"); }
@@ -3589,6 +3715,7 @@ document.addEventListener("click", ev=>{
 });
 document.addEventListener("click", ev=>{
   const t=ev.target.closest("button"); if(!t) return;
+  if(S.tab==="acct" && (t.dataset.acsel||t.dataset.acadd||t.dataset.acdel||/^ac/.test(t.id||""))){ acctClick(t); return; }
   if(t.id==="gpsBtn"){ if(!S.gpsBusy) gpsCheckIn(); return; }
   if(t.id==="gpsVisitBtn"){ if(!S.gpsBusy) gpsVisit(); return; }
   if(t.dataset.gpsdel){ const id=t.dataset.gpsdel; if(S.gpsDelAsk!==id){ S.gpsDelAsk=id; toast("اضغط ✕ مرة أخرى لتأكيد الحذف."); setTimeout(()=>{ if(S.gpsDelAsk===id) S.gpsDelAsk=null; },4000); return; } S.gpsDelAsk=null; S.db.doc("gps/"+id).delete().then(()=>toast("حُذف"), ()=>toast("لم يُحذف.")); return; }
