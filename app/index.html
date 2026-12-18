@@ -904,6 +904,7 @@ function merged(date){
     }
   }
   gpsOverlay(date, out);
+  lrqOverlay(date, out);
   return out;
 }
 function ownDoc(date){ return docsFor(date).find(d=>d.by===S.me && d.id===date); }
@@ -922,7 +923,7 @@ async function loadProfiles(){
   need.forEach(id=>S.profiles[id]={name:"",email:""});
   try{ const ps = await S.user.profiles(need); for(const id of need){ const p=ps&&ps[id]; S.profiles[id] = {name:(p&&p.name)||"", email:(p&&p.email)||""}; } render(); }catch(e){}
 }
-const personName = id => id==="gps" ? "الحضور بالموقع" : id==="imported" ? "منقول من النسخة الأولى" : id===S.me ? "أنت" : ((S.profiles[id]&&S.profiles[id].name) || "مهندس");
+const personName = id => id==="gps" ? "الحضور بالموقع" : id==="leave" ? "طلب إجازة موافَق" : id==="imported" ? "منقول من النسخة الأولى" : id===S.me ? "أنت" : ((S.profiles[id]&&S.profiles[id].name) || "مهندس");
 
 function setBanner(msg,err){ S.banner=msg; S.bannerErr=!!err; const b=$("banner"); b.innerHTML = msg ? `<div class="banner${err?" err":""}">${esc(msg)}</div>` : ""; }
 
@@ -956,6 +957,73 @@ function renderTabs(){
   $("tabs").innerHTML = tabs.map(([k,l])=>`<button type="button" data-tab="${k}" ${S.tab===k?'aria-current="page"':""}>${ICONS[k]}<span>${l}</span></button>`).join("");
 }
 
+/* ---------- طلبات الإجازة القصيرة: team/leaveReq = {list:[{id, wid, by, type, from, to(آخر يوم), reason, photo, status:"pending"|"approved"|"rejected", paid, dBy, dAt, dNote, at}]}
+   يطلبها المهندس (لنفسه ولعماله) والسائق (لنفسه). يوافق صاحب الشركة أو الصلاحيات الكاملة. الموافَق عليها تظهر «إجازة» في الدوام وتغلب أي تسجيل؛
+   المرضية وإصابة العمل براتب افتراضياً، وبدون راتب تُخصم. الإجازة الطويلة تبقى من «بدء إجازة» (عماد أو صاحب الشركة) كما هي. ---------- */
+const LRQ_TYPES=["مرضية","إصابة عمل","طارئة"];
+function lrqSub(){ if(S.lrqSubbed || !S.db) return; S.lrqSubbed=true; S.db.doc("team/leaveReq").onSnapshot(sn=>{ S.lrq=sn.exists?sn.data():{}; S.lrqLoaded=true; softRender(); }, ()=>{ S.lrqLoaded=true; }); }
+function lrqList(){ lrqSub(); const l=(S.lrq&&S.lrq.list); return Array.isArray(l)?l:[]; }
+function lrqAt(wid, date){ return lrqList().find(r=>r.status==="approved" && r.wid===wid && r.from<=date && date<=r.to); }
+function lrqOverlay(date, out){ for(const r of lrqList()) if(r.status==="approved" && r.from<=date && date<=r.to) out[r.wid]={status:"إجازة", site:"", at:9e15+1, by:"leave", note:r.type+(r.paid?"":" (بدون راتب)"), lrq:r.id, paid:!!r.paid}; }
+function lrqDates(mon){ const t=todayStr(); const out=new Set(); for(const r of lrqList()){ if(r.status!=="approved") continue; for(let d=r.from, i=0; d<=r.to && i<120; d=addDays(d,1), i++){ if(d.slice(0,7)===mon && d<=t) out.add(d); } } return [...out]; }
+function addDays(ds,n){ return new Date(Date.parse(ds)+n*864e5).toISOString().slice(0,10); }
+function lrqDaysN(r){ return Math.round((Date.parse(r.to)-Date.parse(r.from))/864e5)+1; }
+async function lrqMutate(fn){ const ref=S.db.doc("team/leaveReq"); const sn=await ref.get(); const d=sn.exists?sn.data():{}; const D={...d, list:Array.isArray(d.list)?[...d.list]:[]}; if(fn(D)===false) return false; await ref.set({...D, updatedAt:Date.now()}); S.lrq=D; return true; }
+function lrqWho(){ // من يستطيع أن يطلب لهم
+  const r=roleOf(S.me)||{}; const me=r.wid ? allNames().find(w=>w.id===r.wid) : null; const t=todayStr();
+  if(myRole()==="driver") return me?[me]:[];
+  const ws=workers().filter(w=>w.job!=="مهندس" && w.job!=="سائق" && activeOn(w.id,t));
+  return (me?[me]:[]).concat(ws.filter(w=>!me || w.id!==me.id));
+}
+function lrqCanRequest(){ return S.roleKnown && ["engineer","site","supervisor","driver","full","owner"].includes(myRole()); }
+function renderLeaveReq(){
+  lrqSub(); if(!S.lrqLoaded) return '<div class="empty">جارٍ التحميل…</div>';
+  const mgr=canManage(); const all=lrqList(); const who=lrqWho(); let h="";
+  if(mgr){
+    const pend=all.filter(r=>r.status==="pending").sort((a,b)=>a.at-b.at);
+    h+=`<div class="card"><h2>طلبات بانتظار موافقتك (${pend.length})</h2>${pend.length?pend.map(r=>`<div class="w" style="padding:10px 0;border-bottom:1px solid var(--line)">
+      <div class="w-head"><span class="w-name">${raw(wName(r.wid))}</span><span class="pill">${esc(r.type)}</span></div>
+      <div class="muted">من ${esc(r.from)} إلى ${esc(r.to)} (${lrqDaysN(r)} يوم) · طلبه ${esc(personName(r.by))}</div>
+      ${r.reason?`<div>${raw(r.reason)}</div>`:""}${r.photo?`<div class="thumbs" style="margin-top:4px"><button type="button" class="thumb" data-photo="${esc(r.photo)}" aria-label="عرض المرفق"><img src="${esc(photoUrl(r.photo))}" alt=""></button></div>`:""}
+      <div class="row-tools" style="align-items:center;margin-top:6px"><label class="pill" style="display:inline-flex;gap:6px"><input type="checkbox" id="lrqPaid_${esc(r.id)}" ${r.type==="طارئة"?"":"checked"}> براتب</label><input type="text" id="lrqNote_${esc(r.id)}" placeholder="ملاحظة (اختياري)" style="flex:1;min-width:140px"><button type="button" class="btn solid" data-lrqok="${esc(r.id)}">موافقة</button><button type="button" class="btn" data-lrqno="${esc(r.id)}">رفض</button></div></div>`).join(""):'<div class="muted">لا توجد طلبات.</div>'}</div>`;
+  }
+  if(lrqCanRequest() && who.length){
+    h+=`<div class="card"><h2>طلب إجازة جديد</h2><p class="muted">للإجازة القصيرة: مرض، إصابة عمل، ظرف طارئ. الإجازة الطويلة يسجّلها صاحب الشركة أو عماد.</p>
+    <div class="row-tools" style="align-items:flex-end">
+      <label class="f" style="flex:1;min-width:180px">الاسم<select id="lrqWid" data-raw>${who.map(w=>`<option value="${esc(w.id)}">${esc(w.name)}</option>`).join("")}</select></label>
+      <label class="f" style="min-width:140px">النوع<select id="lrqType">${LRQ_TYPES.map(t=>`<option>${t}</option>`).join("")}</select></label>
+      <label class="f" style="min-width:140px">من<input type="date" id="lrqFrom" value="${todayStr()}"></label>
+      <label class="f" style="min-width:140px">إلى (آخر يوم)<input type="date" id="lrqTo" value="${todayStr()}"></label>
+      <label class="f" style="flex:2;min-width:200px">السبب<input type="text" id="lrqReason" placeholder="مثلاً: حمّى، إصابة في اليد أثناء العمل…"></label>
+      <label class="f" style="min-width:180px">مرفق (تقرير طبي، اختياري)<input type="file" id="lrqFile" accept="image/*,application/pdf"></label>
+      <button type="button" class="btn solid" id="lrqSend">إرسال الطلب</button></div></div>`;
+  }
+  const mine=(mgr?all:all.filter(r=>r.by===S.me)).filter(r=>r.status!=="pending" || !mgr).sort((a,b)=>(b.dAt||b.at)-(a.dAt||a.at)).slice(0,40);
+  const ST={pending:"⏳ بانتظار الموافقة", approved:"✅ موافق", rejected:"✖ مرفوض"};
+  h+=`<div class="card"><h2>${mgr?"آخر الطلبات":"طلباتي"}</h2>${mine.length?`<div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th>النوع</th><th>من</th><th>إلى</th><th>الحالة</th><th>ملاحظة</th>${mgr?"<th></th>":""}</tr></thead><tbody>${mine.map(r=>`<tr><td>${raw(wName(r.wid))}</td><td>${esc(r.type)}</td><td>${esc(r.from)}</td><td>${esc(r.to)}</td><td>${ST[r.status]||""}${r.status==="approved"?(r.paid?" · براتب":" · بدون راتب"):""}</td><td>${raw(r.dNote||"")}</td>${mgr?`<td>${r.status==="approved"?`<button type="button" class="ic" data-lrqdel="${esc(r.id)}" aria-label="إلغاء الإجازة">✕</button>`:""}</td>`:""}</tr>`).join("")}</tbody></table></div>`:'<div class="muted">لا توجد طلبات.</div>'}</div>`;
+  return h;
+}
+async function lrqClick(t){
+  if(t.id==="lrqSend"){
+    const wid=$("lrqWid").value, type=$("lrqType").value, from=$("lrqFrom").value, to=$("lrqTo").value, reason=$("lrqReason").value.trim(); const f=($("lrqFile").files||[])[0];
+    if(!from||!to){ toast("اختر التاريخين."); return; } if(to<from){ toast("«إلى» قبل «من»."); return; } if(lrqDaysN({from,to})>60){ toast("الطلب أطول من 60 يوماً. الإجازة الطويلة يسجّلها صاحب الشركة أو عماد."); return; }
+    if(lrqList().some(r=>r.wid===wid && r.status!=="rejected" && !(r.to<from || r.from>to))){ toast("يوجد طلب آخر لنفس الشخص في هذه الأيام."); return; }
+    t.disabled=true; let photo="";
+    try{ if(f){ const res=await S.assets.upload(f,{type:f.type&&f.type.startsWith("image/")?"image":"file"}); photo=res.id; }
+      const rec={id:newId("lv"), wid, by:S.me, type, from, to, reason, photo, status:"pending", at:Date.now()};
+      await lrqMutate(D=>{ D.list.push(rec); }); logEvent({k:"leaveReq", a:"send", w:wName(wid), type, from, to}); toast("أُرسل الطلب. سيظهر لصاحب الشركة للموافقة."); render(); }
+    catch(e){ toast("لم يُرسل. حاول مرة أخرى."); t.disabled=false; }
+    return;
+  }
+  if(t.dataset.lrqok || t.dataset.lrqno){ if(!canManage()) return; const id=t.dataset.lrqok||t.dataset.lrqno; const ok=!!t.dataset.lrqok; const pb=$("lrqPaid_"+id), nb=$("lrqNote_"+id);
+    const r=lrqList().find(x=>x.id===id); if(!r) return;
+    if(await lrqMutate(D=>{ D.list=D.list.map(x=>x.id===id?{...x, status:ok?"approved":"rejected", paid:ok?!!(pb&&pb.checked):false, dBy:S.me, dAt:Date.now(), dNote:(nb&&nb.value.trim())||""}:x); })){
+      logEvent({k:"leaveReq", a:ok?"approve":"reject", w:wName(r.wid), type:r.type, from:r.from, to:r.to}); toast(ok?"تمت الموافقة":"رُفض الطلب"); render(); }
+    return; }
+  if(t.dataset.lrqdel){ const id=t.dataset.lrqdel; const r=lrqList().find(x=>x.id===id); if(!r || !confirm("إلغاء إجازة "+wName(r.wid)+" من "+r.from+" إلى "+r.to+"؟")) return;
+    if(await lrqMutate(D=>{ D.list=D.list.map(x=>x.id===id?{...x, status:"rejected", dNote:"أُلغيت بعد الموافقة", dBy:S.me, dAt:Date.now()}:x); })){ logEvent({k:"leaveReq", a:"cancel", w:wName(r.wid)}); toast("أُلغيت"); render(); } return; }
+}
+
 /* ---------- الإشعارات: كل التنبيهات في صفحة واحدة (☰ ← 🔔 الإشعارات)، ورقم على زر ☰، واختيار ما يظهر في الرئيسية لكل شخص (localStorage notifOff_<uid>) ---------- */
 const NOTIF_TYPES=[
   {k:"att", t:"المتأخرون والغائبون اليوم"},
@@ -967,7 +1035,8 @@ const NOTIF_TYPES=[
   {k:"rent", t:"معدات مستأجرة لم تُرجَع"},
   {k:"vat", t:"إقرارات الضريبة"},
   {k:"clients", t:"عملاء متأخرون في الدفع"},
-  {k:"backup", t:"تذكير النسخة الاحتياطية"}
+  {k:"backup", t:"تذكير النسخة الاحتياطية"},
+  {k:"leave", t:"طلبات الإجازة"}
 ];
 function notifOffList(){ try{ return JSON.parse(localStorage.getItem("notifOff_"+(S.me||""))||"[]"); }catch(e){ return []; } }
 function notifOn(k){ return !notifOffList().includes(k); }
@@ -994,6 +1063,8 @@ function notifList(){
   if(S.equipLoaded && myTabs().includes("equip")) for(const it of eqAlerts()) add("rent",1,`${it.name} مستأجرة منذ ${it.rent.from} ولم تُرجَع`,"equip");
   if(canManage() && vatCfg() && S.acctLoaded) for(const c of companies().filter(c=>c.on)){ for(const p of vatPeriods(c.id).filter(p=>t>p.end && !vatFiledRec(c.id,p.key))) add("vat", t>p.due?2:1, `${c.name}: إقرار ${vatPeriodLabel(p)}، ${t>p.due?"تجاوز آخر موعد":"آخر موعد"} ${p.due}`, "vat:"+c.id+":"+p.key); }
   if(canManage() && S.acctLoaded) for(const s of acctProjects()){ const a=acctSite(s.id); if(!a.contract) continue; const o=Math.round(overall(s)), pp=acPct(a.got,a.contract); if(o-pp>=15) add("clients",1,`${s.name}: الإنجاز ${o}% والمدفوع ${pp}%`,"clients"); }
+  if(lrqCanRequest()){ if(canManage()){ const n=lrqList().filter(r=>r.status==="pending").length; if(n) add("leave",1,`${n} طلب إجازة بانتظار موافقتك`,"leave"); }
+    for(const r of lrqList().filter(r=>r.by===S.me && r.status!=="pending" && Date.now()-(r.dAt||0)<3*864e5)) add("leave",r.status==="approved"?1:2,`إجازة ${wName(r.wid)} (${r.from} إلى ${r.to}): ${r.status==="approved"?"تمت الموافقة":"رُفضت"}${r.dNote?" – "+r.dNote:""}`,"leave"); }
   if(S.isOwner && S.bkLast!==undefined && Date.now()-(S.bkLast||0) >= 7*864e5) add("backup",1, S.bkLast?"مرّ أكثر من 7 أيام على آخر نسخة احتياطية":"لم تؤخذ نسخة احتياطية بعد","backup");
   return out;
 }
@@ -1016,10 +1087,10 @@ function renderNotif(){
 }
 function notifAllowed(k){
   if(k==="sup") return myTabs().includes("sup"); if(k==="eqpend"||k==="rent") return myTabs().includes("equip"); if(k==="lic") return myTabs().includes("subc");
-  if(k==="backup") return S.isOwner; return canManage();
+  if(k==="backup") return S.isOwner; if(k==="leave") return lrqCanRequest(); return canManage();
 }
 function notifHomeCard(){
-  const l=notifList().filter(i=>["att","lic","rent","clients","backup"].includes(i.k) && notifOn(i.k)); if(!l.length || S.notifHomeHidden) return "";
+  const l=notifList().filter(i=>["att","lic","rent","clients","backup","leave"].includes(i.k) && notifOn(i.k)); if(!l.length || S.notifHomeHidden) return "";
   const bad=l.some(i=>i.lvl===2);
   return `<div class="card" role="status" style="border-color:${bad?"var(--s3)":"var(--s4)"}"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="color:${bad?"var(--s3)":"var(--s4)"}">🔔 تنبيهات (${l.length})</b><button type="button" class="btn" data-tab="notif" style="padding:4px 12px">الكل</button></div>
   <div class="list" style="margin-top:6px">${l.slice(0,5).map(i=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:14px;color:${i.lvl===2?"var(--s3)":"var(--ink)"}">${raw(i.text)}</span><button type="button" class="ic" data-ngo="${esc(i.go)}" aria-label="فتح">›</button></div>`).join("")}${l.length>5?`<div class="muted">و${l.length-5} أخرى…</div>`:""}</div></div>`;
@@ -1029,12 +1100,13 @@ function notifBadge(){ const n=notifList().length; document.querySelectorAll(".m
 /* ---------- القائمة الجانبية ☰ ---------- */
 const BAR_ORDER=["home","record","today","progress","sup","extra"];
 function barTabs(keys){ return BAR_ORDER.filter(k=>keys.includes(k)).slice(0,5); }
-function extraTabs(){ const l=[]; if(S.roleKnown && myRole()!=="pending") l.push("notif"); if(S.roleKnown && canManage()) l.push("acct","chart","vatset","hours"); if(S.isOwner) l.push("backup"); return l; }
+function extraTabs(){ const l=[]; if(S.roleKnown && myRole()!=="pending") l.push("notif"); if(lrqCanRequest()) l.push("leave"); if(S.roleKnown && canManage()) l.push("acct","chart","vatset","hours"); if(S.isOwner) l.push("backup"); return l; }
 const DW_ICONS={
   hours:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
   backup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v4h16v-4"/></svg>',
   acct:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9.5h17M7.5 14h3M14 14h2.5"/></svg>',
   bell:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>',
+  leave:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M9 15l2 2 4-4"/></svg>',
   install:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v7M9 11l3 3 3-3M10 18.5h4"/></svg>',
   lang:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 2.5 14.5 0 17M12 3.5c-2.5 2.5-2.5 14.5 0 17"/></svg>',
   pw:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5 19 4M16 7l2 2M14 9l1.5 1.5"/></svg>',
@@ -1055,9 +1127,10 @@ function openDrawer(){
   const item=(k,label,icon,attr)=>`<button type="button" class="dw-item" ${attr} ${S.tab===k?'aria-current="page"':""}>${icon}<span>${label}</span></button>`;
   const rest=keys.filter(k=>!bar.includes(k));
   let h="";
-  const exAll=extraTabs(); const ex=exAll.filter(k=>k!=="acct" && k!=="notif");
+  const exAll=extraTabs(); const ex=exAll.filter(k=>k!=="acct" && k!=="notif" && k!=="leave");
   if(rest.length || exAll.includes("acct")) h+=`<div class="dw-sec">الأقسام</div>`+(exAll.includes("acct")?item("acct","حسابات المشاريع",DW_ICONS.acct,'data-tab="acct"'):"")+rest.map(k=>item(k,TAB_LABELS[k],ICONS[k],`data-tab="${k}"`)).join("");
   if(ex.length) h+=`<div class="dw-sec">الإعدادات</div>`+ex.map(k=>item(k,k==="hours"?"أوقات الدوام":k==="vatset"?"الشركات والضريبة":k==="chart"?"شجرة الحسابات":"النسخ الاحتياطي",DW_ICONS[k]||DW_ICONS.acct,`data-tab="${k}"`)).join("");
+  if(exAll.includes("leave")){ const pn=canManage()?lrqList().filter(r=>r.status==="pending").length:0; h=item("leave", "طلبات الإجازة"+(pn?` <b style="background:var(--s3);color:#fff;border-radius:10px;padding:0 8px;font-size:13px">${pn}</b>`:""), DW_ICONS.leave, 'data-tab="leave"')+h; }
   if(exAll.includes("notif")){ const n=notifList().length; h=item("notif", "🔔 الإشعارات"+(n?` <b style="background:var(--s3);color:#fff;border-radius:10px;padding:0 8px;font-size:13px">${n}</b>`:""), DW_ICONS.bell, 'data-tab="notif"')+h; }
   h+=`<div class="dw-sec">الحساب</div>`
     + item("", LANG==="en"?"عربي":"English", DW_ICONS.lang, 'id="langBtn2" data-raw')
@@ -1124,6 +1197,7 @@ function render(){
   else if(S.tab==="vatset") m.innerHTML=vatSection();
   else if(S.tab==="chart") m.innerHTML=renderChart();
   else if(S.tab==="notif") m.innerHTML=renderNotif();
+  else if(S.tab==="leave") m.innerHTML=renderLeaveReq();
   else if(S.tab==="backup") m.innerHTML=backupSection();
   else renderSettings(m);
   // previous / next section buttons at the bottom of every page
@@ -1276,14 +1350,14 @@ function renderToday(m){
 }
 
 function monthSummary(mon){
-  const docs=S.months[mon]||[]; const dates=[...new Set(docs.map(d=>d.date).concat(gpsDates(mon)))];
-  const per={}; workers().forEach(w=>per[w.id]={"شهري":0,"مقطوعية":0,"غائب":0,"إجازة":0});
-  for(const dt of dates){ const mg=merged(dt); for(const [wid,e] of Object.entries(mg)) if(per[wid]) per[wid][e.status]++; }
+  const docs=S.months[mon]||[]; const dates=[...new Set(docs.map(d=>d.date).concat(gpsDates(mon)).concat(lrqDates(mon)))];
+  const per={}; workers().forEach(w=>per[w.id]={"شهري":0,"مقطوعية":0,"غائب":0,"إجازة":0,UL:0});
+  for(const dt of dates){ const mg=merged(dt); for(const [wid,e] of Object.entries(mg)) if(per[wid]){ per[wid][e.status]++; if(e.lrq && !e.paid) per[wid].UL++; } }
   for(const w of workers()) per[w.id].L=leaveDays(w.id, mon);
   return per;
 }
 function monthWorkerSite(mon){
-  const docs=S.months[mon]||[]; const dates=[...new Set(docs.map(d=>d.date).concat(gpsDates(mon)))];
+  const docs=S.months[mon]||[]; const dates=[...new Set(docs.map(d=>d.date).concat(gpsDates(mon)).concat(lrqDates(mon)))];
   const per={}; const found=new Set();
   for(const dt of dates){ const mg=merged(dt);
     for(const [wid,e] of Object.entries(mg)){
@@ -2231,7 +2305,7 @@ function payRowsBase(mon){
   return ws.map(w=>{ const p=per[w.id]||{"شهري":0,"مقطوعية":0,"غائب":0,"إجازة":0,L:0}; const r=rates[w.id]||{};
     const en=endedOf(w.id); const endM = en && mon >= en.date.slice(0,7) ? en.date : "";
     const sal=+r.salary||0, rate=+r.piece||0, M=p["شهري"], P=p["مقطوعية"], A=p["غائب"];
-    const L = w.job==="مهندس" ? 0 : (p.L||0);   // long leave: unpaid for workers, paid for engineers
+    const L = (w.job==="مهندس" ? 0 : (p.L||0)) + (p.UL||0);   // long leave: unpaid for workers, paid for engineers; + approved short leave without pay
     // piecework worker (no monthly salary): every present day, monthly or piecework, is paid at the piecework rate
     if(!sal && rate){ const add=(M+P)*rate; return {w,sal,rate,daily:rate,P,M,A,L,dedP:0,dedA:0,dedL:0,add,net:add,piece:true,missing:false,endM}; }
     // month the contract ended: paid only for the days actually worked
@@ -4165,7 +4239,7 @@ function gpsOverlay(date, out){
   if(!canManage()) return; const H=hoursCfg(); if(!H || date<rulesFirst(H) || date>todayStr()) return;
   const m=date.slice(0,7); gpsEnsureMonth(m); if(!S.gpsMonthLoaded[m]) return;
   for(const x of linkedEngineers()){
-    if(!activeOn(x.wid,date) || onLeave(x.wid,date)) continue;
+    if(!activeOn(x.wid,date) || onLeave(x.wid,date) || lrqAt(x.wid,date)) continue;
     const st=gpsStatus(x.uid, date, S.gpsMonth[m]||[]); if(!st) continue;
     out[x.wid]={status:st.status, site:st.site||"", at:9e15, by:"gps", gps:st};
   }
@@ -4361,6 +4435,7 @@ document.addEventListener("click", ev=>{
   if(S.tab==="acct" && (t.dataset.acsel||t.dataset.acadd||t.dataset.acdel||/^ac/.test(t.id||"")||t.id==="vatFiled"||t.id==="lgGo")){ acctClick(t); return; }
   if(t.id==="vtSave"){ vatSaveCfg(); return; }
   if(t.dataset.ngo){ notifGo(t.dataset.ngo); return; }
+  if(S.tab==="leave" && (t.id==="lrqSend"||t.dataset.lrqok||t.dataset.lrqno||t.dataset.lrqdel)){ lrqClick(t); return; }
   if(S.tab==="chart" && (/^chCo_/.test(t.id||"")||t.dataset.chadd||t.dataset.chren||t.dataset.chdel||t.id==="ccAdd"||t.dataset.ccren||t.dataset.ccdel)){ chartClick(t); return; }
   if(/^goVat_/.test(t.id||"")){ S.tab="acct"; S.acctSel=null; S.acView="vat"; S.acCo=t.dataset.co; S.vatPer=t.dataset.per; render(); window.scrollTo(0,0); return; }
   if(t.id==="hideVatHome"){ S.vatHomeHidden=true; render(); return; }
