@@ -984,7 +984,7 @@ function openDrawer(){
   let h="";
   const exAll=extraTabs(); const ex=exAll.filter(k=>k!=="acct");
   if(rest.length || exAll.includes("acct")) h+=`<div class="dw-sec">الأقسام</div>`+(exAll.includes("acct")?item("acct","حسابات المشاريع",DW_ICONS.acct,'data-tab="acct"'):"")+rest.map(k=>item(k,TAB_LABELS[k],ICONS[k],`data-tab="${k}"`)).join("");
-  if(ex.length) h+=`<div class="dw-sec">الإعدادات</div>`+ex.map(k=>item(k,k==="hours"?"أوقات الدوام":k==="vatset"?"الفترات الضريبية":"النسخ الاحتياطي",DW_ICONS[k]||DW_ICONS.acct,`data-tab="${k}"`)).join("");
+  if(ex.length) h+=`<div class="dw-sec">الإعدادات</div>`+ex.map(k=>item(k,k==="hours"?"أوقات الدوام":k==="vatset"?"الشركات والضريبة":"النسخ الاحتياطي",DW_ICONS[k]||DW_ICONS.acct,`data-tab="${k}"`)).join("");
   h+=`<div class="dw-sec">الحساب</div>`
     + item("", LANG==="en"?"عربي":"English", DW_ICONS.lang, 'id="langBtn2" data-raw')
     + (isInstalled() ? "" : item("", "تثبيت البرنامج على الشاشة", DW_ICONS.install, 'id="dwInstall"'))
@@ -1009,6 +1009,9 @@ document.addEventListener("change", ev=>{
   if(t.id==="acDayMon"){ S.acDayMon=t.value; render(); }
   if(t.id==="exPType"){ const vb=$("exVat"); if(vb && $("exPayee").value==="__new") vb.checked = t.value==="station"; }
   if(t.id==="vatPer"){ S.vatPer=t.value; render(); }
+  if(t.id==="vatCo"){ S.vatCo=t.value; S.vatPer=""; render(); }
+  if(t.dataset && t.dataset.cosite){ coSet("sites", t.dataset.cosite, t.value); }
+  if(t.dataset && t.dataset.cocar){ coSet("cars", t.dataset.cocar, t.value); }
   if(t.dataset && t.dataset.vatline){ const [k,id]=t.dataset.vatline.split(":"); if(k==="exp"){ acctMutate(D=>{ const x=D.exp.find(y=>y.id===id); if(!x) return false; D.exp=D.exp.map(y=>y.id===id?{...y, vat:t.checked}:y); }); } else vatSetFlag(k, id, t.checked); }
   if(t.dataset && t.dataset.vatpayee){ S.vatPayOpen=true; vatSetFlag("payees", t.dataset.vatpayee, t.checked||null); }
   if(t.dataset && t.dataset.vatsubc){ S.vatPayOpen=true; vatSetFlag("subc", t.dataset.vatsubc, t.checked||null); }
@@ -1230,102 +1233,126 @@ async function ownerSync(){
     if(ch) await S.db.doc("config/roles").set({users:nu});
   }catch(e){}
 }
-/* ---------- الضريبة (القيمة المضافة): config/vat = {on, rate, freq:"q"|"m", startMonth:1..12, since:"YYYY-MM-DD", trn}
-   علامات الضريبة في acct/main.vat = {payees:{key:true}, subc:{cid:true}, rentV:{vendor:true}, ord:{orderId:bool}, spay:{payId:bool}, rent:{itemId:bool}, filed:{periodKey:{at,by}}}.
+/* ---------- الشركتان والضريبة: config/vat = {companies:[{id:"shj"|"dxb", name, on, rate, freq:"q"|"m", startMonth, since, trn}]}
+   (الشكل القديم {on, rate, …} يُقرأ كإعداد «الفيحاء»). شركة كل موقع وسيارة في acct/main.co = {sites:{siteId:co}, cars:{itemId:co}} (الافتراضي «الفيحاء»).
+   علامات الضريبة في acct/main.vat = {payees, subc, rentV, ord, spay, rent, filed:{"co:YYYY-MM":{at,by}}}. الرواتب والموردون مشتركون.
    المبالغ تُكتب شاملة الضريبة، والضريبة = المبلغ × النسبة ÷ (100 + النسبة). ---------- */
-function vatCfg(){
-  if(S.db && !S.vatSub){ S.vatSub=S.db.doc("config/vat").onSnapshot(sn=>{ S.vatC=sn.exists?sn.data():null; S.vatLoaded=true; softRender(); }, ()=>{ S.vatLoaded=true; }); }
-  return S.vatC && S.vatC.on ? S.vatC : null;
+const CO_DEF=[{id:"shj", name:"الفيحاء", city:"الشارقة"},{id:"dxb", name:"الفيحاء الحديثة", city:"دبي"}];
+function vatDoc(){ if(S.db && !S.vatSub){ S.vatSub=S.db.doc("config/vat").onSnapshot(sn=>{ S.vatC=sn.exists?sn.data():null; S.vatLoaded=true; softRender(); }, ()=>{ S.vatLoaded=true; }); } }
+function companies(){
+  vatDoc(); const c=S.vatC||{}; let l=Array.isArray(c.companies)?c.companies:null;
+  if(!l) l=[c.on!=null?{id:"shj", on:!!c.on, rate:c.rate, freq:c.freq, startMonth:c.startMonth, since:c.since, trn:c.trn}:{id:"shj"}];
+  return CO_DEF.map(d=>({...d, ...(l.find(x=>x.id===d.id)||{})}));
 }
-function vatRate(){ const c=vatCfg(); return c ? (+c.rate||5) : 0; }
-const vatPart = (amt, on) => on && vatRate() ? (+amt||0)*vatRate()/(100+vatRate()) : 0;
+function coById(id){ const l=companies(); return l.find(c=>c.id===id)||l[0]; }
+function coName(id){ return coById(id).name; }
+function vatCfg(co){ if(co){ const c=coById(co); return c.on?c:null; } return companies().find(c=>c.on)||null; }
+function vatRate(co){ const c=vatCfg(co); return c ? (+c.rate||5) : 0; }
+const vatPart = (amt, on, co) => { const r=on?vatRate(co):0; return r ? (+amt||0)*r/(100+r) : 0; };
+function coMap(){ const m=(S.acct&&S.acct.co)||{}; return {sites:m.sites||{}, cars:m.cars||{}}; }
+function coOfSite(id){ return coMap().sites[id]||"shj"; }
+function coOfCar(id){ return coMap().cars[id]||"shj"; }
+function coOfExp(x){ return x.car ? coOfCar(x.car) : coOfSite(x.site); }
 function vatFlags(){ const v=(S.acct&&S.acct.vat)||{}; return {payees:v.payees||{}, subc:v.subc||{}, rentV:v.rentV||{}, ord:v.ord||{}, spay:v.spay||{}, rent:v.rent||{}, filed:v.filed||{}}; }
+function vatFiledRec(co,key){ const f=vatFlags().filed; return f[co+":"+key] || (co==="shj" ? f[key] : null); }
 function vatOrd(o){ const f=vatFlags(); return f.ord[o.id]!=null ? !!f.ord[o.id] : !!f.payees["sv:"+o.vendor]; }
 function vatSPay(p){ const f=vatFlags(); if(f.spay[p.id]!=null) return !!f.spay[p.id]; const k=scData().contracts.find(x=>x.id===p.kid); return !!(k && f.subc[k.cid]); }
 function vatRent(it){ const f=vatFlags(); return f.rent[it.id]!=null ? !!f.rent[it.id] : !!(it.rent && f.rentV[(it.rent.vendor||"").trim()]); }
 function vatExp(x){ if(x.vat!=null) return !!x.vat; return !!vatFlags().payees[x.payee]; }
 function vatContract(siteId){ const p=acctData().projects[siteId]||{}; return p.vat!==false; }
-/* الفترات */
+/* الفترات لكل شركة */
 function addMonths(ym, n){ let [y,m]=ym.split("-").map(Number); m+=n; while(m>12){m-=12;y++;} while(m<1){m+=12;y--;} return y+"-"+String(m).padStart(2,"0"); }
-function vatPeriodOf(date){ const c=vatCfg(); if(!c) return null; const ym=date.slice(0,7); const len=c.freq==="m"?1:3;
+function vatPeriodOf(date, co){ const c=vatCfg(co); if(!c) return null; const ym=date.slice(0,7); const len=c.freq==="m"?1:3;
   let start=ym; if(len===3){ const sm=+c.startMonth||1; const m=+ym.slice(5,7); const off=((m-sm)%3+3)%3; start=addMonths(ym,-off); }
   const endYm=addMonths(start,len-1); const [ey,em]=endYm.split("-").map(Number); const last=new Date(Date.UTC(ey,em,0)).getUTCDate();
   const end=endYm+"-"+String(last).padStart(2,"0"); const due=new Date(Date.parse(end)+28*864e5).toISOString().slice(0,10);
-  return {key:start, start:start+"-01", end, due, len, months:Array.from({length:len},(_,i)=>addMonths(start,i))};
+  return {key:start, start:start+"-01", end, due, len, co, months:Array.from({length:len},(_,i)=>addMonths(start,i))};
 }
-function vatPeriodLabel(p){ const f=m=>monthLabel(m); return p.len===1 ? f(p.key) : f(p.months[0]).split(" ")[0]+" – "+f(p.months[p.len-1]); }
-function vatPeriods(){ const c=vatCfg(); if(!c) return []; const out=[]; let p=vatPeriodOf(c.since||todayStr()); const cur=vatPeriodOf(todayStr());
-  for(let i=0; p && p.key<=cur.key && i<200; i++){ out.push(p); p=vatPeriodOf(addMonths(p.key,p.len)+"-01"); } return out.reverse(); }
-/* حركات الفترة */
-function vatLines(p){
-  const inR=d=>d && d>=p.start && d<=p.end; const since=(vatCfg()||{}).since||"";
-  const ok=d=>inR(d) && (!since || d>=since);
-  const out=[], inp=[]; const d=acctData();
-  for(const x of d.pays) if(ok(x.date)){ const on=vatContract(x.site); out.push({date:x.date, site:x.site, text:x.note||"دفعة من العميل", amount:+x.amount||0, on, tax:vatPart(x.amount,on)}); }
-  for(const o of supData().orders) if(supPriced(o) && ok(supDate(o))){ const on=vatOrd(o); inp.push({k:"ord", id:o.id, date:supDate(o), kind:"مواد", who:supVName(o.vendor), on:locName(o.site), text:o.mat||"", amount:supTotal(o), vat:on, tax:vatPart(supTotal(o),on)}); }
+function vatPeriodLabel(p){ const f=m=>monthLabel(m); if(p.len===1) return f(p.key); const a=p.months[0], b=p.months[p.len-1]; return (a.slice(0,4)===b.slice(0,4) ? f(a).split(" ")[0] : f(a))+" – "+f(b); }
+function vatPeriods(co){ const c=vatCfg(co); if(!c) return []; const out=[]; let p=vatPeriodOf(c.since||todayStr(), co); const cur=vatPeriodOf(todayStr(), co);
+  for(let i=0; p && p.key<=cur.key && i<200; i++){ out.push(p); p=vatPeriodOf(addMonths(p.key,p.len)+"-01", co); } return out.reverse(); }
+/* حركات الفترة لشركة */
+function vatLines(p, co){
+  const since=(vatCfg(co)||{}).since||""; const ok=d=>d && d>=p.start && d<=p.end && (!since || d>=since);
+  const out=[], inp=[]; const d=acctData(); const P=(a,on)=>vatPart(a,on,co);
+  for(const x of d.pays) if(coOfSite(x.site)===co && ok(x.date)){ const on=vatContract(x.site); out.push({date:x.date, site:x.site, text:x.note||"دفعة من العميل", amount:+x.amount||0, on, tax:P(x.amount,on)}); }
+  for(const o of supData().orders) if(coOfSite(o.site)===co && supPriced(o) && ok(supDate(o))){ const on=vatOrd(o); inp.push({k:"ord", id:o.id, date:supDate(o), kind:"مواد", who:supVName(o.vendor), on:locName(o.site), text:o.mat||"", amount:supTotal(o), vat:on, tax:P(supTotal(o),on)}); }
   const sd=scData();
-  for(const x of sd.pays) if(ok(x.date)){ const k=sd.contracts.find(c=>c.id===x.kid); if(!k) continue; const on=vatSPay(x); inp.push({k:"spay", id:x.id, date:x.date, kind:"مقاول", who:(scById(k.cid)||{}).name||"", on:locName(k.site), text:[k.scope,x.note].filter(Boolean).join(" · "), amount:+x.amount||0, vat:on, tax:vatPart(x.amount,on)}); }
-  for(const it of eqData().items) if(isRent(it) && it.rent){ const amt=p.months.reduce((a,m)=>a+rentCost(it,m),0); if(!(amt>0)) continue; const on=vatRent(it); inp.push({k:"rent", id:it.id, date:p.end, kind:"إيجار معدات", who:it.rent.vendor||"", on:locName(it.rent.site), text:it.name, amount:amt, vat:on, tax:vatPart(amt,on)}); }
-  for(const x of d.exp) if(ok(x.date)){ const on=vatExp(x); inp.push({k:"exp", id:x.id, date:x.date, kind:x.kind||"مصروف يومي", who:payeeName(x.payee), on:expOnTxt(x), text:[x.inv?"فاتورة "+x.inv:"",x.note].filter(Boolean).join(" · "), amount:+x.amount||0, vat:on, tax:vatPart(x.amount,on)}); }
+  for(const x of sd.pays){ const k=sd.contracts.find(c=>c.id===x.kid); if(!k || coOfSite(k.site)!==co || !ok(x.date)) continue; const on=vatSPay(x); inp.push({k:"spay", id:x.id, date:x.date, kind:"مقاول", who:(scById(k.cid)||{}).name||"", on:locName(k.site), text:[k.scope,x.note].filter(Boolean).join(" · "), amount:+x.amount||0, vat:on, tax:P(x.amount,on)}); }
+  for(const it of eqData().items) if(isRent(it) && it.rent && coOfSite(it.rent.site)===co){ const amt=p.months.reduce((a,m)=>a+rentCost(it,m),0); if(!(amt>0)) continue; const on=vatRent(it); inp.push({k:"rent", id:it.id, date:p.end, kind:"إيجار معدات", who:it.rent.vendor||"", on:locName(it.rent.site), text:it.name, amount:amt, vat:on, tax:P(amt,on)}); }
+  for(const x of d.exp) if(coOfExp(x)===co && ok(x.date)){ const on=vatExp(x); inp.push({k:"exp", id:x.id, date:x.date, kind:x.kind||"مصروف يومي", who:payeeName(x.payee), on:expOnTxt(x), text:[x.inv?"فاتورة "+x.inv:"",x.note].filter(Boolean).join(" · "), amount:+x.amount||0, vat:on, tax:P(x.amount,on)}); }
   out.sort((a,b)=>a.date<b.date?-1:1); inp.sort((a,b)=>a.date<b.date?-1:1);
   const oT=out.reduce((a,x)=>a+x.tax,0), iT=inp.reduce((a,x)=>a+x.tax,0);
   return {out, inp, oT, iT, net:oT-iT};
 }
 /* ضريبة المدخلات على مشروع (للربح بدون الضريبة) */
 function vatInputSite(siteId){
-  if(!vatCfg()) return 0; let t=0;
-  for(const o of supData().orders) if(o.site===siteId && supPriced(o)) t+=vatPart(supTotal(o), vatOrd(o));
+  const co=coOfSite(siteId); if(!vatCfg(co)) return 0; let t=0; const P=(a,on)=>vatPart(a,on,co);
+  for(const o of supData().orders) if(o.site===siteId && supPriced(o)) t+=P(supTotal(o), vatOrd(o));
   const sd=scData(); const ks=new Set(sd.contracts.filter(k=>k.site===siteId).map(k=>k.id));
-  for(const x of sd.pays) if(ks.has(x.kid)) t+=vatPart(x.amount, vatSPay(x));
-  for(const it of eqData().items) if(isRent(it) && it.rent && it.rent.site===siteId) t+=vatPart(rentCost(it), vatRent(it));
-  for(const x of acctData().exp) if(x.site===siteId) t+=vatPart(x.amount, vatExp(x));
+  for(const x of sd.pays) if(ks.has(x.kid)) t+=P(x.amount, vatSPay(x));
+  for(const it of eqData().items) if(isRent(it) && it.rent && it.rent.site===siteId) t+=P(rentCost(it), vatRent(it));
+  for(const x of acctData().exp) if(x.site===siteId) t+=P(x.amount, vatExp(x));
   return t;
 }
-/* الإعداد في ☰ ← الإعدادات */
+/* ☰ ← الإعدادات ← «الشركات والضريبة» */
 function vatSection(){
-  vatCfg(); const c=S.vatC||{}; const own=S.isOwner; const dis=own?"":"disabled";
+  acctSub(); const own=S.isOwner; const dis=own?"":"disabled";
   const months=["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
-  return `<div class="card"><h2>الفترات الضريبية (ضريبة القيمة المضافة)</h2>
-  <p class="muted">كما في شهادة التسجيل الضريبي للشركة. المبالغ في البرنامج تُكتب شاملة الضريبة، والبرنامج يفصلها. ${own?"":"التعديل لصاحب الشركة فقط."}</p>
-  <label class="pill" style="display:inline-flex;gap:6px;margin:6px 0"><input type="checkbox" id="vtOn" ${c.on?"checked":""} ${dis}> الشركة مسجّلة في الضريبة، احسب الضريبة</label>
-  <div class="row-tools" style="align-items:flex-end">
-    <label class="f" style="min-width:110px">النسبة %<input type="number" id="vtRate" min="0" max="50" step="any" value="${c.rate!=null?c.rate:5}" ${dis}></label>
-    <label class="f" style="min-width:150px">الفترة<select id="vtFreq" ${dis}><option value="q" ${c.freq!=="m"?"selected":""}>كل 3 أشهر</option><option value="m" ${c.freq==="m"?"selected":""}>كل شهر</option></select></label>
-    <label class="f" style="min-width:170px">الفترات تبدأ بشهر<select id="vtStart" ${dis}>${months.map((n,i)=>`<option value="${i+1}" ${(+c.startMonth||1)===i+1?"selected":""}>${n}</option>`).join("")}</select></label>
-    <label class="f" style="min-width:160px">تاريخ التسجيل (تبدأ الحسابات منه)<input type="date" id="vtSince" value="${esc(c.since||"")}" ${dis}></label>
-    <label class="f" style="min-width:180px">الرقم الضريبي TRN (اختياري)<input type="text" id="vtTrn" value="${esc(c.trn||"")}" inputmode="numeric" ${dis}></label>
-  </div>
-  ${own?'<button type="button" class="btn solid" id="vtSave" style="margin-top:8px">حفظ</button>':""}
-  ${c.on?(()=>{ const p=vatPeriodOf(todayStr()); return `<div class="muted" style="margin-top:8px">الفترة الحالية: <b>${esc(vatPeriodLabel(p))}</b> (${esc(p.start)} إلى ${esc(p.end)}) · آخر موعد للإقرار والدفع: <b>${esc(p.due)}</b></div>`; })():""}</div>`;
+  let h=`<div class="card"><h2>الشركات والضريبة</h2><p class="muted">لكل شركة رقمها الضريبي وفتراتها كما في شهادة التسجيل. كل مشروع يتبع شركة، وكل ما يخصه (العقد، الدفعات، المواد، المقاولون، الإيجار، المصروفات) يتبع شركته تلقائياً. الرواتب والموردون مشتركون. ${own?"":"التعديل لصاحب الشركة فقط."}</p></div>`;
+  for(const c of companies()){
+    const x=c.id;
+    h+=`<div class="card"><h2>${raw(c.name)} <span class="muted" style="font-size:14px">(${esc(c.city)})</span></h2>
+    <div class="row-tools" style="align-items:flex-end"><label class="f" style="min-width:200px">اسم الشركة في البرنامج<input type="text" id="vtName_${x}" value="${esc(c.name)}" ${dis}></label></div>
+    <label class="pill" style="display:inline-flex;gap:6px;margin:8px 0"><input type="checkbox" id="vtOn_${x}" ${c.on?"checked":""} ${dis}> مسجّلة في الضريبة، احسب الضريبة</label>
+    <div class="row-tools" style="align-items:flex-end">
+      <label class="f" style="min-width:100px">النسبة %<input type="number" id="vtRate_${x}" min="0" max="50" step="any" value="${c.rate!=null?c.rate:5}" ${dis}></label>
+      <label class="f" style="min-width:140px">الفترة<select id="vtFreq_${x}" ${dis}><option value="q" ${c.freq!=="m"?"selected":""}>كل 3 أشهر</option><option value="m" ${c.freq==="m"?"selected":""}>كل شهر</option></select></label>
+      <label class="f" style="min-width:160px">الفترات تبدأ بشهر<select id="vtStart_${x}" ${dis}>${months.map((n,i)=>`<option value="${i+1}" ${(+c.startMonth||1)===i+1?"selected":""}>${n}</option>`).join("")}</select></label>
+      <label class="f" style="min-width:160px">تاريخ التسجيل<input type="date" id="vtSince_${x}" value="${esc(c.since||"")}" ${dis}></label>
+      <label class="f" style="min-width:180px">الرقم الضريبي TRN<input type="text" id="vtTrn_${x}" value="${esc(c.trn||"")}" inputmode="numeric" ${dis}></label>
+    </div>
+    ${c.on?(()=>{ const p=vatPeriodOf(todayStr(), x); return `<div class="muted" style="margin-top:8px">الفترة الحالية: <b>${esc(vatPeriodLabel(p))}</b> (${esc(p.start)} إلى ${esc(p.end)}) · آخر موعد للإقرار والدفع: <b>${esc(p.due)}</b></div>`; })():""}</div>`;
+  }
+  if(own) h+=`<div class="row-tools"><button type="button" class="btn solid" id="vtSave">حفظ إعداد الشركتين</button></div>`;
+  const cs=companies(); const sel=(attr,cur)=>`<select ${attr} ${own?"":"disabled"}>${cs.map(c=>`<option value="${c.id}" ${cur===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select>`;
+  h+=`<div class="card"><h2>كل موقع يتبع أي شركة؟</h2><p class="muted">يُحفظ فور الاختيار. الافتراضي «${esc(cs[0].name)}».</p>${S.acctLoaded?`<div class="tbl-wrap"><table><tbody>${siteList().map(s=>`<tr><td>${raw(s.name)}${s.project===false?' <span class="muted">(ليس مشروعاً)</span>':""}</td><td>${sel(`data-cosite="${esc(s.id)}"`, coOfSite(s.id))}</td></tr>`).join("")}</tbody></table></div>`:'<div class="muted">جارٍ التحميل…</div>'}</div>`;
+  const cars=carList();
+  if(cars.length) h+=`<div class="card"><h2>السيارات والمعدات المملوكة تتبع أي شركة؟</h2><p class="muted">لمصروفات البترول والصيانة المسجّلة على السيارة.</p>${S.acctLoaded?`<div class="tbl-wrap"><table><tbody>${cars.map(it=>`<tr><td>${raw(it.name)}</td><td>${sel(`data-cocar="${esc(it.id)}"`, coOfCar(it.id))}</td></tr>`).join("")}</tbody></table></div>`:""}</div>`;
+  return h;
 }
 async function vatSaveCfg(){
-  const rate=+$("vtRate").value; if(!(rate>=0 && rate<=50)){ toast("اكتب نسبة صحيحة."); return; }
-  const rec={on:$("vtOn").checked, rate, freq:$("vtFreq").value, startMonth:+$("vtStart").value, since:$("vtSince").value||"", trn:$("vtTrn").value.trim(), by:S.me, at:Date.now()};
-  if(rec.on && !rec.since){ toast("اختر تاريخ التسجيل في الضريبة."); return; }
-  try{ await S.db.doc("config/vat").set(rec); S.vatC=rec; logEvent({k:"vat", on:rec.on, rate}); toast("حُفظ"); render(); }catch(e){ toast("لم يُحفظ. حاول مرة أخرى."); }
+  const list=[];
+  for(const c of companies()){ const x=c.id; const rate=+$("vtRate_"+x).value; if(!(rate>=0 && rate<=50)){ toast("اكتب نسبة صحيحة لـ"+c.name); return; }
+    const rec={id:x, name:$("vtName_"+x).value.trim()||c.name, on:$("vtOn_"+x).checked, rate, freq:$("vtFreq_"+x).value, startMonth:+$("vtStart_"+x).value, since:$("vtSince_"+x).value||"", trn:$("vtTrn_"+x).value.trim()};
+    if(rec.on && !rec.since){ toast("اختر تاريخ التسجيل في الضريبة لـ"+rec.name); return; } list.push(rec); }
+  try{ const doc={companies:list, by:S.me, at:Date.now()}; await S.db.doc("config/vat").set(doc); S.vatC=doc; logEvent({k:"vat", co:list.map(c=>c.name+(c.on?" ✓":"")).join("، ")}); toast("حُفظ"); render(); }catch(e){ toast("لم يُحفظ. حاول مرة أخرى."); }
 }
+async function coSet(kind, id, co){ await acctMutate(D=>{ const m={sites:{...((D.co||{}).sites||{})}, cars:{...((D.co||{}).cars||{})}}; m[kind][id]=co; D.co=m; }); toast("حُفظ"); }
 /* صفحة الضريبة داخل حسابات المشاريع */
+function vatCurCo(){ const on=companies().filter(c=>c.on); if(!on.length) return null; const want=S.acCo||S.vatCo; return (on.find(c=>c.id===want)||on[0]).id; }
 function renderAcctVat(){
-  const c=vatCfg();
-  if(!c) return `<div class="card"><h2>الضريبة</h2><div class="muted">${S.isOwner?"اضبط الفترات الضريبية أولاً من ☰ ← الإعدادات ← «الفترات الضريبية».":"لم يضبط صاحب الشركة الفترات الضريبية بعد."}</div></div>`;
-  const ps=vatPeriods(); if(!ps.length) return '<div class="card"><div class="muted">لا توجد فترات بعد.</div></div>';
+  const co=vatCurCo();
+  if(!co) return `<div class="card"><h2>الضريبة</h2><div class="muted">${S.isOwner?"اضبط الشركتين من ☰ ← الإعدادات ← «الشركات والضريبة».":"لم يضبط صاحب الشركة الضريبة بعد."}</div></div>`;
+  if(S.acCo && !vatCfg(S.acCo)) return `<div class="card"><div class="muted">«${esc(coName(S.acCo))}» غير مسجّلة في الضريبة في الإعدادات.</div></div>`;
+  const C=coById(co); const ps=vatPeriods(co); if(!ps.length) return '<div class="card"><div class="muted">لا توجد فترات بعد.</div></div>';
   const key=S.vatPer && ps.some(p=>p.key===S.vatPer) ? S.vatPer : ps[0].key; const p=ps.find(x=>x.key===key);
-  const L=vatLines(p); const f=vatFlags(); const filed=f.filed[p.key]; const t=todayStr();
+  const L=vatLines(p, co); const filed=vatFiledRec(co,p.key); const t=todayStr();
+  const onCos=companies().filter(c=>c.on);
   const st = filed ? `<span style="color:var(--s1)">✓ قُدّم الإقرار (${esc(personName(filed.by))})</span>` : t>p.due ? `<span style="color:var(--s3)">⛔ تجاوز آخر موعد</span>` : t>p.end ? `<span style="color:var(--s3)">⚠ قدّم الإقرار قبل ${esc(p.due)}</span>` : `<span class="muted">الفترة جارية</span>`;
-  let h=`<div class="card"><div class="row-tools" style="align-items:flex-end"><label class="f" style="min-width:220px">الفترة<select id="vatPer">${ps.map(x=>`<option value="${x.key}" ${x.key===key?"selected":""}>${esc(vatPeriodLabel(x))}</option>`).join("")}</select></label>${S.downloads?'<button type="button" class="btn" data-pdf="vat">تحميل PDF للمحاسب</button>':""}</div>
-  <div class="muted" style="margin-top:6px">${esc(p.start)} إلى ${esc(p.end)} · آخر موعد للإقرار والدفع ${esc(p.due)} · ${st}</div></div>
+  return `<div class="card"><div class="row-tools" style="align-items:flex-end">${!S.acCo&&onCos.length>1?`<label class="f" style="min-width:180px">الشركة<select id="vatCo">${onCos.map(c=>`<option value="${c.id}" ${c.id===co?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>`:""}<label class="f" style="min-width:220px">الفترة<select id="vatPer">${ps.map(x=>`<option value="${x.key}" ${x.key===key?"selected":""}>${esc(vatPeriodLabel(x))}</option>`).join("")}</select></label>${S.downloads?'<button type="button" class="btn" data-pdf="vat">تحميل PDF للمحاسب</button>':""}</div>
+  <div style="margin-top:6px"><b>${raw(C.name)}</b>${C.trn?` · TRN ${esc(C.trn)}`:""}</div><div class="muted">${esc(p.start)} إلى ${esc(p.end)} · آخر موعد للإقرار والدفع ${esc(p.due)} · ${st}</div></div>
   <div class="tiles"><div class="tile t1"><b>${money(L.oT)}</b><span>الضريبة المحصّلة من العملاء</span></div><div class="tile t2"><b>${money(L.iT)}</b><span>الضريبة المدفوعة على المشتريات</span></div><div class="tile ${L.net>=0?"t3":"t1"}"><b>${money(Math.abs(L.net))}</b><span>${L.net>=0?"الصافي المستحق للهيئة":"صافي قابل للاسترداد"}</span></div></div>
-  ${t>p.end?`<div class="row-tools"><button type="button" class="btn ${filed?"":"solid"}" id="vatFiled">${filed?"إلغاء «تم تقديم الإقرار»":"✓ تم تقديم الإقرار والدفع"}</button></div>`:""}
+  ${t>p.end?`<div class="row-tools"><button type="button" class="btn ${filed?"":"solid"}" id="vatFiled" data-co="${co}" data-per="${p.key}">${filed?"إلغاء «تم تقديم الإقرار»":"✓ تم تقديم الإقرار والدفع"}</button></div>`:""}
   <div class="card"><h2>الضريبة المحصّلة (دفعات العملاء)</h2>${L.out.length?`<div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>المشروع</th><th>البيان</th><th class="n">المبلغ</th><th class="n">الضريبة</th></tr></thead><tbody>${L.out.map(x=>`<tr><td>${esc(x.date)}</td><td>${raw(locName(x.site))}</td><td>${raw(x.text)}${x.on?"":' <span class="muted">(العقد بدون ضريبة)</span>'}</td><td class="n">${money(x.amount)}</td><td class="n">${money(x.tax)}</td></tr>`).join("")}</tbody></table></div>`:'<div class="muted">لا توجد دفعات في هذه الفترة.</div>'}</div>
-  <div class="card"><h2>الضريبة المدفوعة (المشتريات والمصروفات)</h2><p class="muted">أشّر «عليها ضريبة» للفاتورة التي فيها ضريبة 5%. العلامة تُختار تلقائياً إذا كانت الجهة مسجّلة ضريبياً، وتقدر تغيّرها لأي فاتورة.</p>
+  <div class="card"><h2>الضريبة المدفوعة (المشتريات والمصروفات)</h2><p class="muted">أشّر «عليها ضريبة» للفاتورة التي فيها ضريبة. العلامة تُختار تلقائياً إذا كانت الجهة مسجّلة ضريبياً، وتقدر تغيّرها لأي فاتورة.</p>
   ${L.inp.length?`<div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>النوع</th><th>الجهة</th><th>على</th><th>البيان</th><th class="n">المبلغ</th><th>عليها ضريبة</th><th class="n">الضريبة</th></tr></thead><tbody>${L.inp.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.kind)}</td><td>${raw(x.who)}</td><td>${raw(x.on)}</td><td>${raw(x.text)}</td><td class="n">${money(x.amount)}</td><td style="text-align:center"><input type="checkbox" data-vatline="${x.k}:${esc(x.id)}" ${x.vat?"checked":""} aria-label="عليها ضريبة"></td><td class="n">${money(x.tax)}</td></tr>`).join("")}</tbody></table></div>`:'<div class="muted">لا توجد مشتريات في هذه الفترة.</div>'}</div>
   ${vatPayeesCard()}`;
-  return h;
 }
 function vatPayeesCard(){
   const f=vatFlags(); const rentV=[...new Set(eqData().items.filter(it=>isRent(it)&&it.rent&&it.rent.vendor).map(it=>it.rent.vendor.trim()))];
   const box=(attr,on,label)=>`<label class="pill" style="display:inline-flex;gap:6px;margin:3px"><input type="checkbox" ${attr} ${on?"checked":""}> ${raw(label)}</label>`;
-  return `<details class="card" ${S.vatPayOpen?"open":""} id="vatPayDet"><summary><b>الجهات المسجّلة ضريبياً</b> <span class="muted">(تختار علامة الضريبة تلقائياً لفواتيرها)</span></summary>
+  return `<details class="card" ${S.vatPayOpen?"open":""} id="vatPayDet"><summary><b>الجهات المسجّلة ضريبياً</b> <span class="muted">(للشركتين؛ تختار علامة الضريبة تلقائياً لفواتيرها)</span></summary>
   <div style="margin-top:8px"><div class="muted">الموردون والمحطات</div>${payeeList().map(p=>box(`data-vatpayee="${esc(p.key)}"`, f.payees[p.key], p.name+(p.type==="station"?" ⛽":""))).join("")||'<span class="muted">لا يوجد.</span>'}</div>
   <div style="margin-top:8px"><div class="muted">المقاولون</div>${scData().list.map(c=>box(`data-vatsubc="${esc(c.id)}"`, f.subc[c.id], c.name)).join("")||'<span class="muted">لا يوجد.</span>'}</div>
   <div style="margin-top:8px"><div class="muted">مؤجّرو المعدات</div>${rentV.map(v=>box(`data-vatrentv="${esc(v)}"`, f.rentV[v], v)).join("")||'<span class="muted">لا يوجد.</span>'}</div></details>`;
@@ -1335,21 +1362,25 @@ async function vatSetFlag(path, key, val){
 }
 function vatHomeCard(){
   if(!canManage() || !vatCfg() || !S.acctLoaded || S.vatHomeHidden) return "";
-  const t=todayStr(); const ps=vatPeriods().filter(p=>t>p.end && !vatFlags().filed[p.key]); if(!ps.length) return "";
-  const p=ps[ps.length-1]; const L=vatLines(p); const late=t>p.due;
-  return `<div class="card" role="alert" style="border-color:var(--s3)"><b style="color:var(--s3)">${late?"⛔":"⚠"} إقرار الضريبة لفترة ${esc(vatPeriodLabel(p))}: ${late?"تجاوز آخر موعد ":"آخر موعد "}${esc(p.due)}</b>
-  <div class="muted" style="margin-top:4px">${L.net>=0?"الصافي المستحق":"صافي قابل للاسترداد"}: <b>${money(Math.abs(L.net))}</b> درهم${ps.length>1?` · وفترات أخرى لم يُسجَّل إقرارها: ${ps.length-1}`:""}</div>
-  <div class="row-tools" style="margin-top:6px"><button type="button" class="btn solid" id="goVat" data-per="${p.key}">فتح الضريبة</button><button type="button" class="btn" id="hideVatHome">إخفاء</button></div></div>`;
+  const t=todayStr(); let h="";
+  for(const c of companies().filter(c=>c.on)){
+    const ps=vatPeriods(c.id).filter(p=>t>p.end && !vatFiledRec(c.id,p.key)); if(!ps.length) continue;
+    const p=ps[ps.length-1]; const L=vatLines(p, c.id); const late=t>p.due;
+    h+=`<div style="margin-top:4px"><b style="color:var(--s3)">${late?"⛔":"⚠"} ${raw(c.name)}: إقرار ${esc(vatPeriodLabel(p))}، ${late?"تجاوز آخر موعد ":"آخر موعد "}${esc(p.due)}</b>
+    <div class="muted">${L.net>=0?"الصافي المستحق":"صافي قابل للاسترداد"}: <b>${money(Math.abs(L.net))}</b> درهم${ps.length>1?` · وفترات أخرى لم يُسجَّل إقرارها: ${ps.length-1}`:""} <button type="button" class="btn" id="goVat_${c.id}" data-co="${c.id}" data-per="${p.key}" style="margin-inline-start:6px">فتح</button></div></div>`;
+  }
+  if(!h) return "";
+  return `<div class="card" role="alert" style="border-color:var(--s3)"><b>إقرارات الضريبة</b>${h}<div class="row-tools" style="margin-top:6px"><button type="button" class="btn" id="hideVatHome">إخفاء</button></div></div>`;
 }
 function reportVat(){
-  const ps=vatPeriods(); if(!ps.length) return null; const p=ps.find(x=>x.key===S.vatPer)||ps[0]; const L=vatLines(p); const c=vatCfg();
+  const co=vatCurCo(); if(!co) return null; const C=coById(co); const ps=vatPeriods(co); if(!ps.length) return null; const p=ps.find(x=>x.key===S.vatPer)||ps[0]; const L=vatLines(p, co);
   const o=rTable(["التاريخ","المشروع","البيان","المبلغ شامل الضريبة","الضريبة"], L.out.map(x=>[esc(x.date), esc(locName(x.site)), esc(x.text), money(x.amount), money(x.tax)]), ["","<b>المجموع</b>","",`<b>${money(L.out.reduce((a,x)=>a+x.amount,0))}</b>`,`<b>${money(L.oT)}</b>`]);
   const ii=L.inp.filter(x=>x.vat);
   const i=rTable(["التاريخ","النوع","الجهة","على","البيان","المبلغ شامل الضريبة","الضريبة"], ii.map(x=>[esc(x.date), esc(x.kind), esc(x.who), esc(x.on), esc(x.text), money(x.amount), money(x.tax)]), ["","<b>المجموع</b>","","","",`<b>${money(ii.reduce((a,x)=>a+x.amount,0))}</b>`,`<b>${money(L.iT)}</b>`]);
   const body=`<div class="rpt-tiles"><div><b>${money(L.oT)}</b>الضريبة المحصّلة</div><div><b>${money(L.iT)}</b>الضريبة المدفوعة</div><div><b>${money(Math.abs(L.net))}</b>${L.net>=0?"الصافي المستحق":"صافي قابل للاسترداد"}</div></div>
   <h3>الضريبة المحصّلة (دفعات العملاء)</h3>${o}<h3>الضريبة المدفوعة (الفواتير التي عليها ضريبة)</h3>${i}
-  <p class="rpt-note">النسبة ${c.rate}% · المبالغ بالدرهم شاملة الضريبة · آخر موعد للإقرار والدفع ${esc(p.due)}${c.trn?` · TRN ${esc(c.trn)}`:""}. هذا ملخص مساعد يراجعه المحاسب قبل الإقرار.</p>`;
-  return {html:rptShell("ملخص ضريبة القيمة المضافة", `${esc(vatPeriodLabel(p))} (${esc(p.start)} إلى ${esc(p.end)})`, body, "landscape"), orient:"landscape", name:`الضريبة-${p.key}`};
+  <p class="rpt-note">${esc(C.name)}${C.trn?` · TRN ${esc(C.trn)}`:""} · النسبة ${C.rate}% · المبالغ بالدرهم شاملة الضريبة · آخر موعد للإقرار والدفع ${esc(p.due)}. هذا ملخص مساعد يراجعه المحاسب قبل الإقرار.</p>`;
+  return {html:rptShell(`ملخص ضريبة القيمة المضافة – ${esc(C.name)}`, `${esc(vatPeriodLabel(p))} (${esc(p.start)} إلى ${esc(p.end)})`, body, "landscape"), orient:"landscape", name:`الضريبة-${C.name}-${p.key}`};
 }
 
 /* ---------- حسابات المشاريع: acct/main = {projects:{<siteId>:{contract}}, pays:[{id,site,date,amount,note,by,at}], exp:[{id,site,date,amount,note,by,at}]}
@@ -1392,7 +1423,7 @@ function expTable(list, showOn){
   return `<div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>النوع</th><th>المورد / المحطة</th>${showOn?"<th>على</th>":""}<th class="n">المبلغ</th><th>ملاحظة</th><th>أدخلها</th><th></th></tr></thead><tbody>${rows.map(x=>`<tr><td>${esc(x.date||"")}</td><td>${esc(x.kind||"أخرى")}</td><td>${raw(payeeName(x.payee))}</td>${showOn?`<td>${raw(expOnTxt(x))}</td>`:""}<td class="n">${money(+x.amount||0)}</td><td>${raw([x.inv?"فاتورة "+x.inv:"", x.note].filter(Boolean).join(" · "))}</td><td>${esc(personName(x.by))}</td><td><button type="button" class="ic" data-acdel="exp:${esc(x.id)}" aria-label="حذف">✕</button></td></tr>`).join("")}</tbody></table></div>`;
 }
 function renderAcctDaily(){
-  const mon=S.acDayMon||todayStr().slice(0,7); const all=acctData().exp; const l=all.filter(x=>(x.date||"").slice(0,7)===mon);
+  const mon=S.acDayMon||todayStr().slice(0,7); const all=acctData().exp.filter(x=>!S.acCo || coOfExp(x)===S.acCo); const l=all.filter(x=>(x.date||"").slice(0,7)===mon);
   const tot=l.reduce((a,x)=>a+(+x.amount||0),0);
   const byKind={}; l.forEach(x=>{ const k=x.kind||"أخرى"; byKind[k]=(byKind[k]||0)+(+x.amount||0); });
   const byCar={}; l.filter(x=>x.car).forEach(x=>{ byCar[x.car]=(byCar[x.car]||0)+(+x.amount||0); });
@@ -1431,18 +1462,19 @@ function acctSite(id){ const d=acctData(); const p=d.projects[id]||{};
   const got=pays.reduce((a,x)=>a+(+x.amount||0),0), other=exp.reduce((a,x)=>a+(+x.amount||0),0);
   return {contract:+p.contract||0, pays, exp, got, other, remain:(+p.contract||0)-got};
 }
-function acctProfit(s){ const a=acctSite(s.id); const c=acctCost(s); return (a.contract-vatPart(a.contract, vatContract(s.id)))-(c.total-vatInputSite(s.id)); }
+function acctProfit(s){ const a=acctSite(s.id); const c=acctCost(s); return (a.contract-vatPart(a.contract, vatContract(s.id), coOfSite(s.id)))-(c.total-vatInputSite(s.id)); }
 function acctCost(s){ const c=siteCost(s); const a=acctSite(s.id); return {...c, other:a.other, total:c.total+a.other}; }
 const acPct = (a,b) => b>0 ? Math.round(a/b*100) : 0;
 function acctEntries(){
   const out=[]; const d=acctData();
   for(const x of d.pays) out.push({date:x.date||"", kind:"دفعة من العميل", inc:true, site:x.site, text:x.note||"", amount:+x.amount||0});
-  for(const x of d.exp) out.push({date:x.date||"", kind:"مصروف يومي", site:x.site, onTxt:x.car?expOnTxt(x):"", text:[x.kind, payeeName(x.payee), x.inv?"فاتورة "+x.inv:"", x.note].filter(Boolean).join(" · "), amount:+x.amount||0});
+  for(const x of d.exp) out.push({date:x.date||"", kind:"مصروف يومي", site:x.site, car:x.car||"", onTxt:x.car?expOnTxt(x):"", text:[x.kind, payeeName(x.payee), x.inv?"فاتورة "+x.inv:"", x.note].filter(Boolean).join(" · "), amount:+x.amount||0});
   for(const o of supData().orders) if(supPriced(o)) out.push({date:supDate(o), kind:"مواد", site:o.site, text:[o.mat, supVName(o.vendor), o.note].filter(Boolean).join(" · "), amount:supTotal(o)});
   const sd=scData();
   for(const p of sd.pays){ const k=sd.contracts.find(x=>x.id===p.kid); if(!k) continue; out.push({date:p.date||"", kind:"مقاول", site:k.site, text:[(scById(k.cid)||{}).name, k.scope, p.note].filter(Boolean).join(" · "), amount:+p.amount||0}); }
   for(const it of eqData().items) if(isRent(it) && it.rent){ const c=rentCost(it); if(c>0) out.push({date:it.rent.from||"", kind:"إيجار معدات", site:it.rent.site, text:[it.name, it.rent.vendor].filter(Boolean).join(" · "), amount:c}); }
-  return out;
+  for(const e of out) e.co = e.car ? coOfCar(e.car) : coOfSite(e.site);
+  return S.acCo ? out.filter(e=>e.co===S.acCo) : out;
 }
 function acctSearchCard(){
   const q=S.acctQ||{}; const ps=siteList();
@@ -1470,7 +1502,7 @@ function acctListRows(l, prof){
   return `<div class="sites">${l.map(s=>{ const a=acctSite(s.id); const o=Math.round(overall(s)); const pp=acPct(a.got,a.contract);
     let pr=""; if(prof && a.contract){ const p=acctProfit(s); pr=`<span>الربح حتى الآن <b style="color:${p>=0?"var(--s1)":"var(--s3)"}">${money0(p)}</b></span>`; }
     const warn = a.contract && o-pp>=15 ? `<div style="color:var(--s3);font-size:13px;margin-top:4px">⚠ الإنجاز ${o}% والمدفوع ${pp}%: العميل متأخر في الدفع.</div>` : "";
-    return `<button type="button" class="site-card" data-acsel="${esc(s.id)}"><div class="w-head"><span class="w-name">${raw(s.name)}</span><span class="pill">الإنجاز ${o}%</span>${s.done?'<span class="pill">منجز</span>':""}</div>
+    return `<button type="button" class="site-card" data-acsel="${esc(s.id)}"><div class="w-head"><span class="w-name">${raw(s.name)}</span><span class="pill">الإنجاز ${o}%</span><span class="pill">${esc(coName(coOfSite(s.id)))}</span>${s.done?'<span class="pill">منجز</span>':""}</div>
     ${a.contract?`<div class="labor"><span>العقد <b>${money0(a.contract)}</b></span><span>المستلم <b>${money0(a.got)}</b> (${pp}%)</span><span>الباقي على العميل <b>${money0(a.remain)}</b></span>${pr}</div>${warn}`:'<div class="muted">لم تُسجَّل قيمة العقد بعد.</div>'}</button>`; }).join("")}</div>`;
 }
 function acctMoneyRows(list, key){
@@ -1481,15 +1513,15 @@ function acctMoneyRows(list, key){
 function renderAcctOne(s, prof){
   const a=acctSite(s.id); const o=Math.round(overall(s)); const pp=acPct(a.got,a.contract);
   let h=`<div class="row-tools"><button type="button" class="btn" id="acBack">› كل المشاريع</button></div>
-  <div class="card"><h2>${raw(s.name)}</h2><div class="muted">الإنجاز ${o}%${a.contract?` · المدفوع من العقد ${pp}%`:""}</div>
-  <div class="row-tools" style="align-items:flex-end;margin-top:8px"><label class="f" style="min-width:200px">قيمة العقد مع العميل (درهم)<input type="number" id="acContract" min="0" step="any" inputmode="decimal" value="${a.contract||""}"></label>${vatCfg()?`<label class="pill" style="display:inline-flex;gap:6px"><input type="checkbox" id="acVatC" ${vatContract(s.id)?"checked":""}> العقد عليه ضريبة ${vatRate()}%</label>`:""}<button type="button" class="btn solid" id="acSaveContract">حفظ قيمة العقد</button></div>
-  ${vatCfg()&&a.contract&&vatContract(s.id)?`<div class="muted">المبلغ شامل الضريبة. بدون الضريبة: ${money(a.contract-vatPart(a.contract,true))} · الضريبة: ${money(vatPart(a.contract,true))}</div>`:""}
+  <div class="card"><h2>${raw(s.name)}</h2><div style="margin:4px 0"><label class="f" style="max-width:240px">الشركة<select data-cosite="${esc(s.id)}">${companies().map(c=>`<option value="${c.id}" ${coOfSite(s.id)===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label></div><div class="muted">الإنجاز ${o}%${a.contract?` · المدفوع من العقد ${pp}%`:""}</div>
+  <div class="row-tools" style="align-items:flex-end;margin-top:8px"><label class="f" style="min-width:200px">قيمة العقد مع العميل (درهم)<input type="number" id="acContract" min="0" step="any" inputmode="decimal" value="${a.contract||""}"></label>${vatCfg(coOfSite(s.id))?`<label class="pill" style="display:inline-flex;gap:6px"><input type="checkbox" id="acVatC" ${vatContract(s.id)?"checked":""}> العقد عليه ضريبة ${vatRate(coOfSite(s.id))}%</label>`:""}<button type="button" class="btn solid" id="acSaveContract">حفظ قيمة العقد</button></div>
+  ${vatCfg(coOfSite(s.id))&&a.contract&&vatContract(s.id)?`<div class="muted">المبلغ شامل الضريبة. بدون الضريبة: ${money(a.contract-vatPart(a.contract,true,coOfSite(s.id)))} · الضريبة: ${money(vatPart(a.contract,true,coOfSite(s.id)))}</div>`:""}
   ${a.contract?`<div class="labor" style="margin-top:8px"><span>العقد <b>${money(a.contract)}</b></span><span>المستلم <b>${money(a.got)}</b></span><span>الباقي على العميل <b>${money(a.remain)}</b></span></div>`:""}
   ${a.contract && o-pp>=15?`<div style="color:var(--s3);margin-top:6px">⚠ الإنجاز ${o}% والمدفوع ${pp}%: العميل متأخر في الدفع.</div>`:""}</div>
   <div class="card"><h2>دفعات العميل</h2>${acctMoneyRows(a.pays,"pays")}</div>
   <div class="card"><h2>المصروفات اليومية لهذا المشروع</h2><p class="muted">بترول ومولدات، ماء، نقل، رسوم وتصاريح… (ما لا يُسجَّل في طلبات المواد والمقاولين والمعدات)</p>${expTable(a.exp,false)}${expForm(s.id)}</div>`;
   if(prof){
-    const c=acctCost(s); const vOn=!!vatCfg(); const cVat=vatPart(a.contract, vatContract(s.id)), iVat=vatInputSite(s.id);
+    const c=acctCost(s); const co=coOfSite(s.id); const vOn=!!vatCfg(co); const cVat=vatPart(a.contract, vatContract(s.id), co), iVat=vatInputSite(s.id);
     const p=(a.contract-cVat)-(c.total-iVat), cash=a.got-c.total;
     const R=(l,v,b)=>`<tr><td>${b?"<b>"+l+"</b>":l}</td><td class="n">${b?"<b>"+money(v)+"</b>":money(v)}</td></tr>`;
     h+=`<div class="card" style="border-color:var(--accent)"><h2>الربح والخسارة 🔒</h2>${c.loaded?"":'<div class="muted">جارٍ تحميل الدوام… قد تتغير العمالة بعد اكتمال التحميل.</div>'}
@@ -1509,10 +1541,11 @@ function renderAcct(m){
   const s=S.acctSel && siteById(S.acctSel);
   if(s) h+=renderAcctOne(s, prof);
   else {
-    const l=acctProjects(); const T={c:0,g:0,p:0}; l.forEach(x=>{ const a=acctSite(x.id); T.c+=a.contract; T.g+=a.got; if(prof && a.contract) T.p+=acctProfit(x); });
+    const l=acctProjects().filter(x=>!S.acCo || coOfSite(x.id)===S.acCo); const T={c:0,g:0,p:0}; l.forEach(x=>{ const a=acctSite(x.id); T.c+=a.contract; T.g+=a.got; if(prof && a.contract) T.p+=acctProfit(x); });
     const withC=l.filter(x=>acctSite(x.id).contract);
     h+=`<div class="tiles"><div class="tile t5"><b>${money0(T.c)}</b><span>قيمة العقود (درهم)</span></div><div class="tile t1"><b>${money0(T.g)}</b><span>المستلم من العملاء</span></div><div class="tile t2"><b>${money0(T.c-T.g)}</b><span>الباقي على العملاء</span></div>${prof?`<div class="tile t3"><b style="color:${T.p>=0?"var(--s1)":"var(--s3)"}">${money0(T.p)}</b><span>الربح حتى الآن 🔒 (${withC.length} مشروع)</span></div>`:""}</div>`;
     const v=S.acView||"proj";
+    h=h.replace('<div class="tiles">', `<div class="row-tools">${[["","الشركتان"]].concat(companies().map(c=>[c.id,c.name])).map(([k,t])=>`<button type="button" class="chipbtn" id="acCo_${k||"all"}" data-co="${k}" aria-pressed="${(S.acCo||"")===k}" style="${(S.acCo||"")===k?"background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700":""}">${esc(t)}</button>`).join("")}</div><div class="tiles">`);
     h+=`<div class="row-tools">${[["proj","المشاريع"],["daily","المصروفات اليومية"]].concat(vatCfg()?[["vat","الضريبة"]]:[]).map(([k,t])=>`<button type="button" class="chipbtn" id="acView_${k}" aria-pressed="${v===k}" style="${v===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t}</button>`).join("")}</div>`;
     if(v==="daily") h+=renderAcctDaily();
     else if(v==="vat") h+=renderAcctVat();
@@ -1525,8 +1558,9 @@ async function acctClick(t){
   if(t.id==="acBack"){ S.acctSel=null; render(); window.scrollTo(0,0); return true; }
   if(t.id==="acGo"){ S.acctQ={q:$("acQ").value, site:$("acSite").value, from:$("acFrom").value, to:$("acTo").value, go:true}; render(); return true; }
   if(t.id==="acClear"){ S.acctQ={}; render(); return true; }
+  if(/^acCo_/.test(t.id||"")){ S.acCo=t.dataset.co||""; S.vatPer=""; render(); return true; }
   if(t.id==="acView_proj"||t.id==="acView_daily"||t.id==="acView_vat"){ S.acView=t.id.slice(7); render(); return true; }
-  if(t.id==="vatFiled"){ const ps=vatPeriods(); const p=ps.find(x=>x.key===S.vatPer)||ps[0]; const was=vatFlags().filed[p.key]; await vatSetFlag("filed", p.key, was?null:{at:Date.now(), by:S.me}); toast(was?"أُلغيت العلامة":"سُجّل تقديم الإقرار"); return true; }
+  if(t.id==="vatFiled"){ const co=t.dataset.co, key=t.dataset.per; const was=vatFiledRec(co,key); await acctMutate(D=>{ const v={...(D.vat||{})}; const f={...(v.filed||{})}; if(was){ delete f[co+":"+key]; if(co==="shj") delete f[key]; } else f[co+":"+key]={at:Date.now(), by:S.me}; v.filed=f; D.vat=v; }); toast(was?"أُلغيت العلامة":"سُجّل تقديم الإقرار"); return true; }
   if(t.id==="acAddExp"){ await acctAddExp(); return true; }
   if(t.id==="acSaveContract"){ const v=+$("acContract").value; if(!(v>=0)){ toast("اكتب قيمة العقد."); return true; } const id=S.acctSel; const nm=(siteById(id)||{}).name||"";
     const vc=$("acVatC"); if(await acctMutate(D=>{ D.projects[id]={...(D.projects[id]||{}), contract:v, ...(vc?{vat:vc.checked}:{})}; }, {k:"acct", a:"contract", site:nm, amount:v})) toast("حُفظت قيمة العقد"); return true; }
@@ -3916,7 +3950,7 @@ document.addEventListener("click", ev=>{
   const t=ev.target.closest("button"); if(!t) return;
   if(S.tab==="acct" && (t.dataset.acsel||t.dataset.acadd||t.dataset.acdel||/^ac/.test(t.id||"")||t.id==="vatFiled")){ acctClick(t); return; }
   if(t.id==="vtSave"){ vatSaveCfg(); return; }
-  if(t.id==="goVat"){ S.tab="acct"; S.acctSel=null; S.acView="vat"; S.vatPer=t.dataset.per; render(); window.scrollTo(0,0); return; }
+  if(/^goVat_/.test(t.id||"")){ S.tab="acct"; S.acctSel=null; S.acView="vat"; S.acCo=""; S.vatCo=t.dataset.co; S.vatPer=t.dataset.per; render(); window.scrollTo(0,0); return; }
   if(t.id==="hideVatHome"){ S.vatHomeHidden=true; render(); return; }
   if(t.id==="gpsBtn"){ if(!S.gpsBusy) gpsCheckIn(); return; }
   if(t.id==="gpsVisitBtn"){ if(!S.gpsBusy) gpsVisit(); return; }
