@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>شركة الفيحاء لمقاولات البناء ذ م م</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#C9480C">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="الفيحاء">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -955,10 +961,21 @@ function extraTabs(){ const l=[]; if(S.roleKnown && canManage()) l.push("hours")
 const DW_ICONS={
   hours:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
   backup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v4h16v-4"/></svg>',
+  install:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v7M9 11l3 3 3-3M10 18.5h4"/></svg>',
   lang:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 2.5 14.5 0 17M12 3.5c-2.5 2.5-2.5 14.5 0 17"/></svg>',
   pw:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5 19 4M16 7l2 2M14 9l1.5 1.5"/></svg>',
   out:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4M6 12h10"/></svg>'
 };
+// تثبيت البرنامج على الشاشة
+let installEvt=null;
+window.addEventListener("beforeinstallprompt", e=>{ e.preventDefault(); installEvt=e; });
+window.addEventListener("appinstalled", ()=>{ installEvt=null; try{ toast("✓ ثُبّت البرنامج. افتحه من أيقونة «الفيحاء» على الشاشة."); }catch(e){} });
+if("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
+function isInstalled(){ return (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone===true; }
+async function doInstall(){
+  if(installEvt){ installEvt.prompt(); try{ await installEvt.userChoice; }catch(e){} installEvt=null; return; }
+  bkDlgShow("لإضافة البرنامج على الشاشة: اضغط النقاط الثلاث ⋮ أعلى Chrome، ثم «إضافة إلى الشاشة الرئيسية» أو «تثبيت التطبيق»، ثم «إضافة». (في متصفح سامسونج: زر القائمة ☰ أسفل الشاشة ← «إضافة صفحة إلى» ← «الشاشة الرئيسية».)",[{t:"تمام", f:bkDlgClose}]);
+}
 function openDrawer(){
   const keys=S.roleKnown? myTabs() : []; const bar=barTabs(keys);
   const item=(k,label,icon,attr)=>`<button type="button" class="dw-item" ${attr} ${S.tab===k?'aria-current="page"':""}>${icon}<span>${label}</span></button>`;
@@ -969,6 +986,7 @@ function openDrawer(){
   if(ex.length) h+=`<div class="dw-sec">الإعدادات</div>`+ex.map(k=>item(k,k==="hours"?"أوقات الدوام":"النسخ الاحتياطي",DW_ICONS[k],`data-tab="${k}"`)).join("");
   h+=`<div class="dw-sec">الحساب</div>`
     + item("", LANG==="en"?"عربي":"English", DW_ICONS.lang, 'id="langBtn2" data-raw')
+    + (isInstalled() ? "" : item("", "تثبيت البرنامج على الشاشة", DW_ICONS.install, 'id="dwInstall"'))
     + item("", "كلمة المرور", DW_ICONS.pw, 'id="fbPw2"')
     + item("", "خروج", DW_ICONS.out, 'id="fbOut2"');
   $("dwBody").innerHTML=h;
@@ -981,6 +999,7 @@ document.addEventListener("click", ev=>{
   if(!t) return;
   if(t.id==="menuBtn"||t.id==="menuBtn2"){ openDrawer(); return; }
   if(t.id==="dwBack"||t.id==="dwClose"){ closeDrawer(); return; }
+  if(t.id==="dwInstall"){ closeDrawer(); doInstall(); return; }
   if(t.classList && t.classList.contains("dw-item")) setTimeout(closeDrawer,0);
 });
 document.addEventListener("keydown", ev=>{ if(ev.key==="Escape") closeDrawer(); });
@@ -1117,6 +1136,7 @@ function renderHome(m){
   <h2><bdi data-raw>شركة الفيحاء لمقاولات البناء ذ م م</bdi></h2>
   <div class="hero-row"><span>مرحباً${name?`، <bdi data-raw>${esc(name)}</bdi>`:""}</span><span style="opacity:.9">${esc(dl)}</span></div></section>
   ${docAlertCard()}
+  ${eqAlertCard()}
   ${gpsHomeCard()}
   ${stockReminder()}${pendCard(true)}${supHome()}
   ${sum}
@@ -1433,6 +1453,8 @@ document.addEventListener("click", async ev=>{
   if(t.id==="cancelDocs"){ S.docsDraft=null; render(); return; }
   if(t.id==="goDocs"){ S.tab="settings"; render(); setTimeout(()=>{ const c=$("docsCard"); if(c) c.scrollIntoView({behavior:"smooth"}); },50); return; }
   if(t.id==="hideDocAlert"){ S.docAlertHidden=true; render(); return; }
+  if(t.id==="goEqExp"){ S.tab="equip"; S.eqSel=null; S.eqView=""; S.eqLoc=""; render(); window.scrollTo(0,0); return; }
+  if(t.id==="hideEqAlert"){ S.eqAlertHidden=true; render(); return; }
   if(t.id==="endStart"){ if(canManage()) openEnd(); return; }
   if(t.dataset.unend){ if(canManage()) unEnd(t.dataset.unend); return; }
   if(t.id==="copyMonth"){ copyMonth(); return; }
@@ -2370,9 +2392,22 @@ function rentMonths(siteId){ const out={}; for(const it of eqData().items){ if(!
 function myEqSites(){ return canManage() ? siteList().map(s=>s.id) : projects().map(s=>s.id); }
 function eqAlerts(){ const t=todayStr(); return eqData().items.filter(it=>rentOpen(it) && it.rent.from && dayDiff(it.rent.from,t)>30); }
 
+/* انتهاء تسجيل وتأمين المعدات والسيارات المملوكة: item.regExp / item.insExp (تاريخ). 1 = خلال 30 يوماً، 2 = منتهٍ */
+function expLvl(d){ if(!d) return 0; const t=todayStr(); if(d<t) return 2; return dayDiff(t,d)<=30 ? 1 : 0; }
+function eqExpList(it){ if(isRent(it)) return []; return [["regExp","التسجيل"],["insExp","التأمين"]].map(([k,l])=>({k,l,d:it[k],lvl:expLvl(it[k])})).filter(x=>x.lvl); }
+function eqExpTags(it){ return eqExpList(it).map(x=>`<span class="pill" style="color:var(--s3);font-weight:600">${x.lvl===2?x.l+" منتهٍ":x.l+" ينتهي "+esc(x.d)}</span>`).join(""); }
+function eqExpAlerts(){ return eqData().items.map(it=>({it, l:eqExpList(it)})).filter(x=>x.l.length); }
+function eqAlertCard(){
+  if(!canManage() || S.eqAlertHidden || !S.equipLoaded) return "";
+  const a=eqExpAlerts(); if(!a.length) return "";
+  return `<div class="card" role="alert" style="border-color:var(--s3);display:flex;flex-direction:column;gap:8px">
+  <b style="color:var(--s3)">⚠ تنبيه تسجيل وتأمين المعدات والسيارات</b>
+  <div class="list">${a.map(({it,l})=>`<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span class="w-name">${raw(it.name)}</span><span style="font-size:12px;font-weight:600;color:var(--s3)">${l.map(x=>x.lvl===2?x.l+" منتهٍ منذ "+esc(x.d):x.l+" ينتهي "+esc(x.d)).join(" · ")}</span></div>`).join("")}</div>
+  <div class="row-tools"><button type="button" class="btn solid" id="goEqExp">فتح المعدات</button><button type="button" class="btn" id="hideEqAlert">إخفاء</button></div></div>`;
+}
 function eqCard(it, full){
   const tot=eqTotal(it);
-  return `<button type="button" class="site-card" data-eqsel="${esc(it.id)}"><div class="w-head"><span class="w-name"><span class="nb">${esc(eqCode(it))}</span>${raw(it.name)}</span><span style="display:flex;gap:4px;flex-wrap:wrap">${it.cat?`<span class="pill">${raw(it.cat)}</span>`:""}${isRent(it)?`<span class="pill" style="color:var(--s2)">مستأجرة${it.rent&&it.rent.to?" · أُرجعت":""}</span>`:""}${it.cond&&it.cond!=="good"?`<span class="pill" style="color:var(--s3)">${COND[it.cond]}</span>`:""}</span></div>
+  return `<button type="button" class="site-card" data-eqsel="${esc(it.id)}"><div class="w-head"><span class="w-name"><span class="nb">${esc(eqCode(it))}</span>${raw(it.name)}</span><span style="display:flex;gap:4px;flex-wrap:wrap">${it.cat?`<span class="pill">${raw(it.cat)}</span>`:""}${isRent(it)?`<span class="pill" style="color:var(--s2)">مستأجرة${it.rent&&it.rent.to?" · أُرجعت":""}</span>`:""}${eqExpTags(it)}${it.cond&&it.cond!=="good"?`<span class="pill" style="color:var(--s3)">${COND[it.cond]}</span>`:""}</span></div>
   <div class="labor"><span>العدد الكلي <b>${tot}</b></span>${full && !isRent(it) && +it.price?`<span>القيمة <b>${money0(tot*(+it.price))}</b> درهم</span>`:""}${full && isRent(it)?`<span>الإيجار حتى الآن <b>${money0(rentCost(it))}</b> درهم</span>`:""}${+it.lost?`<span>تالف/مفقود <b>${it.lost}</b></span>`:""}</div>
   <div class="muted">${esc(eqLocTxt(it))}${isRent(it)&&it.rent?` · ${full?`${raw(it.rent.vendor||"")} · `:""}منذ ${esc(it.rent.from||"")}`:""}</div></button>`;
 }
@@ -2393,6 +2428,7 @@ function renderEquip(m){
   const al=eqAlerts();
   let html=`<div class="row-tools"><button type="button" class="btn solid" data-eq="add">+ معدة مملوكة</button><button type="button" class="btn" data-eq="addRent">+ معدة مستأجرة</button><button type="button" class="btn" data-stview="1">📋 الجرد${stOpen()?" (مفتوح)":""}</button>${S.downloads&&d.items.length?'<button type="button" class="btn" data-pdf="equip">تحميل PDF</button>':""}</div>`;
   html+=pendCard();
+  const xa=eqExpAlerts(); if(xa.length) html+=`<div class="banner err">تسجيل أو تأمين منتهٍ أو ينتهي خلال شهر: ${xa.map(({it,l})=>`${raw(it.name)} (${l.map(x=>x.l+" "+esc(x.d)).join("، ")})`).join(" · ")}</div>`;
   if(al.length) html+=`<div class="banner err">معدات مستأجرة لم تُرجَع منذ أكثر من شهر: ${al.map(it=>`${raw(it.name)} (${esc(locName(it.rent.site))} · منذ ${esc(it.rent.from)})`).join("، ")}</div>`;
   html+=`<div class="tiles"><div class="tile t5"><b>${d.items.length}</b><span>الأصناف</span></div><div class="tile t1"><b>${money0(ownVal)}</b><span>قيمة المملوكة (درهم)</span></div><div class="tile t2"><b>${money0(rentM)}</b><span>الإيجار هذا الشهر</span></div><div class="tile t4"><b>${money0(maintC)}</b><span>تكلفة الصيانة</span></div><div class="tile t3"><b>${lost}</b><span>تالف / مفقود</span></div></div>
   <div class="row-tools">${[["all","الكل"],["own","مملوكة"],["rent","مستأجرة"],["bad","تحتاج صيانة / تالف"]].map(([k,l])=>`<button type="button" class="chipbtn" data-eqf="${k}" aria-pressed="${f===k}" style="${f===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${l}</button>`).join("")}
@@ -2410,7 +2446,7 @@ function renderEqOne(m, it){
   let html=`<div class="row-tools"><button type="button" class="chipbtn" data-eq="back">‹ كل المعدات</button></div>
   <div class="card"><div class="w-head"><h2 style="margin:0"><span class="nb">${esc(eqCode(it))}</span>${raw(it.name)}</h2><span style="display:flex;gap:4px;flex-wrap:wrap">${it.cat?`<span class="pill">${raw(it.cat)}</span>`:""}<span class="pill">${isRent(it)?"مستأجرة":"مملوكة"}</span><span class="pill" style="${it.cond&&it.cond!=="good"?"color:var(--s3)":""}">${COND[it.cond||"good"]}</span></span></div>
   <div class="labor"><span>العدد الحالي <b>${tot}</b></span>${+it.lost?`<span>تالف / مفقود <b>${it.lost}</b></span>`:""}${!isRent(it)&&+it.price?`<span>سعر الوحدة <b>${money(+it.price)}</b></span><span>القيمة <b>${money0(tot*(+it.price))}</b> درهم</span>`:""}${(it.maint||[]).length?`<span>تكلفة الصيانة <b>${money0((it.maint||[]).reduce((a,x)=>a+(+x.cost||0),0))}</b></span>`:""}</div>
-  ${eqLocTable(it)}<div class="muted">${isRent(it)?"مستأجرة":"مملوكة"}${it.buyDate?` · تاريخ الشراء ${esc(it.buyDate)}`:""}</div>
+  ${eqLocTable(it)}<div class="muted">${isRent(it)?"مستأجرة":"مملوكة"}${it.buyDate?` · تاريخ الشراء ${esc(it.buyDate)}`:""}${it.regExp?` · انتهاء التسجيل ${esc(it.regExp)}`:""}${it.insExp?` · انتهاء التأمين ${esc(it.insExp)}`:""}</div>${eqExpTags(it)?`<div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap">${eqExpTags(it)}</div>`:""}
   ${isRent(it)&&it.rent?`<div class="muted">المؤجّر: ${raw(it.rent.vendor||"")} · ${money(+it.rent.rate||0)} درهم ${it.rent.per==="month"?"شهرياً":"يومياً"} · استُلمت ${esc(it.rent.from||"")}${it.rent.to?` · أُرجعت ${esc(it.rent.to)}`:""} · تُحسب على ${esc(locName(it.rent.site))} · الإيجار حتى الآن <b>${money(rentCost(it))}</b> درهم</div>`:""}
   <div class="row-tools">${tot>0?`<button type="button" class="btn solid" data-eq="move" data-id="${esc(it.id)}">نقل</button>`:""}<button type="button" class="btn" data-eq="maint" data-id="${esc(it.id)}">تسجيل صيانة</button>${tot>0?`<button type="button" class="btn" data-eq="loss" data-id="${esc(it.id)}">تالف / مفقود</button>`:""}${rentOpen(it)?`<button type="button" class="btn" data-eq="ret" data-id="${esc(it.id)}">إرجاع للمؤجّر</button>`:""}<button type="button" class="btn" data-eq="edit" data-id="${esc(it.id)}">تعديل</button><button type="button" class="btn" data-eq="del" data-id="${esc(it.id)}">حذف</button></div></div>
   ${(it.maint||[]).length?`<div class="card"><h2>الصيانة</h2><div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th class="n">التكلفة</th><th>ملاحظة</th></tr></thead><tbody>${it.maint.map(x=>`<tr><td>${esc(x.date)}</td><td class="n">${money(+x.cost||0)}</td><td>${raw(x.note||"")}</td></tr>`).join("")}</tbody></table></div></div>`:""}
@@ -2446,7 +2482,9 @@ function openEq(kind, id, from){
     body = eqPickSel(kind)+inp("الاسم *","eqName",it&&it.name,"text",'placeholder="مولد كهرباء 20 ك.ف / سقالات / مثقاب…"')+eqCatField(it&&it.cat)
       +(kind==="edit"?"":inp("العدد *","eqQty",1,"number",'min="1" step="1" inputmode="numeric"')+`<label class="f">المكان الحالي<select id="eqAt" data-raw>${locOpts(rent?all.filter(k=>k!=="store"):all, "store")}</select></label>`)
       +(rent ? inp("المؤجّر *","eqVendor",r.vendor)+inp("قيمة الإيجار (درهم) *","eqRate",r.rate,"number",'min="0" step="any" inputmode="decimal"')+`<label class="f">الإيجار<select id="eqPer"><option value="day" ${r.per!=="month"?"selected":""}>يومي</option><option value="month" ${r.per==="month"?"selected":""}>شهري</option></select></label>`+inp("تاريخ الاستلام *","eqFrom",r.from||todayStr(),"date")+(kind==="edit"?`<label class="f">يُحسب الإيجار على<select id="eqRSite" data-raw>${locOpts(siteList().map(s=>s.id), r.site)}</select></label>`:'<p class="muted">يُحسب الإيجار على المشروع الذي تستلمه فيه.</p>')
-        : inp("سعر الوحدة (درهم)","eqPrice",it&&it.price,"number",'min="0" step="any" inputmode="decimal"')+inp("تاريخ الشراء","eqBuy",it&&it.buyDate,"date"))
+        : inp("سعر الوحدة (درهم)","eqPrice",it&&it.price,"number",'min="0" step="any" inputmode="decimal"')+inp("تاريخ الشراء","eqBuy",it&&it.buyDate,"date")
+          +'<p class="muted" style="margin:6px 0 0">للسيارات والمعدات المسجّلة فقط (اتركهما فارغين لغيرها). يظهر تنبيه قبل الانتهاء بشهر.</p>'
+          +inp("انتهاء التسجيل (الملكية)","eqReg",it&&it.regExp,"date")+inp("انتهاء التأمين","eqIns",it&&it.insExp,"date"))
       +`<label class="f">الحالة<select id="eqCond">${Object.entries(COND).map(([k,l])=>`<option value="${k}" ${(it&&it.cond||"good")===k?"selected":""}>${l}</option>`).join("")}</select></label>`;
     S.eqForm={kind, id, rent};
   } else if(kind==="move" || kind==="fromStore"){
@@ -2500,16 +2538,16 @@ async function saveEq(){
     const name=V("eqName"); if(!name){ toast("اكتب اسم المعدة."); return; }
     const rec={name, cat:V("eqCat"), cond:V("eqCond")||"good"};
     if(F.rent){ rec.rentIn={vendor:V("eqVendor"), rate:N("eqRate"), per:V("eqPer")||"day", from:V("eqFrom")}; if(!rec.rentIn.vendor||!(rec.rentIn.rate>0)||!rec.rentIn.from){ toast("أكمل بيانات الإيجار."); return; } }
-    else { rec.price=N("eqPrice"); rec.buyDate=V("eqBuy"); }
+    else { rec.price=N("eqPrice"); rec.buyDate=V("eqBuy"); rec.regExp=V("eqReg"); rec.insExp=V("eqIns"); }
     if(F.kind==="add"){ const q=Math.floor(N("eqQty")); if(!(q>0)){ toast("اكتب العدد."); return; } const at=V("eqAt")||"store"; rec.qty=q; rec.at=at; }
     else if(F.rent) rec.rentIn.site=V("eqRSite");
     ev={k:"equip", a:F.kind, name};
     fn=D=>{
       if(F.kind==="add"){ const it={id:newId("e"), name:rec.name, cat:rec.cat, cond:rec.cond, own:F.rent?"rent":"own", loc:{[rec.at]:rec.qty}, lost:0, maint:[], at:now};
-        if(F.rent) it.rent={...rec.rentIn, to:"", site:rec.at}; else { it.price=rec.price; it.buyDate=rec.buyDate; }
+        if(F.rent) it.rent={...rec.rentIn, to:"", site:rec.at}; else { it.price=rec.price; it.buyDate=rec.buyDate; it.regExp=rec.regExp||""; it.insExp=rec.insExp||""; }
         D.items.push(it); logE(D,{item:it.id, a:"add", qty:rec.qty, to:rec.at, date:todayStr()}); }
       else { const it=D.items.find(x=>x.id===F.id); if(!it) return false; it.name=rec.name; it.cat=rec.cat; it.cond=rec.cond;
-        if(F.rent){ it.rent={...(it.rent||{}), ...rec.rentIn, site:rec.rentIn.site||(it.rent||{}).site}; } else { it.price=rec.price; it.buyDate=rec.buyDate; }
+        if(F.rent){ it.rent={...(it.rent||{}), ...rec.rentIn, site:rec.rentIn.site||(it.rent||{}).site}; } else { it.price=rec.price; it.buyDate=rec.buyDate; it.regExp=rec.regExp||""; it.insExp=rec.insExp||""; }
         logE(D,{item:it.id, a:"edit", date:todayStr()}); }
     };
   } else if(F.kind==="move"){
