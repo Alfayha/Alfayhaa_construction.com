@@ -1191,6 +1191,7 @@ function renderToday(m){
   </div>
   ${loaded?"":'<div class="muted">جارٍ تحميل تسجيلات هذا اليوم…</div>'}
   ${gpsDayCard(S.date)}
+  ${drvDayCard(S.date)}
   <div class="card"><h2>الحضور حسب الموقع</h2>${siteRows.length?`<div class="tbl-wrap"><table><thead><tr><th>الموقع</th><th class="n">شهري</th><th class="n">مقطوعية</th><th class="n">مهندسون</th><th class="n">عمال</th><th class="n">المجموع</th></tr></thead><tbody>${siteRows.map(([s,v])=>`<tr><td>${raw(s)}</td><td class="n">${v["شهري"]}</td><td class="n">${v["مقطوعية"]}</td><td class="n">${v.eng}</td><td class="n">${v.wrk}</td><td class="n"><b>${v["شهري"]+v["مقطوعية"]}</b></td></tr>`).join("")}</tbody></table></div>`:'<div class="muted">لا يوجد حضور مسجّل في هذا اليوم.</div>'}</div>
   <div class="card"><h2>الغائبون (${absent.length})</h2>${absent.length?`<div class="names">${absent.map(n=>`<span class="pill abs">${raw(n)}</span>`).join("")}</div>`:'<div class="muted">لا يوجد.</div>'}</div>
   <div class="card"><h2>لم يُسجَّلوا بعد (${unrec.length})</h2>${unrec.length?`<div class="names">${unrec.map(n=>`<span class="pill">${raw(n)}</span>`).join("")}</div>`:'<div class="muted">الجميع مسجَّل.</div>'}</div>`;
@@ -1232,7 +1233,7 @@ async function ownerSync(){
     for(const x of siteList()) if(typeof x.lat==="number" && typeof x.lng==="number")
       await S.db.doc("geo/"+x.id).set({name:x.name, lat:x.lat, lng:x.lng, radius:x.radius||200, project:x.project!==false});
     const users=(S.roles&&S.roles.users)||{}; let ch=false; const nu={};
-    for(const [uid,r] of Object.entries(users)){ const v=visitors().some(w=>w.id===(r&&r.wid||"")); nu[uid]={...r, visitor:v}; if(!!(r&&r.visitor)!==v) ch=true; }
+    for(const [uid,r] of Object.entries(users)){ const v=visitors().some(w=>w.id===(r&&r.wid||"")), dv=drivers().some(w=>w.id===(r&&r.wid||"")); nu[uid]={...r, visitor:v, driver:dv}; if(!!(r&&r.visitor)!==v || !!(r&&r.driver)!==dv) ch=true; }
     if(ch) await S.db.doc("config/roles").set({users:nu});
   }catch(e){}
 }
@@ -1831,7 +1832,7 @@ function renderPeople(m){
     ${ROLES[r.role] && r.role!=="viewer"?`<label class="pill" style="display:inline-flex;gap:6px;margin-top:8px;margin-inline-start:6px"><input type="checkbox" data-prog-for="${esc(id)}" ${r.prog?"checked":""}> يرى تقدم العمل</label>`:""}${r.role==="full"?`<label class="pill" style="display:inline-flex;gap:6px;margin-top:8px;margin-inline-start:6px"><input type="checkbox" data-profit-for="${esc(id)}" ${r.profit?"checked":""}> يرى الأرباح والخسائر 🔒</label>`:""}
     ${ROLES[r.role] && (r.prog || r.role==="viewer")?`<div class="muted" style="margin-top:8px">المشاريع التي يراها:</div><div class="names" style="margin-top:4px">${siteList().filter(x=>x.project!==false).map(x=>`<label class="pill"><input type="checkbox" data-psite-for="${esc(id)}" value="${esc(x.name)}" ${(r.progSites||[]).includes(x.name)?"checked":""}> ${raw(x.name)}</label>`).join("")}</div>`:""}
     ${ROLES[r.role]?`<label class="f" style="margin-top:8px">يبدأ دوامه بعد دوام الشركة بـ (دقيقة)<input type="number" data-shift-for="${esc(id)}" value="${esc(r.shift||0)}" min="0" max="300" step="15" dir="ltr"></label><div class="muted">0 = نفس وقت الشركة. مثلاً 60 إذا كان دوامه 8:00 ودوام الشركة 7:00.</div>`:""}
-    ${ROLES[r.role]?`<label class="f" style="margin-top:8px">اسمه في قائمة المهندسين (لربط حضوره بالموقع بالدوام والراتب)<select data-wid-for="${esc(id)}"><option value="">— غير مربوط —</option>${workers().filter(w=>w.job==="مهندس" && !endedOf(w.id)).concat(visitors()).map(w=>`<option value="${esc(w.id)}" ${r.wid===w.id?"selected":""}>${esc(w.name)}${w.job==="زائر"?" (زائر)":""}</option>`).join("")}</select></label>`:""}
+    ${ROLES[r.role]?`<label class="f" style="margin-top:8px">اسمه في قائمة المهندسين (لربط حضوره بالموقع بالدوام والراتب)<select data-wid-for="${esc(id)}"><option value="">— غير مربوط —</option>${workers().filter(w=>w.job==="مهندس" && !endedOf(w.id)).concat(drivers().filter(w=>!endedOf(w.id))).concat(visitors()).map(w=>`<option value="${esc(w.id)}" ${r.wid===w.id?"selected":""}>${esc(w.name)}${w.job==="زائر"?" (زائر)":w.job==="سائق"?" (سائق)":""}</option>`).join("")}</select></label>`:""}
     ${r.role==="site"?`<div class="names" style="margin-top:8px">${ss.map(s=>`<label class="pill"><input type="checkbox" data-site-for="${esc(id)}" value="${esc(s)}" ${(r.sites||[]).includes(s)?"checked":""}> ${raw(s)}</label>`).join("")}</div>`:""}</div>`;
   }
   if(others.length) html+= S.isOwner ? `<button type="button" class="btn solid" id="saveRoles">حفظ الصلاحيات</button>` : `<div class="muted">تعديل الصلاحيات لصاحب التطبيق فقط.</div>`;
@@ -1893,6 +1894,7 @@ function renderSettings(m){
   m.innerHTML = `<div class="card"><h2>المواقع</h2><p class="muted">المواقع تُضاف وتُعدّل من قسم «تقدم العمل» ← «إدارة المشاريع والمراحل» (لصاحب التطبيق فقط)، وتظهر هنا وفي التسجيل تلقائياً.</p><div class="names">${sites().map(s=>`<span class="pill">${raw(s)}</span>`).join("")}</div></div>
   <div class="lists2"><div class="card"><h2>الزوار</h2><p class="muted">اسم كل زائر في سطر. الزائر لا يدخل في الدوام ولا الرواتب ولا تكلفة العمالة، ولا يُحسب عليه تأخير أو غياب.</p><textarea id="visTa">${esc(visitors().filter(w=>!endedOf(w.id)).map(w=>w.name).join("\n"))}</textarea></div>
   <div class="card"><h2>المهندسون</h2><p class="muted">اسم كل مهندس في سطر.</p><textarea id="engTa">${esc(eng)}</textarea></div>
+  <div class="card"><h2>السواق</h2><p class="muted">اسم كل سائق في سطر. يظهرون في الرواتب، ويسجّلون الحضور والوصول والانصراف من أي موقع.</p><textarea id="drvTa">${esc(drivers().filter(w=>!endedOf(w.id)).map(w=>w.name).join("\n"))}</textarea></div>
   <div class="card"><h2>العمال</h2><p class="muted">اسم كل عامل في سطر. إذا غيّرت اسماً تبدأ له سجلات جديدة، فالأفضل أن تصحّح الاسم قبل بدء التسجيل.</p><textarea id="wrkTa" style="min-height:220px">${esc(wrk)}</textarea></div></div>
   <button type="button" class="btn solid" id="saveLists">حفظ القوائم</button>
   ${docsSection()}
@@ -2122,7 +2124,7 @@ async function save(){
 }
 
 async function saveRoles(){
-  const users={}; for(const [id,r] of Object.entries(S.rolesDraft||{})) if(r && ROLES[r.role]) users[id]={role:r.role, wid: r.wid||"", shift: Math.max(0, Math.min(300, Math.round(+r.shift||0))), sites: r.role==="site" ? (r.sites||[]) : [], log: !!r.log, prog: !!r.prog, progSites: (r.prog||r.role==="viewer") ? (r.progSites||[]) : [], visitor: visitors().some(v=>v.id===(r.wid||"")), profit: r.role==="full" && !!r.profit};
+  const users={}; for(const [id,r] of Object.entries(S.rolesDraft||{})) if(r && ROLES[r.role]) users[id]={role:r.role, wid: r.wid||"", shift: Math.max(0, Math.min(300, Math.round(+r.shift||0))), sites: r.role==="site" ? (r.sites||[]) : [], log: !!r.log, prog: !!r.prog, progSites: (r.prog||r.role==="viewer") ? (r.progSites||[]) : [], visitor: visitors().some(v=>v.id===(r.wid||"")), driver: drivers().some(v=>v.id===(r.wid||"")), profit: r.role==="full" && !!r.profit};
   const old=(S.roles&&S.roles.users)||{}; const lbl=r=>r&&ROLES[r.role]?ROLES[r.role].split(":")[0]:"بلا صلاحية";
   const changes=[...new Set(Object.keys(old).concat(Object.keys(users)))].filter(id=>JSON.stringify(old[id]||null)!==JSON.stringify(users[id]||null)).map(id=>({who:id, from:lbl(old[id]), to:lbl(users[id])+(users[id]&&users[id].role==="site"?" ("+users[id].sites.join("، ")+")":"")+(users[id]&&users[id].log?" + السجل":"")+(users[id]&&users[id].prog?" + تقدم العمل":"")}));
   try{ await S.db.doc("config/roles").set({users}); logEvent({k:"roles", changes}); toast("حُفظت الصلاحيات"); }
@@ -2134,7 +2136,7 @@ async function saveLists(){
   const all=allNames(); const old=all.filter(w=>!endedOf(w.id)); const keep=all.filter(w=>endedOf(w.id)); const byName={}, byOnly={}; old.forEach(w=>{ byName[w.job+"|"+w.name]=w.id; if(!byOnly[w.name]) byOnly[w.name]=w.id; });
   let i=0; const used=new Set(); const mk=(name,job)=>{ let id=byName[job+"|"+name]; if(!id || used.has(id)) id=byOnly[name]; if(!id || used.has(id)) id="w"+Date.now().toString(36)+(i++).toString(36); used.add(id); return {id, name, job}; };
   // ينتقل الاسم بين القوائم (مثلاً من المهندسين إلى الزوار) بنفس معرّفه فتبقى سجلاته
-  const list=[...new Set(lines("visTa"))].map(n=>mk(n,"زائر")).concat([...new Set(lines("engTa"))].map(n=>mk(n,"مهندس"))).concat([...new Set(lines("wrkTa"))].map(n=>mk(n,"عامل"))).concat(keep);
+  const list=[...new Set(lines("visTa"))].map(n=>mk(n,"زائر")).concat([...new Set(lines("engTa"))].map(n=>mk(n,"مهندس"))).concat([...new Set(lines("drvTa"))].map(n=>mk(n,"سائق"))).concat([...new Set(lines("wrkTa"))].map(n=>mk(n,"عامل"))).concat(keep);
   const oldN=new Set(old.map(w=>w.name)), newN=new Set(list.map(w=>w.name));
   const diff={k:"lists", addW:[...newN].filter(n=>!oldN.has(n)), delW:[...oldN].filter(n=>!newN.has(n))};
   try{ await S.db.doc("team/main").set({workers:list}); logEvent(diff); toast("حُفظت القوائم"); }
@@ -3903,6 +3905,7 @@ function gpsVisit(){
   }, e=>{ S.gpsBusy=false; S.gpsMsg=geoErr(e); S.gpsMsgErr=true; render(); }, GEO_OPT);
 }
 function gpsHomeCard(){
+  if(S.db && S.me && !S.isOwner && isDriverUid(S.me)) return drvHomeCard();
   if(S.db && S.me && visitorMe()) return gpsVisitCard();
   if(!S.db || !S.me || !canGps()) return "";
   loadGpsMe(); gpsMineSub(); const H=hoursCfg();
@@ -3953,11 +3956,104 @@ function atMs(v){ return v && v.toMillis ? v.toMillis() : (typeof v==="number" ?
 function dubaiMin(ms){ return Math.floor(((ms/60000)+240) % 1440); }
 function nowDubaiMin(){ return dubaiMin(Date.now()); }
 /* حالة المهندس في يوم: حاضر، متأخر، غائب (تأخر أكثر من الحد، أو التأخر المتكرر، أو لم يسجّل)، معذور */
+/* ---------- السواق (job = "سائق"): حضور من أول موقع، وصول للمواقع الأخرى، انصراف من آخر موقع.
+   gps/{date}_{uid} = الحضور (drv:true)، gps/{date}_{uid}_a<ms> = وصول (arr:true)، gps/{date}_{uid}_out = الانصراف (out:true).
+   الوقت المطلوب: الحضور قبل بداية الدوام بـ drvBefore دقيقة، والانصراف بعد نهايته بـ drvAfter دقيقة (config/hours).
+   نفس قواعد المهندسين: بعد المهلة تنبيه، بعد حد الغياب غياب، والمخالفة رقم lateLimit في الشهر (تأخر أو انصراف مبكر أو بدون انصراف) غياب. ---------- */
+function drivers(){ return allNames().filter(w=>w.job==="سائق"); }
+function isDriverUid(uid){ const r=S.roles&&S.roles.users&&S.roles.users[uid]; return !!(r && r.wid && drivers().some(v=>v.id===r.wid)); }
+function gpsEndFor(date, H){ const ps=(H.periods||[]).filter(p=>p && p.from && p.start && p.from<=date).sort((a,b)=>a.from<b.from?-1:1); return ps.length && ps[ps.length-1].end ? ps[ps.length-1].end : "17:00"; }
+function drvTimes(uid, date, H){ const sh=shiftOf(uid); return {start:hm2min(gpsStartFor(date,H))+sh-(+H.drvBefore||0), end:hm2min(gpsEndFor(date,H))+sh+(+H.drvAfter||0)}; }
+function drvDayViol(uid, date, list, H){
+  const T=drvTimes(uid,date,H), grace=+H.grace||30, absAfter=+H.absentAfter||60;
+  const inR=list.find(r=>r.uid===uid && r.date===date && !r.arr && !r.out && !r.visit);
+  if(!inR || inR.noCheckin || inR.excused) return null;
+  const t=dubaiMin(atMs(inR.at)); const outR=list.find(r=>r.uid===uid && r.date===date && r.out); const to=outR?dubaiMin(atMs(outR.at)):null;
+  const late = t>T.start+grace && t<=T.start+absAfter, absLate = t>T.start+absAfter;
+  const dayOver = date<todayStr() || nowDubaiMin() > T.end+absAfter;
+  const early = to!=null && to<T.end-grace && to>=T.end-absAfter, absEarly = to!=null && to<T.end-absAfter, noOut = to==null && dayOver;
+  return {t, to, T, late, absLate, early, absEarly, noOut, inR, outR, v: late||early||noOut};
+}
+function drvStatus(uid, date, list){
+  const H=hoursCfg(); if(!H || date<H.since || date>todayStr() || isOffDay(date,H)) return null;
+  const limit=+H.lateLimit||3; const T=drvTimes(uid,date,H);
+  const inR=list.find(r=>r.uid===uid && r.date===date && !r.arr && !r.out && !r.visit);
+  const base={start:min2hm(T.start), end:min2hm(T.end)};
+  if(inR && inR.excused) return {...base, status:"شهري", kind:"excused", site:inR.siteName||"", time:inR.at?min2hm(dubaiMin(atMs(inR.at))):""};
+  if(!inR || inR.noCheckin){ if(date<todayStr() || nowDubaiMin() > T.start+(+H.absentAfter||60)) return {...base, status:"غائب", kind:"absent_none", site:"", time:""}; return null; }
+  const d=drvDayViol(uid,date,list,H); const b={...base, site:inR.siteName||"", time:min2hm(d.t), outTime:d.to!=null?min2hm(d.to):"", outSite:d.outR?(d.outR.siteName||""):""};
+  if(d.absLate) return {...b, status:"غائب", kind:"absent_late"};
+  if(d.absEarly) return {...b, status:"غائب", kind:"absent_early"};
+  if(d.v){
+    const mon=date.slice(0,7);
+    const n=[...new Set(list.filter(r=>r.uid===uid && r.date.slice(0,7)===mon && r.date<=date && r.date>=H.since && !isOffDay(r.date,H)).map(r=>r.date))].filter(ds=>{ const x=drvDayViol(uid,ds,list,H); return x && x.v; }).length;
+    const why = d.late ? "late" : d.early ? "early" : "noout";
+    if(n>=limit) return {...b, status:"غائب", kind:"absent_repeat", lateN:n, why};
+    return {...b, status:"شهري", kind:why, lateN:n};
+  }
+  return {...b, status:"شهري", kind:"ok"};
+}
+function drvDayList(uid, date, list){ return list.filter(r=>r.uid===uid && r.date===date && !r.noCheckin && !r.visit).sort((a,b)=>atMs(a.at)-atMs(b.at)); }
+function drvTimeline(l){ return l.map(r=>`${r.out?"🏁 انصراف":r.arr?"➜ وصول":"✅ حضور"} ${esc(gpsTime(r.at))} «${raw(r.siteName||"")}»`).join("<br>"); }
+function drvHours(l){ const a=l.find(r=>!r.arr&&!r.out), o=l.find(r=>r.out); if(!a||!o) return ""; const m=Math.round((atMs(o.at)-atMs(a.at))/60000); return m>0 ? `${Math.floor(m/60)} ساعة و${m%60} دقيقة` : ""; }
+function drvHomeCard(){
+  gpsMineSub(); const H=hoursCfg(); const t=todayStr();
+  if(!S.gpsMineLoaded) return `<div class="card"><b>🚚 دوامي اليوم</b><div class="muted">جارٍ التحميل…</div></div>`;
+  const l=drvDayList(S.me, t, S.gpsMine||[]); const inR=l.find(r=>!r.arr&&!r.out), outR=l.find(r=>r.out);
+  const T=H?drvTimes(S.me,t,H):null; const st=H?drvStatus(S.me,t,S.gpsMine||[]):null;
+  let warn="";
+  if(st && st.kind==="late") warn=`<div class="gps-warn">⚠ تأخرت في الحضور (وصلت ${esc(st.time)} والمطلوب قبل ${esc(st.start)}). هذه المخالفة رقم ${st.lateN} هذا الشهر، وعند المخالفة رقم ${H.lateLimit||3} يُحسب اليوم غياباً ويُخصم من الراتب.</div>`;
+  else if(st && st.kind==="early") warn=`<div class="gps-warn">⚠ انصرفت مبكراً (${esc(st.outTime)} والمطلوب بعد ${esc(st.end)}). هذه المخالفة رقم ${st.lateN} هذا الشهر، وعند المخالفة رقم ${H.lateLimit||3} يُحسب اليوم غياباً.</div>`;
+  else if(st && st.kind==="absent_repeat") warn=`<div class="gps-warn bad">⛔ هذه المخالفة رقم ${st.lateN} هذا الشهر، فيُحسب هذا اليوم غياباً ويُخصم من الراتب.</div>`;
+  else if(st && st.kind==="absent_late") warn=`<div class="gps-warn bad">⛔ وصلت ${esc(st.time)} والمطلوب قبل ${esc(st.start)}. التأخر أكثر من ${H.absentAfter||60} دقيقة يُحسب غياباً.</div>`;
+  else if(st && st.kind==="absent_early") warn=`<div class="gps-warn bad">⛔ انصرفت ${esc(st.outTime)} والمطلوب بعد ${esc(st.end)}. الانصراف المبكر أكثر من ${H.absentAfter||60} دقيقة يُحسب غياباً.</div>`;
+  else if(st && st.kind==="excused") warn=`<div class="muted" style="margin-top:6px">✓ اعتمد صاحب الشركة عذرك لهذا اليوم.</div>`;
+  const btn=(id,label)=>`<button type="button" class="btn solid" id="${id}" style="flex:1" ${S.gpsBusy?"disabled":""}>${S.gpsBusy?"جارٍ قراءة موقعك…":label}</button>`;
+  return `<div class="card"><b>🚚 دوامي اليوم</b>${T?`<div class="muted" style="margin-top:4px">الحضور قبل ${esc(min2hm(T.start))} · الانصراف بعد ${esc(min2hm(T.end))}</div>`:""}
+  ${l.length?`<div style="margin-top:8px;line-height:1.9">${drvTimeline(l)}</div>${outR&&drvHours(l)?`<div class="muted">ساعات العمل: ${esc(drvHours(l))}</div>`:""}`:""}${warn}
+  ${outR?'<div style="color:var(--s1);margin-top:8px">✅ انتهى يومك. شكراً.</div>':`<div class="row-tools" style="margin-top:8px">${inR?btn("drvArr","سجّل وصولي لموقع")+btn("drvOut","سجّل انصرافي"):btn("drvIn","سجّل حضوري")}</div>`}
+  ${S.gpsMsg?`<div style="margin-top:8px;color:${S.gpsMsgErr?"var(--s3)":"var(--s1)"}">${esc(S.gpsMsg)}</div>`:""}</div>`;
+}
+function drvRecord(kind){
+  if(!navigator.geolocation){ S.gpsMsg="هذا المتصفح لا يدعم قراءة الموقع."; S.gpsMsgErr=true; render(); return; }
+  const list=siteList().filter(x=>typeof x.lat==="number" && typeof x.lng==="number");
+  if(!list.length){ S.gpsMsg="لم تُحدد نقاط المواقع على الخريطة بعد."; S.gpsMsgErr=true; render(); return; }
+  if(kind==="out" && !confirm("تسجيل الانصراف ينهي يومك. متأكد؟")) return;
+  S.gpsBusy=true; S.gpsMsg=""; render();
+  navigator.geolocation.getCurrentPosition(async pos=>{
+    const lat=pos.coords.latitude, lng=pos.coords.longitude, acc=Math.round(pos.coords.accuracy);
+    if(acc>150){ S.gpsBusy=false; S.gpsMsg="دقة الموقع ضعيفة ("+acc+" متر). اخرج إلى مكان مكشوف وحاول مرة أخرى."; S.gpsMsgErr=true; render(); return; }
+    let best=null; for(const x of list){ const d=gpsDist(lat,lng,x.lat,x.lng); if(!best || d<best.d) best={x,d}; }
+    const rad=best.x.radius||200;
+    if(best.d>rad){ S.gpsBusy=false; S.gpsMsg="لست داخل أي موقع، فلم يُسجَّل. أقرب موقع: «"+best.x.name+"» على بعد "+gpsFmt(best.d)+"، والحد "+rad+" متر."; S.gpsMsgErr=true; render(); return; }
+    const date=todayStr(); const l=drvDayList(S.me,date,S.gpsMine||[]);
+    if(kind==="arr"){ const last=l[l.length-1]; if(last && last.siteId===best.x.id){ S.gpsBusy=false; S.gpsMsg="أنت مسجّل في «"+best.x.name+"». سجّل وصولك عند الموقع التالي."; S.gpsMsgErr=false; render(); return; } }
+    const id = kind==="in" ? date+"_"+S.me : kind==="out" ? date+"_"+S.me+"_out" : date+"_"+S.me+"_a"+Date.now();
+    const rec={uid:S.me, name:(($("who").textContent)||"").trim(), siteId:best.x.id, siteName:best.x.name, date, at:window.__serverTime(), lat, lng, acc, dist:Math.round(best.d), drv:true};
+    if(kind==="arr") rec.arr=true; if(kind==="out") rec.out=true;
+    try{ await S.db.doc("gps/"+id).set(rec); S.gpsMine=(S.gpsMine||[]).concat([{id,...rec, at:Date.now()}]); S.gpsMineSubbed=false; gpsMineSub(true); S.gpsMsg="";
+      toast((kind==="in"?"سُجّل حضورك":kind==="out"?"سُجّل انصرافك":"سُجّل وصولك")+" في «"+best.x.name+"»"); logEvent({k:"drv-"+kind, site:best.x.name}); }
+    catch(e){ S.gpsMsg="المخزن رفض التسجيل. قد تكون على حافة حد الموقع، أو سُجّل هذا من قبل."; S.gpsMsgErr=true; }
+    S.gpsBusy=false; render();
+  }, e=>{ S.gpsBusy=false; S.gpsMsg=geoErr(e); S.gpsMsgErr=true; render(); }, GEO_OPT);
+}
+function linkedDrivers(){ return linkedEngineers().filter(x=>x.w.job==="سائق"); }
+function drvDayCard(date){
+  if(!S.db || !canManage()) return ""; const ds=linkedDrivers(); if(!ds.length) return "";
+  const m=date.slice(0,7); gpsEnsureMonth(m); const list=S.gpsMonth[m]||[]; const H=hoursCfg();
+  const rows=ds.filter(x=>activeOn(x.wid,date) && !onLeave(x.wid,date)).map(x=>{ const l=drvDayList(x.uid,date,list); const st=H?drvStatus(x.uid,date,list):null;
+    const rec=list.find(r=>r.uid===x.uid && r.date===date && !r.arr && !r.out && !r.visit); const ex=!!(rec&&rec.excused);
+    return `<tr><td>${raw(x.w.name)}</td><td style="line-height:1.8">${l.length?drvTimeline(l):'<span class="muted">لم يسجّل</span>'}</td><td>${esc(drvHours(l))}</td><td>${st?esc(GPS_KIND[st.kind]||""):""}</td>${S.isOwner&&H?`<td><button type="button" class="chipbtn" data-gpsex="${esc(x.uid)}" data-gpsname="${esc(x.w.name)}" data-on="${ex?"1":""}">${ex?"إلغاء العذر":"معذور"}</button></td>`:""}</tr>`; });
+  return `<div class="card"><h2>🚚 يوم السواق</h2>${H?`<div class="muted">الحضور قبل ${esc(min2hm(hm2min(gpsStartFor(date,H))-(+H.drvBefore||0)))} · الانصراف بعد ${esc(min2hm(hm2min(gpsEndFor(date,H))+(+H.drvAfter||0)))}${isOffDay(date,H)?" · يوم عطلة":""}</div>`:""}
+  <div class="tbl-wrap"><table><thead><tr><th>السائق</th><th>اليوم</th><th>ساعات العمل</th><th>الحالة</th>${S.isOwner&&H?"<th></th>":""}</tr></thead><tbody>${rows.join("")}</tbody></table></div></div>`;
+}
+
 function gpsStatus(uid, date, list){
   if(isVisitorUid(uid)) return null;
+  if(isDriverUid(uid)) return drvStatus(uid, date, list);
   const H=hoursCfg(); if(!H || date<H.since || date>todayStr() || isOffDay(date,H)) return null;
   const start=hm2min(gpsStartFor(date,H))+shiftOf(uid), grace=+H.grace||30, absAfter=+H.absentAfter||60, limit=+H.lateLimit||3;
-  const mine=list.filter(r=>r.uid===uid && !r.visit);
+  const mine=list.filter(r=>r.uid===uid && !r.visit && !r.arr && !r.out);
   const rec=mine.find(r=>r.date===date);
   if(rec && rec.excused) return {status:"شهري", kind:"excused", site:rec.siteName||"", time:rec.at?min2hm(dubaiMin(atMs(rec.at))):"", start:min2hm(start)};
   if(!rec || rec.noCheckin){
@@ -3974,7 +4070,7 @@ function gpsStatus(uid, date, list){
   }
   return {...base, status:"شهري", kind:"ok"};
 }
-const GPS_KIND = {ok:"حاضر", late:"متأخر", absent_late:"غائب: تأخر أكثر من ساعة", absent_repeat:"غائب: تكرار التأخر", absent_none:"غائب: لم يسجّل", excused:"معذور"};
+const GPS_KIND = {early:"انصراف مبكر", noout:"بدون انصراف", absent_early:"غائب: انصراف مبكر أكثر من ساعة", ok:"حاضر", late:"متأخر", absent_late:"غائب: تأخر أكثر من ساعة", absent_repeat:"غائب: تكرار المخالفة", absent_none:"غائب: لم يسجّل", excused:"معذور"};
 function linkedEngineers(){ return Object.entries((S.roles&&S.roles.users)||{}).filter(([,r])=>r && r.wid && ROLES[r.role]).map(([uid,r])=>({uid, wid:r.wid, w:workers().find(x=>x.id===r.wid)})).filter(x=>x.w); }
 S.gpsMonth={}; S.gpsMonthLoaded={}; S.gpsMSubs={};
 function gpsEnsureMonth(m){
@@ -4004,9 +4100,9 @@ function gpsDayCard(date){
   if(!S.db || !canManage()) return "";
   const m=date.slice(0,7); gpsEnsureMonth(m); const H=hoursCfg();
   const list=S.gpsMonth[m]||[];
-  const rows=list.filter(r=>r.date===date && !r.noCheckin).sort((a,b)=>atMs(a.at)-atMs(b.at));
+  const rows=list.filter(r=>r.date===date && !r.noCheckin && !r.drv && !isDriverUid(r.uid)).sort((a,b)=>atMs(a.at)-atMs(b.at));
   const byUid=new Map(rows.map(r=>[r.uid,r]));
-  const missing=linkedEngineers().filter(x=>!byUid.has(x.uid) && activeOn(x.wid,date) && !onLeave(x.wid,date));
+  const missing=linkedEngineers().filter(x=>x.w.job!=="سائق" && !byUid.has(x.uid) && activeOn(x.wid,date) && !onLeave(x.wid,date));
   const stTxt = (uid) => { if(isVisitorUid(uid)) return "زائر"; if(!H) return ""; const st=gpsStatus(uid,date,list); return st?GPS_KIND[st.kind]:""; };
   const exBtn = (uid, name) => { if(!S.isOwner || !H || isVisitorUid(uid)) return ""; const r=list.find(x=>x.uid===uid && x.date===date); const ex=!!(r&&r.excused); return `<button type="button" class="chipbtn" data-gpsex="${esc(uid)}" data-gpsname="${esc(name)}" data-on="${ex?"1":""}">${ex?"إلغاء العذر":"معذور"}</button>`; };
   const nameOf = uid => { const x=linkedEngineers().find(e=>e.uid===uid); return x ? x.w.name : ""; };
@@ -4025,19 +4121,24 @@ async function gpsExcuse(uid, name, on){
 }
 function hoursSection(){
   if(!canManage()) return "";
-  const H=S.hours||{}; const d=S.hoursDraft || {since:H.since||todayStr(), periods:(H.periods&&H.periods.length?H.periods:[{from:H.since||todayStr(), start:"07:00"}]).map(x=>({...x})), offDays:(H.offDays||[5]).slice(), grace:H.grace||30, absentAfter:H.absentAfter||60, lateLimit:H.lateLimit||3};
+  const H=S.hours||{}; const d=S.hoursDraft || {since:H.since||todayStr(), periods:(H.periods&&H.periods.length?H.periods:[{from:H.since||todayStr(), start:"07:00", end:"17:00"}]).map(x=>({end:"17:00", ...x})), offDays:(H.offDays||[5]).slice(), grace:H.grace||30, absentAfter:H.absentAfter||60, lateLimit:H.lateLimit||3, drvBefore:H.drvBefore!=null?H.drvBefore:30, drvAfter:H.drvAfter!=null?H.drvAfter:0};
   S.hoursDraft=d; const ro=!S.isOwner;
   const DAYS=["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
   return `<div class="card" style="margin-top:8px"><h2>أوقات الدوام وقواعد التأخير (للمهندسين)</h2>
   <p class="muted">يُحسب حضور المهندس من وقت تسجيله بالموقع: بعد مهلة التأخر يظهر له تنبيه طوال اليوم، وبعد حد الغياب أو عند تكرار التأخر يُحسب اليوم غياباً ويُخصم من الراتب، ومن لم يسجّل يُحسب غائباً. اربط كل مهندس باسمه من قسم «الأشخاص».${hoursCfg()?"":" <b>القواعد غير مفعّلة حتى تحفظ.</b>"}</p>
   <div class="muted" style="margin-top:6px">وقت بداية الدوام (يتغير من تاريخ إلى آخر):</div>
-  ${d.periods.map((p,i)=>`<div class="controls" style="margin-top:6px"><label class="f">من تاريخ<input type="date" data-hp-from="${i}" value="${esc(p.from)}" ${ro?"disabled":""}></label><label class="f">يبدأ الدوام<input type="time" data-hp-start="${i}" value="${esc(p.start)}" ${ro?"disabled":""}></label>${!ro && d.periods.length>1?`<button type="button" class="ic" data-hp-del="${i}" aria-label="حذف الفترة">✕</button>`:""}</div>`).join("")}
+  ${d.periods.map((p,i)=>`<div class="controls" style="margin-top:6px"><label class="f">من تاريخ<input type="date" data-hp-from="${i}" value="${esc(p.from)}" ${ro?"disabled":""}></label><label class="f">يبدأ الدوام<input type="time" data-hp-start="${i}" value="${esc(p.start)}" ${ro?"disabled":""}></label><label class="f">ينتهي الدوام<input type="time" data-hp-end="${i}" value="${esc(p.end||"17:00")}" ${ro?"disabled":""}></label>${!ro && d.periods.length>1?`<button type="button" class="ic" data-hp-del="${i}" aria-label="حذف الفترة">✕</button>`:""}</div>`).join("")}
   ${ro?"":'<div class="row-tools" style="margin-top:6px"><button type="button" class="btn" id="hpAdd">+ وقت جديد من تاريخ</button></div>'}
   <div class="controls" style="margin-top:8px">
     <label class="f">مهلة التأخر (دقيقة)<input type="number" id="hGrace" value="${esc(d.grace)}" min="0" max="180" ${ro?"disabled":""}></label>
     <label class="f">يُحسب غياباً بعد (دقيقة)<input type="number" id="hAbs" value="${esc(d.absentAfter)}" min="1" max="600" ${ro?"disabled":""}></label>
     <label class="f">التأخر رقم … في الشهر يُحسب غياباً<input type="number" id="hLimit" value="${esc(d.lateLimit)}" min="1" max="31" ${ro?"disabled":""}></label>
     <label class="f">تبدأ القواعد من تاريخ<input type="date" id="hSince" value="${esc(d.since)}" ${ro?"disabled":""}></label>
+  </div>
+  <div class="muted" style="margin-top:10px">🚚 السواق: نفس القواعد على الحضور والانصراف (المخالفة: تأخر أو انصراف مبكر أو بدون انصراف).</div>
+  <div class="controls" style="margin-top:6px">
+    <label class="f">حضور السائق قبل بداية الدوام بـ (دقيقة)<input type="number" id="hDrvB" value="${esc(d.drvBefore)}" min="0" max="300" ${ro?"disabled":""}></label>
+    <label class="f">انصراف السائق بعد نهاية الدوام بـ (دقيقة)<input type="number" id="hDrvA" value="${esc(d.drvAfter)}" min="0" max="300" ${ro?"disabled":""}></label>
   </div>
   <div class="muted" style="margin-top:8px">أيام العطلة الأسبوعية:</div>
   <div class="names" style="margin-top:4px">${DAYS.map((n,i)=>`<label class="pill"><input type="checkbox" data-hoff="${i}" ${d.offDays.includes(i)?"checked":""} ${ro?"disabled":""}> ${n}</label>`).join("")}</div>
@@ -4147,6 +4248,8 @@ function hoursRead(){
   const d=S.hoursDraft; if(!d) return;
   document.querySelectorAll("[data-hp-from]").forEach(e=>{ d.periods[+e.dataset.hpFrom].from=e.value; });
   document.querySelectorAll("[data-hp-start]").forEach(e=>{ d.periods[+e.dataset.hpStart].start=e.value; });
+  document.querySelectorAll("[data-hp-end]").forEach(e=>{ d.periods[+e.dataset.hpEnd].end=e.value; });
+  const db=$("hDrvB"), da=$("hDrvA"); if(db) d.drvBefore=+db.value||0; if(da) d.drvAfter=+da.value||0;
   const g=$("hGrace"), a=$("hAbs"), l=$("hLimit"), sn=$("hSince");
   if(g) d.grace=+g.value; if(a) d.absentAfter=+a.value; if(l) d.lateLimit=+l.value; if(sn) d.since=sn.value;
   d.offDays=[...document.querySelectorAll("[data-hoff]")].filter(e=>e.checked).map(e=>+e.dataset.hoff);
@@ -4157,17 +4260,17 @@ async function saveHours(){
   const periods=d.periods.filter(p=>p.from && p.start); if(!periods.length){ toast("حدد وقت بداية الدوام."); return; }
   if(!(d.grace>=0) || !(d.absentAfter>d.grace)){ toast("حد الغياب يجب أن يكون أكبر من مهلة التأخر."); return; }
   if(!(d.lateLimit>=1)){ toast("عدد مرات التأخر يجب أن يكون 1 أو أكثر."); return; }
-  try{ await S.db.doc("config/hours").set({since:d.since, periods, offDays:d.offDays, grace:d.grace, absentAfter:d.absentAfter, lateLimit:d.lateLimit, updatedAt:Date.now()}); S.hoursDraft=null; logEvent({k:"hours"}); toast("حُفظت أوقات الدوام"); render(); }
+  try{ await S.db.doc("config/hours").set({since:d.since, periods, offDays:d.offDays, grace:d.grace, absentAfter:d.absentAfter, lateLimit:d.lateLimit, drvBefore:+d.drvBefore||0, drvAfter:+d.drvAfter||0, updatedAt:Date.now()}); S.hoursDraft=null; logEvent({k:"hours"}); toast("حُفظت أوقات الدوام"); render(); }
   catch(e){ toast("لم تُحفظ. حاول مرة أخرى."); }
 }
-document.addEventListener("input", ev=>{ const t=ev.target; if(t && (t.id==="hGrace"||t.id==="hAbs"||t.id==="hLimit"||t.id==="hSince"||(t.dataset&&(t.dataset.hpFrom!==undefined||t.dataset.hpStart!==undefined)))) hoursRead(); });
-document.addEventListener("change", ev=>{ const t=ev.target; if(t && t.dataset && (t.dataset.hoff!==undefined||t.dataset.hpFrom!==undefined||t.dataset.hpStart!==undefined)) hoursRead(); });
+document.addEventListener("input", ev=>{ const t=ev.target; if(t && (t.id==="hGrace"||t.id==="hAbs"||t.id==="hLimit"||t.id==="hSince"||t.id==="hDrvB"||t.id==="hDrvA"||(t.dataset&&(t.dataset.hpFrom!==undefined||t.dataset.hpStart!==undefined||t.dataset.hpEnd!==undefined)))) hoursRead(); });
+document.addEventListener("change", ev=>{ const t=ev.target; if(t && t.dataset && (t.dataset.hoff!==undefined||t.dataset.hpFrom!==undefined||t.dataset.hpStart!==undefined||t.dataset.hpEnd!==undefined)) hoursRead(); });
 document.addEventListener("input", ev=>{ const t=ev.target; if(t && t.dataset && t.dataset.shiftFor){ const id=t.dataset.shiftFor; const cur=S.rolesDraft[id]||{role:"pending",sites:[]}; S.rolesDraft[id]={...cur, shift:+t.value||0}; } });
 document.addEventListener("change", ev=>{ const t=ev.target; if(t.dataset && t.dataset.widFor){ const id=t.dataset.widFor; const cur=S.rolesDraft[id]||{role:"pending",sites:[]}; S.rolesDraft[id]={...cur, wid:t.value}; } });
 document.addEventListener("click", ev=>{
   const t=ev.target.closest("button"); if(!t) return;
   if(t.id==="saveHours"){ saveHours(); return; }
-  if(t.id==="hpAdd"){ hoursRead(); S.hoursDraft.periods.push({from:todayStr(), start:"07:00"}); render(); return; }
+  if(t.id==="hpAdd"){ hoursRead(); S.hoursDraft.periods.push({from:todayStr(), start:"07:00", end:"17:00"}); render(); return; }
   if(t.dataset.hpDel!==undefined){ hoursRead(); S.hoursDraft.periods.splice(+t.dataset.hpDel,1); render(); return; }
   if(t.dataset.gpsex){ gpsExcuse(t.dataset.gpsex, t.dataset.gpsname||"", !t.dataset.on); return; }
 });
@@ -4180,6 +4283,7 @@ document.addEventListener("click", ev=>{
   if(t.id==="hideVatHome"){ S.vatHomeHidden=true; render(); return; }
   if(t.id==="gpsBtn"){ if(!S.gpsBusy) gpsCheckIn(); return; }
   if(t.id==="gpsVisitBtn"){ if(!S.gpsBusy) gpsVisit(); return; }
+  if(t.id==="drvIn"||t.id==="drvArr"||t.id==="drvOut"){ if(!S.gpsBusy) drvRecord(t.id.slice(3).toLowerCase()); return; }
   if(t.dataset.gpsdel){ const id=t.dataset.gpsdel; if(S.gpsDelAsk!==id){ S.gpsDelAsk=id; toast("اضغط ✕ مرة أخرى لتأكيد الحذف."); setTimeout(()=>{ if(S.gpsDelAsk===id) S.gpsDelAsk=null; },4000); return; } S.gpsDelAsk=null; S.db.doc("gps/"+id).delete().then(()=>toast("حُذف"), ()=>toast("لم يُحذف.")); return; }
   if(t.id==="sgeoHere"){
     if(!navigator.geolocation){ toast("هذا المتصفح لا يدعم قراءة الموقع."); return; }
