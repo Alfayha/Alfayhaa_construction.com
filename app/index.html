@@ -957,7 +957,7 @@ function renderTabs(){
 /* ---------- القائمة الجانبية ☰ ---------- */
 const BAR_ORDER=["home","record","today","progress","sup","extra"];
 function barTabs(keys){ return BAR_ORDER.filter(k=>keys.includes(k)).slice(0,5); }
-function extraTabs(){ const l=[]; if(S.roleKnown && canManage()) l.push("acct","hours","vatset"); if(S.isOwner) l.push("backup"); return l; }
+function extraTabs(){ const l=[]; if(S.roleKnown && canManage()) l.push("acct","chart","vatset","hours"); if(S.isOwner) l.push("backup"); return l; }
 const DW_ICONS={
   hours:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
   backup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v4h16v-4"/></svg>',
@@ -984,7 +984,7 @@ function openDrawer(){
   let h="";
   const exAll=extraTabs(); const ex=exAll.filter(k=>k!=="acct");
   if(rest.length || exAll.includes("acct")) h+=`<div class="dw-sec">الأقسام</div>`+(exAll.includes("acct")?item("acct","حسابات المشاريع",DW_ICONS.acct,'data-tab="acct"'):"")+rest.map(k=>item(k,TAB_LABELS[k],ICONS[k],`data-tab="${k}"`)).join("");
-  if(ex.length) h+=`<div class="dw-sec">الإعدادات</div>`+ex.map(k=>item(k,k==="hours"?"أوقات الدوام":k==="vatset"?"الشركات والضريبة":"النسخ الاحتياطي",DW_ICONS[k]||DW_ICONS.acct,`data-tab="${k}"`)).join("");
+  if(ex.length) h+=`<div class="dw-sec">الإعدادات</div>`+ex.map(k=>item(k,k==="hours"?"أوقات الدوام":k==="vatset"?"الشركات والضريبة":k==="chart"?"شجرة الحسابات":"النسخ الاحتياطي",DW_ICONS[k]||DW_ICONS.acct,`data-tab="${k}"`)).join("");
   h+=`<div class="dw-sec">الحساب</div>`
     + item("", LANG==="en"?"عربي":"English", DW_ICONS.lang, 'id="langBtn2" data-raw')
     + (isInstalled() ? "" : item("", "تثبيت البرنامج على الشاشة", DW_ICONS.install, 'id="dwInstall"'))
@@ -1045,6 +1045,7 @@ function render(){
   else if(S.tab==="acct") renderAcct(m);
   else if(S.tab==="hours") m.innerHTML=hoursSection();
   else if(S.tab==="vatset") m.innerHTML=vatSection();
+  else if(S.tab==="chart") m.innerHTML=renderChart();
   else if(S.tab==="backup") m.innerHTML=backupSection();
   else renderSettings(m);
   // previous / next section buttons at the bottom of every page
@@ -1383,6 +1384,159 @@ function reportVat(){
   return {html:rptShell(`ملخص ضريبة القيمة المضافة – ${esc(C.name)}`, `${esc(vatPeriodLabel(p))} (${esc(p.start)} إلى ${esc(p.end)})`, body, "landscape"), orient:"landscape", name:`الضريبة-${C.name}-${p.key}`};
 }
 
+/* ---------- شجرة الحسابات ومراكز الكلفة لكل شركة: acct/main.chart = {<co>: {accts:[{id,name,parent}], ccs:[{id,name}]}}
+   (لا تُحفظ حتى أول تعديل؛ الافتراضي CHART_DEF بمعرّفات ثابتة). مركز الكلفة: "s:<موقع>" أو "c:<سيارة>" أو "k:<مركز يدوي>" أو "" (عام).
+   السندات: المصروف acct/main.exp و القبض acct/main.pays مع {no, acc, cc}؛ الترقيم في acct/main.seq = {"<co>:pv": n, "<co>:rv": n}. ---------- */
+const CHART_DEF=[
+  ["inc","الإيرادات",null],["inc_pay","دفعات العملاء (العقود)","inc"],["inc_other","إيرادات أخرى","inc"],
+  ["exp","المصروفات",null],
+  ["exp_proj","مصروفات المشاريع","exp"],["exp_proj_mat","مواد","exp_proj"],["exp_proj_sub","مقاولون","exp_proj"],["exp_proj_rent","إيجار معدات","exp_proj"],["exp_proj_fuel","بترول وديزل","exp_proj"],["exp_proj_trans","نقل","exp_proj"],["exp_proj_fees","رسوم وتصاريح","exp_proj"],["exp_proj_tools","أدوات صغيرة","exp_proj"],["exp_proj_other","مصروفات مشاريع أخرى","exp_proj"],
+  ["exp_gen","المصروفات العامة","exp"],["exp_gen_sal","رواتب إدارية وسائق","exp_gen"],["exp_gen_visa","إقامات وتأشيرات","exp_gen"],["exp_gen_rent","إيجار مكتب وسكن","exp_gen"],["exp_gen_util","كهرباء وماء","exp_gen"],["exp_gen_tel","اتصالات وإنترنت","exp_gen"],["exp_gen_ins","تأمين","exp_gen"],["exp_gen_trans","نقل ومواصلات","exp_gen"],["exp_gen_other","مصروفات عامة أخرى","exp_gen"],
+  ["exp_car","مصروفات السيارات","exp"],["exp_car_fuel","بترول","exp_car"],["exp_car_maint","صيانة","exp_car"],["exp_car_reg","تسجيل وتأمين","exp_car"],["exp_car_other","أخرى","exp_car"]
+].map(([id,name,parent])=>({id,name,parent}));
+const CHART_LOCK=new Set(["inc","exp","inc_pay","exp_proj_mat","exp_proj_sub","exp_proj_rent"]);
+function chartOf(co){ const c=((S.acct&&S.acct.chart)||{})[co]; return {accts:(c&&Array.isArray(c.accts))?c.accts:CHART_DEF, ccs:(c&&Array.isArray(c.ccs))?c.ccs:[{id:"cc_home", name:"السكن"}]}; }
+function accById(co,id){ return chartOf(co).accts.find(a=>a.id===id); }
+function accPath(co,id){ const out=[]; let a=accById(co,id); for(let i=0;a&&i<5;i++){ out.unshift(a.name); a=a.parent?accById(co,a.parent):null; } return out; }
+function accLabel(co,id){ const p=accPath(co,id); return p.length ? p.slice(1).join(" › ") || p[0] : "حساب محذوف"; }
+function accUnder(co,id,anc){ let a=accById(co,id); for(let i=0;a&&i<5;i++){ if(a.id===anc) return true; a=a.parent?accById(co,a.parent):null; } return false; }
+function accDepth(co,id){ return accPath(co,id).length; }
+function accChildren(co,id){ return chartOf(co).accts.filter(a=>a.parent===id); }
+function accLeaves(co,root){ return chartOf(co).accts.filter(a=>a.parent && accUnder(co,a.id,root) && !accChildren(co,a.id).length); }
+function kindToAcc(x){
+  const k=x.kind||"", car=!!x.car, s=x.site&&siteById(x.site), proj=!!(s&&s.project!==false);
+  if(/بترول/.test(k)) return car?"exp_car_fuel":proj?"exp_proj_fuel":"exp_gen_other";
+  if(/^ماء/.test(k)) return proj?"exp_proj_other":"exp_gen_util";
+  if(/نقل/.test(k)) return proj?"exp_proj_trans":"exp_gen_trans";
+  if(/أدوات/.test(k)) return proj?"exp_proj_tools":"exp_gen_other";
+  if(/رسوم/.test(k)) return proj?"exp_proj_fees":"exp_gen_other";
+  if(/إقامات/.test(k)) return "exp_gen_visa";
+  if(/رواتب/.test(k)) return "exp_gen_sal";
+  if(/إيجار/.test(k)) return "exp_gen_rent";
+  if(/صيانة/.test(k)) return car?"exp_car_maint":proj?"exp_proj_other":"exp_gen_other";
+  if(/اتصالات/.test(k)) return "exp_gen_tel";
+  if(/تأمين/.test(k)) return car?"exp_car_reg":"exp_gen_ins";
+  return car?"exp_car_other":proj?"exp_proj_other":"exp_gen_other";
+}
+function expAcc(x){ return x.acc || kindToAcc(x); }
+function expCc(x){ return x.cc!=null ? x.cc : x.car ? "c:"+x.car : x.site ? "s:"+x.site : ""; }
+function payAcc(x){ return x.acc || "inc_pay"; }
+function payCc(x){ return x.cc!=null ? x.cc : x.site ? "s:"+x.site : ""; }
+function ccName(co,key){ if(!key) return "عام (بدون مركز)"; const t=key.slice(0,1), id=key.slice(2);
+  if(t==="s") return locName(id); if(t==="c"){ const it=eqById(id); return "🚗 "+(it?it.name:"معدة محذوفة"); }
+  const c=chartOf(co).ccs.find(x=>x.id===id); return c?c.name:"مركز محذوف"; }
+function ccOptions(co, sel, opts){
+  opts=opts||{}; const ps=siteList().filter(s=>coOfSite(s.id)===co); const cars=carList().filter(it=>coOfCar(it.id)===co); const cc=chartOf(co).ccs;
+  const o=(v,t)=>`<option value="${esc(v)}" ${sel===v?"selected":""}>${esc(t)}</option>`;
+  return (opts.all?o("__all","كل مراكز الكلفة"):"")+(opts.noGen?"":o("","عام (بدون مركز)"))
+    +(ps.some(s=>s.project!==false)?`<optgroup label="المشاريع">${ps.filter(s=>s.project!==false).map(s=>o("s:"+s.id,s.name)).join("")}</optgroup>`:"")
+    +(opts.projOnly?"":(ps.some(s=>s.project===false)?`<optgroup label="المكتب ومواقع أخرى">${ps.filter(s=>s.project===false).map(s=>o("s:"+s.id,s.name)).join("")}</optgroup>`:"")
+    +(cc.length?`<optgroup label="مراكز أخرى">${cc.map(c=>o("k:"+c.id,c.name)).join("")}</optgroup>`:"")
+    +(cars.length?`<optgroup label="السيارات والمعدات">${cars.map(it=>o("c:"+it.id,"🚗 "+it.name)).join("")}</optgroup>`:""));
+}
+function accOptions(co, root, sel){
+  const groups=accChildren(co,root); let h="";
+  for(const g of groups){ const lv=accLeaves(co,g.id); if(!accChildren(co,g.id).length){ h+=`<option value="${esc(g.id)}" ${sel===g.id?"selected":""}>${esc(g.name)}</option>`; continue; }
+    h+=`<optgroup label="${esc(g.name)}">${lv.map(a=>`<option value="${esc(a.id)}" ${sel===a.id?"selected":""}>${esc(accPath(co,a.id).slice(2).join(" › "))}</option>`).join("")}</optgroup>`; }
+  return h;
+}
+/* ☰ ← الإعدادات ← «شجرة الحسابات» */
+function renderChart(){
+  acctSub(); if(!S.acctLoaded) return '<div class="empty">جارٍ التحميل…</div>';
+  const co=entryCo(); const C=coById(co); const ch=chartOf(co); const used=chartUsed(co);
+  const row=(a)=>{ const d=accDepth(co,a.id); const kids=accChildren(co,a.id); const lock=CHART_LOCK.has(a.id);
+    return `<div style="display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid var(--line);padding-inline-start:${(d-1)*22}px">
+      <span style="flex:1;${d===1?"font-weight:700;font-size:16px":d===2?"font-weight:600":""}">${d>1?"└ ":""}${raw(a.name)}${used.acc.has(a.id)?' <span class="muted" style="font-size:12px">(مستعمل)</span>':""}</span>
+      ${d<3?`<button type="button" class="btn" data-chadd="${esc(a.id)}" style="padding:4px 10px">+ ${d===1?"مجموعة":"حساب"}</button>`:""}
+      ${d>1?`<button type="button" class="ic" data-chren="${esc(a.id)}" aria-label="تعديل الاسم">✎</button>`:""}
+      ${d>1 && !lock && !kids.length && !used.acc.has(a.id)?`<button type="button" class="ic" data-chdel="${esc(a.id)}" aria-label="حذف">✕</button>`:""}</div>`+kids.map(row).join(""); };
+  const ps=siteList().filter(s=>coOfSite(s.id)===co); const cars=carList().filter(it=>coOfCar(it.id)===co);
+  return `<div class="row-tools">${companies().map(c=>`<button type="button" class="chipbtn" id="chCo_${c.id}" data-co="${c.id}" aria-pressed="${co===c.id}" style="${co===c.id?"background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700":""}">${esc(c.name)}</button>`).join("")}</div>
+  <div class="card"><h2>شجرة حسابات «${raw(C.name)}»</h2><p class="muted">أضف مجموعة أو حساباً متى احتجت، مثل حساب جديد تحت «المصروفات العامة» أو «مصروفات المشاريع». الحساب المستعمل في سندات لا يُحذف، لكن يمكن تعديل اسمه.</p>
+  ${ch.accts.filter(a=>!a.parent).map(row).join("")}</div>
+  <div class="card"><h2>مراكز الكلفة – «${raw(C.name)}»</h2>
+  <div class="muted" style="margin-bottom:6px">تلقائية: المشاريع والمواقع (${ps.length})${cars.length?` والسيارات (${cars.length})`:""} التي تتبع هذه الشركة. تُغيَّر من «الشركات والضريبة».</div>
+  ${ch.ccs.map(c=>`<div style="display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="flex:1">${raw(c.name)}${used.cc.has("k:"+c.id)?' <span class="muted" style="font-size:12px">(مستعمل)</span>':""}</span><button type="button" class="ic" data-ccren="${esc(c.id)}" aria-label="تعديل الاسم">✎</button>${used.cc.has("k:"+c.id)?"":`<button type="button" class="ic" data-ccdel="${esc(c.id)}" aria-label="حذف">✕</button>`}</div>`).join("")||'<div class="muted">لا توجد مراكز يدوية.</div>'}
+  <button type="button" class="btn" id="ccAdd" style="margin-top:8px">+ مركز كلفة (مثل: السكن، المستودع)</button></div>`;
+}
+function chartUsed(co){ const acc=new Set(), cc=new Set(); const d=acctData();
+  for(const x of d.exp) if(coOfExp(x)===co){ acc.add(expAcc(x)); cc.add(expCc(x)); }
+  for(const x of d.pays) if((x.co||coOfSite(x.site))===co){ acc.add(payAcc(x)); cc.add(payCc(x)); }
+  return {acc, cc}; }
+async function chartMut(co, fn){ return acctMutate(D=>{ const all={...(D.chart||{})}; const cur=all[co]||{}; const ch={accts:[...((cur.accts)||CHART_DEF)].map(a=>({...a})), ccs:[...((cur.ccs)||[{id:"cc_home", name:"السكن"}])].map(c=>({...c}))}; if(fn(ch)===false) return false; all[co]=ch; D.chart=all; }); }
+async function chartClick(t){
+  const co=entryCo();
+  if(/^chCo_/.test(t.id||"")){ S.acCo=t.dataset.co; render(); return; }
+  if(t.dataset.chadd){ const p=t.dataset.chadd; const d=accDepth(co,p); const nm=(prompt(d===1?"اسم المجموعة الجديدة تحت «"+accById(co,p).name+"»:":"اسم الحساب الجديد تحت «"+accById(co,p).name+"»:")||"").trim(); if(!nm) return;
+    if(accChildren(co,p).some(a=>a.name===nm)){ toast("هذا الاسم موجود."); return; }
+    if(await chartMut(co, ch=>{ ch.accts.push({id:newId("a"), name:nm, parent:p}); })) toast("أُضيف «"+nm+"»"); return; }
+  if(t.dataset.chren){ const id=t.dataset.chren; const a=accById(co,id); const nm=(prompt("الاسم الجديد:", a.name)||"").trim(); if(!nm || nm===a.name) return;
+    if(await chartMut(co, ch=>{ ch.accts=ch.accts.map(x=>x.id===id?{...x, name:nm}:x); })) toast("حُفظ"); return; }
+  if(t.dataset.chdel){ const id=t.dataset.chdel; const a=accById(co,id); if(!confirm("حذف الحساب «"+a.name+"»؟")) return;
+    if(await chartMut(co, ch=>{ ch.accts=ch.accts.filter(x=>x.id!==id); })) toast("حُذف"); return; }
+  if(t.id==="ccAdd"){ const nm=(prompt("اسم مركز الكلفة الجديد:")||"").trim(); if(!nm) return; if(chartOf(co).ccs.some(c=>c.name===nm)){ toast("هذا الاسم موجود."); return; }
+    if(await chartMut(co, ch=>{ ch.ccs.push({id:newId("k"), name:nm}); })) toast("أُضيف «"+nm+"»"); return; }
+  if(t.dataset.ccren){ const id=t.dataset.ccren; const c=chartOf(co).ccs.find(x=>x.id===id); const nm=(prompt("الاسم الجديد:", c.name)||"").trim(); if(!nm || nm===c.name) return;
+    if(await chartMut(co, ch=>{ ch.ccs=ch.ccs.map(x=>x.id===id?{...x, name:nm}:x); })) toast("حُفظ"); return; }
+  if(t.dataset.ccdel){ const id=t.dataset.ccdel; const c=chartOf(co).ccs.find(x=>x.id===id); if(!confirm("حذف مركز الكلفة «"+c.name+"»؟")) return;
+    if(await chartMut(co, ch=>{ ch.ccs=ch.ccs.filter(x=>x.id!==id); })) toast("حُذف"); return; }
+}
+/* سند صرف / سند قبض */
+function vchNext(co,kind){ const sq=(S.acct&&S.acct.seq)||{}; return (+sq[co+":"+kind]||0)+1; }
+const vchNo = n => String(n||0).padStart(4,"0");
+function voucherForm(co, kind){
+  const C=coById(co); const pre=S.acPre||{}; const pl=payeeList(); const vOn=!!vatCfg(co);
+  const head=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:2px solid var(--accent);padding-bottom:6px;margin-bottom:4px"><b style="font-size:17px">${kind==="pv"?"سند صرف":"سند قبض"} رقم ${vchNo(vchNext(co,kind))}</b><span class="muted">${raw(C.name)}</span></div>`;
+  if(kind==="rv") return head+`<div class="row-tools" style="align-items:flex-end">
+    <label class="f" style="min-width:140px">التاريخ<input type="date" id="vDate" value="${todayStr()}"></label>
+    <label class="f" style="min-width:130px">المبلغ (درهم)<input type="number" id="vAmt" min="0" step="any" inputmode="decimal"></label>
+    <label class="f" style="flex:1;min-width:200px">الحساب<select id="vAcc" data-raw>${accOptions(co,"inc",pre.acc||"inc_pay")}</select></label>
+    <label class="f" style="flex:1;min-width:200px">مركز الكلفة (المشروع)<select id="vCc" data-raw>${ccOptions(co, pre.cc||"", {})}</select></label>
+    <label class="f" style="flex:1;min-width:160px">من (العميل)<input type="text" id="vFrom"></label>
+    <label class="f" style="flex:2;min-width:200px">الوصف<input type="text" id="vNote" placeholder="مثلاً: الدفعة الثانية، شيك رقم…"></label>
+    <button type="button" class="btn solid" id="acSaveRv">حفظ السند</button></div>`;
+  return head+`<div class="row-tools" style="align-items:flex-end">
+    <label class="f" style="min-width:140px">التاريخ<input type="date" id="vDate" value="${todayStr()}"></label>
+    <label class="f" style="min-width:130px">المبلغ (درهم)<input type="number" id="vAmt" min="0" step="any" inputmode="decimal"></label>
+    <label class="f" style="flex:1;min-width:220px">الحساب<select id="vAcc" data-raw><option value="">اختر…</option>${accOptions(co,"exp",pre.acc||"")}</select></label>
+    <label class="f" style="flex:1;min-width:200px">مركز الكلفة<select id="vCc" data-raw>${ccOptions(co, pre.cc||"", {})}</select></label>
+    <label class="f" style="flex:1;min-width:180px">المورد / المحطة / الجهة<select id="exPayee" data-raw><option value="">— بدون —</option>${pl.map(p=>`<option value="${esc(p.key)}">${esc(p.name)}${p.type==="station"?" ⛽":""}</option>`).join("")}<option value="__new">+ جهة جديدة…</option></select></label>
+    <span id="exPNewBox" style="display:none"><label class="f" style="min-width:160px">اسم الجهة الجديدة<input type="text" id="exPName" placeholder="مثلاً: أدنوك المعلا"></label><label class="f" style="min-width:130px">نوعها<select id="exPType"><option value="station">محطة وقود</option><option value="vendor">مورد</option><option value="other">أخرى</option></select></label></span>
+    <label class="f" style="flex:2;min-width:200px">الوصف<input type="text" id="vNote"></label>
+    ${vOn?`<label class="pill" style="display:inline-flex;gap:6px;align-self:center"><input type="checkbox" id="exVat"> عليها ضريبة ${vatRate(co)}%</label>`:""}
+    <label class="f" style="min-width:110px">رقم الفاتورة<input type="text" id="vInv"></label>
+    <button type="button" class="btn solid" id="acSavePv">حفظ السند</button></div>`;
+}
+function ccToSite(cc){ const out={}; if(cc.startsWith("s:")) out.site=cc.slice(2); else if(cc.startsWith("c:")) out.car=cc.slice(2); return out; }
+async function saveVoucher(kind){
+  const co=entryCo(); const amt=+$("vAmt").value, date=$("vDate").value, acc=$("vAcc").value, cc=$("vCc").value, note=$("vNote").value.trim();
+  if(!(amt>0)){ toast("اكتب المبلغ."); return; } if(!date){ toast("اختر التاريخ."); return; } if(!acc){ toast("اختر الحساب."); return; }
+  const ccSite=cc.startsWith("s:")&&siteById(cc.slice(2));
+  if((accUnder(co,acc,"exp_proj")||acc==="inc_pay") && !(ccSite && ccSite.project!==false)){ toast("هذا الحساب يحتاج مشروعاً في «مركز الكلفة»."); return; }
+  const n=vchNext(co,kind); let rec, newP=null;
+  if(kind==="pv"){
+    let payee=$("exPayee").value;
+    if(payee==="__new"){ const nm=$("exPName").value.trim(); if(!nm){ toast("اكتب اسم الجهة الجديدة."); return; } const ex=payeeList().find(p=>p.name===nm); if(ex) payee=ex.key; else { newP={id:newId("py"), name:nm, type:$("exPType").value||"other"}; payee="p:"+newP.id; } }
+    rec={id:newId("x"), no:n, date, amount:amt, acc, cc, kind:(accById(co,acc)||{}).name||"", payee, inv:$("vInv").value.trim(), note, co, by:S.me, at:Date.now(), ...ccToSite(cc)};
+    const vb=$("exVat"); if(vb) rec.vat=vb.checked;
+  } else {
+    rec={id:newId("cp"), no:n, date, amount:amt, acc, cc, from:$("vFrom").value.trim(), note, co, by:S.me, at:Date.now(), site:ccSite?ccSite.id:""};
+  }
+  const key=kind==="pv"?"exp":"pays";
+  const ok=await acctMutate(D=>{ if(newP) D.payees.push(newP); D[key].push(rec); const sq={...(D.seq||{})}; sq[co+":"+kind]=Math.max(+sq[co+":"+kind]||0, n); D.seq=sq; }, {k:"acct", a:kind, co:coName(co), no:n, amount:amt, acc:accLabel(co,acc)});
+  if(ok){ S.acPre=null; S.acLast=[{k:key, id:rec.id}].concat(S.acLast||[]); toast(`✓ حُفظ ${kind==="pv"?"سند الصرف":"سند القبض"} رقم ${vchNo(n)}`); render(); }
+}
+function reportVoucher(){
+  const v=S.vchPrint||{}; const d=acctData(); const x=(d[v.k]||[]).find(y=>y.id===v.id); if(!x) return null;
+  const pv=v.k==="exp"; const co=pv?coOfExp(x):(x.co||coOfSite(x.site)); const C=coById(co); const acc=pv?expAcc(x):payAcc(x); const cc=pv?expCc(x):payCc(x);
+  const tax=pv?vatPart(x.amount, vatExp(x), co):vatPart(x.amount, vatContract(x.site), co);
+  const R=(l,val)=>`<tr><td style="width:32%"><b>${l}</b></td><td>${val}</td></tr>`;
+  const body=`<table class="rpt-t"><tbody>${R("رقم السند", x.no?vchNo(x.no):"—")}${R("التاريخ", esc(x.date||""))}${R("المبلغ", `<b>${money(+x.amount||0)}</b> درهم`)}${tax?R("منها الضريبة", money(tax)+" درهم"):""}${R("الحساب", esc(accPath(co,acc).join(" › ")))}${R("مركز الكلفة", esc(ccName(co,cc)))}${pv?R("المورد / الجهة", esc(payeeName(x.payee)||"—"))+(x.inv?R("رقم الفاتورة", esc(x.inv)):""):R("من", esc(x.from||"—"))}${R("الوصف", esc(x.note||"—"))}${R("أدخله", esc(personName(x.by)))}</tbody></table>
+  <table style="width:100%;margin-top:40px;text-align:center"><tr><td>${pv?"المستلم":"الدافع"}<br><br>.................</td><td>المحاسب<br><br>.................</td><td>المدير<br><br>.................</td></tr></table>
+  <p class="rpt-note">${esc(C.name)}${C.trn?` · TRN ${esc(C.trn)}`:""}</p>`;
+  return {html:rptShell(`${pv?"سند صرف":"سند قبض"} رقم ${x.no?vchNo(x.no):""}`, esc(C.name), body, "portrait"), orient:"portrait", name:`${pv?"سند-صرف":"سند-قبض"}-${C.name}-${x.no?vchNo(x.no):x.id}`};
+}
+
 /* ---------- حسابات المشاريع: acct/main = {projects:{<siteId>:{contract}}, pays:[{id,site,date,amount,note,by,at}], exp:[{id,site,date,amount,note,by,at}]}
    الإدخال لصاحب الشركة والصلاحيات الكاملة. الربح والخسارة ومجموع المصروفات لصاحب الشركة ولمن أُعطي «يرى الأرباح والخسائر» (config/roles.users[uid].profit). ---------- */
 function canSeeProfit(){ return S.isOwner || (myRole()==="full" && !!((roleOf(S.me)||{}).profit)); }
@@ -1437,12 +1591,11 @@ function payForm(co){
     <button type="button" class="btn solid" id="acAddPay">حفظ الدفعة</button></div>`;
 }
 function renderAcctEntry(){
-  const co=entryCo(); const C=coById(co); const tp=S.acEntry||"exp";
+  const co=entryCo(); const tp=S.acEntry==="pay"||S.acEntry==="rv"?"rv":"pv";
   const d=acctData(); const last=(S.acLast||[]).map(x=>({...x, r:(d[x.k]||[]).find(y=>y.id===x.id)})).filter(x=>x.r).slice(0,5);
-  return `<div class="card" style="border-color:var(--accent)"><h2>تسجيل في «${raw(C.name)}»</h2>
-  <div class="row-tools">${[["exp","مصروف"],["pay","دفعة من عميل"]].map(([k,t])=>`<button type="button" class="chipbtn" id="acEnt_${k}" aria-pressed="${tp===k}" style="${tp===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t}</button>`).join("")}</div>
-  ${tp==="pay" ? payForm(co) : expForm("", co)}</div>
-  ${last.length?`<div class="card"><h2>آخر ما سجّلته</h2><div class="list">${last.map(x=>`<div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span>${esc(x.r.date)} · ${x.k==="pays"?"دفعة من العميل · "+raw(locName(x.r.site)):esc(x.r.kind||"مصروف")+" · "+raw(expOnTxt(x.r))+(x.r.payee?" · "+raw(payeeName(x.r.payee)):"")} · <b>${money(+x.r.amount||0)}</b></span><button type="button" class="ic" data-acdel="${x.k}:${esc(x.id)}" aria-label="حذف">✕</button></div>`).join("")}</div><div class="muted" style="margin-top:6px">كل السجلات في «كشف الحسابات».</div></div>`:""}`;
+  return `<div class="row-tools">${[["pv","سند صرف (مدفوعات)"],["rv","سند قبض (مقبوضات)"]].map(([k,t])=>`<button type="button" class="chipbtn" id="acEnt_${k}" aria-pressed="${tp===k}" style="${tp===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t}</button>`).join("")}</div>
+  <div class="card" style="border-color:var(--accent)">${voucherForm(co, tp)}</div>
+  ${last.length?`<div class="card"><h2>آخر ما سجّلته</h2><div class="list">${last.map(x=>{ const pv=x.k==="exp"; const c=pv?coOfExp(x.r):(x.r.co||coOfSite(x.r.site)); return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><span>${pv?"صرف":"قبض"} ${x.r.no?vchNo(x.r.no):""} · ${esc(x.r.date)} · ${esc(accLabel(c, pv?expAcc(x.r):payAcc(x.r)))} · ${raw(ccName(c, pv?expCc(x.r):payCc(x.r)))} · <b>${money(+x.r.amount||0)}</b></span><span style="display:flex;gap:4px">${S.downloads?`<button type="button" class="ic" id="acPrint_${x.k}_${esc(x.id)}" data-vk="${x.k}" data-vid="${esc(x.id)}" aria-label="طباعة">🖨</button>`:""}<button type="button" class="ic" data-acdel="${x.k}:${esc(x.id)}" aria-label="حذف">✕</button></span></div>`; }).join("")}</div><div class="muted" style="margin-top:6px">كل السندات في «كشف الحسابات».</div></div>`:""}`;
 }
 async function acctAddExp(fixedSite){
   const amt=+$("exAmt").value, date=$("exDate").value, kind=$("exKind").value, on=$("exOn").value, inv=$("exInv").value.trim(), note=$("exNote").value.trim();
@@ -1485,22 +1638,22 @@ const acPct = (a,b) => b>0 ? Math.round(a/b*100) : 0;
 /* كل السجلات لشركة: اليدوية (دفعات العملاء والمصروفات) + من الأقسام (فواتير المواد، دفعات المقاولين، الإيجار شهرياً) */
 function acctEntries(co){
   const out=[]; const d=acctData(); const t=todayStr();
-  for(const x of d.pays){ const c=coOfSite(x.site); out.push({k:"pays", id:x.id, manual:true, date:x.date||"", kind:"دفعة من العميل", inc:true, site:x.site, onTxt:locName(x.site), who:"", text:x.note||"", amount:+x.amount||0, tax:vatPart(x.amount, vatContract(x.site), c), co:c}); }
-  for(const x of d.exp){ const c=coOfExp(x); out.push({k:"exp", id:x.id, manual:true, date:x.date||"", kind:x.kind||"مصروف", gen:isGenExp(x), site:x.site||"", car:x.car||"", onTxt:expOnTxt(x), who:payeeName(x.payee), text:[x.inv?"فاتورة "+x.inv:"", x.note].filter(Boolean).join(" · "), amount:+x.amount||0, tax:vatPart(x.amount, vatExp(x), c), co:c}); }
-  for(const o of supData().orders) if(supPriced(o)){ const c=coOfSite(o.site); out.push({k:"ord", id:o.id, date:supDate(o), kind:"مواد", site:o.site, onTxt:locName(o.site), who:supVName(o.vendor), text:[o.mat, o.note].filter(Boolean).join(" · "), amount:supTotal(o), tax:vatPart(supTotal(o), vatOrd(o), c), co:c}); }
+  for(const x of d.pays){ const c=x.co||coOfSite(x.site); const acc=payAcc(x), cc=payCc(x); out.push({k:"pays", id:x.id, no:x.no?"ق "+vchNo(x.no):"", manual:true, date:x.date||"", acc, cc, kind:accLabel(c,acc), inc:true, site:x.site, onTxt:ccName(c,cc), who:x.from||"", text:x.note||"", amount:+x.amount||0, tax:vatPart(x.amount, vatContract(x.site), c), co:c}); }
+  for(const x of d.exp){ const c=coOfExp(x); const acc=expAcc(x), cc=expCc(x); out.push({k:"exp", id:x.id, no:x.no?"ص "+vchNo(x.no):"", manual:true, date:x.date||"", acc, cc, kind:accLabel(c,acc), gen:isGenExp(x), site:x.site||"", car:x.car||"", onTxt:ccName(c,cc), who:payeeName(x.payee), text:[x.inv?"فاتورة "+x.inv:"", x.note].filter(Boolean).join(" · "), amount:+x.amount||0, tax:vatPart(x.amount, vatExp(x), c), co:c}); }
+  for(const o of supData().orders) if(supPriced(o)){ const c=coOfSite(o.site); out.push({k:"ord", id:o.id, date:supDate(o), acc:"exp_proj_mat", cc:"s:"+o.site, kind:accLabel(c,"exp_proj_mat"), site:o.site, onTxt:locName(o.site), who:supVName(o.vendor), text:[o.mat, o.note].filter(Boolean).join(" · "), amount:supTotal(o), tax:vatPart(supTotal(o), vatOrd(o), c), co:c}); }
   const sd=scData();
-  for(const p of sd.pays){ const k=sd.contracts.find(x=>x.id===p.kid); if(!k) continue; const c=coOfSite(k.site); out.push({k:"spay", id:p.id, date:p.date||"", kind:"مقاول", site:k.site, onTxt:locName(k.site), who:(scById(k.cid)||{}).name||"", text:[k.scope, p.note].filter(Boolean).join(" · "), amount:+p.amount||0, tax:vatPart(p.amount, vatSPay(p), c), co:c}); }
+  for(const p of sd.pays){ const k=sd.contracts.find(x=>x.id===p.kid); if(!k) continue; const c=coOfSite(k.site); out.push({k:"spay", id:p.id, date:p.date||"", acc:"exp_proj_sub", cc:"s:"+k.site, kind:accLabel(c,"exp_proj_sub"), site:k.site, onTxt:locName(k.site), who:(scById(k.cid)||{}).name||"", text:[k.scope, p.note].filter(Boolean).join(" · "), amount:+p.amount||0, tax:vatPart(p.amount, vatSPay(p), c), co:c}); }
   for(const it of eqData().items) if(isRent(it) && it.rent && it.rent.from){ const c=coOfSite(it.rent.site); const endM=(it.rent.to||t).slice(0,7);
     for(let m=it.rent.from.slice(0,7), i=0; m<=endM && i<120; m=addMonths(m,1), i++){ const amt=rentCost(it,m); if(!(amt>0)) continue; const [y,mm]=m.split("-").map(Number); let dt=m+"-"+String(new Date(Date.UTC(y,mm,0)).getUTCDate()).padStart(2,"0"); if(dt>t) dt=t;
-      out.push({k:"rent", id:it.id+"_"+m, date:dt, kind:"إيجار معدات", site:it.rent.site, onTxt:locName(it.rent.site), who:it.rent.vendor||"", text:it.name+" · "+monthLabel(m), amount:amt, tax:vatPart(amt, vatRent(it), c), co:c}); } }
+      out.push({k:"rent", id:it.id+"_"+m, date:dt, acc:"exp_proj_rent", cc:"s:"+it.rent.site, kind:accLabel(c,"exp_proj_rent"), site:it.rent.site, onTxt:locName(it.rent.site), who:it.rent.vendor||"", text:it.name+" · "+monthLabel(m), amount:amt, tax:vatPart(amt, vatRent(it), c), co:c}); } }
   return co ? out.filter(e=>e.co===co) : out;
 }
 const LG_TYPES=[["","كل الحركات"],["pays","دفعات العملاء (وارد)"],["exp","المصروفات"],["gen","المصروفات العامة فقط"],["ord","فواتير المواد"],["spay","دفعات المقاولين"],["rent","إيجار المعدات"]];
 function lgRows(co){
   const q=S.lg||{}; const from=q.from!=null?q.from:todayStr().slice(0,8)+"01", to=q.to!=null?q.to:todayStr();
   let l=acctEntries(co).filter(e=>(!from || e.date>=from) && (!to || e.date<=to));
-  if(q.type==="gen") l=l.filter(e=>e.k==="exp" && e.gen); else if(q.type) l=l.filter(e=>e.k===q.type);
-  if(q.site==="__gen") l=l.filter(e=>e.k==="exp" && e.gen); else if(q.site) l=l.filter(e=>e.site===q.site);
+  if(q.acc) l=l.filter(e=>e.acc && accUnder(co,e.acc,q.acc));
+  if(q.cc!=null && q.cc!=="__all") l=l.filter(e=>(e.cc||"")===q.cc);
   const words=String(q.q||"").trim().toLowerCase().split(/\s+/).filter(Boolean);
   if(words.length) l=l.filter(e=>{ const h=(e.kind+" "+e.who+" "+e.text+" "+e.onTxt+" "+e.amount+" "+money(e.amount)).toLowerCase(); return words.every(w=>h.includes(w)); });
   l.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
@@ -1514,20 +1667,20 @@ function renderAcctLedger(){
   <div class="row-tools" style="align-items:flex-end">
     <label class="f" style="min-width:140px">من<input type="date" id="lgFrom" value="${esc(R.from)}"></label>
     <label class="f" style="min-width:140px">إلى<input type="date" id="lgTo" value="${esc(R.to)}"></label>
-    <label class="f" style="min-width:170px">نوع الحركة<select id="lgType">${LG_TYPES.map(([k,t])=>`<option value="${k}" ${(q.type||"")===k?"selected":""}>${t}</option>`).join("")}</select></label>
-    <label class="f" style="flex:1;min-width:170px">المشروع / الموقع<select id="lgSite" data-raw><option value="">الكل</option><option value="__gen" ${q.site==="__gen"?"selected":""}>مصروفات عامة (ليست على مشروع)</option>${ps.map(s=>`<option value="${esc(s.id)}" ${q.site===s.id?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label>
+    <label class="f" style="flex:1;min-width:190px">الحساب<select id="lgAcc" data-raw><option value="">كل الحسابات</option>${chartOf(co).accts.map(a=>{ const dd=accDepth(co,a.id); return `<option value="${esc(a.id)}" ${q.acc===a.id?"selected":""}>${"   ".repeat(dd-1)}${esc(a.name)}</option>`; }).join("")}</select></label>
+    <label class="f" style="flex:1;min-width:190px">مركز الكلفة<select id="lgCc" data-raw>${ccOptions(co, q.cc==null?"__all":q.cc, {all:true})}</select></label>
     <label class="f" style="flex:2;min-width:180px">بحث<input type="search" id="lgQ" value="${esc(q.q||"")}" placeholder="مورد، محطة، بترول، إقامات، مقاول، مبلغ…"></label>
     <button type="button" class="btn solid" id="lgGo">عرض</button>${S.downloads?'<button type="button" class="btn" data-pdf="ledger">PDF</button>':""}
   </div><div class="muted" style="margin-top:4px">اترك «من» و«إلى» فارغين لعرض كل السجلات.</div></div>
   <div class="tiles"><div class="tile t1"><b>${money(R.inc)}</b><span>الوارد (دفعات العملاء)</span></div><div class="tile t3"><b>${money(R.out)}</b><span>الصادر (المصروفات)</span></div><div class="tile t5"><b style="color:${R.inc-R.out>=0?"var(--s1)":"var(--s3)"}">${money(R.inc-R.out)}</b><span>الفرق</span></div></div>
-  <div class="card">${R.l.length?`<div class="muted" style="margin-bottom:6px">${R.l.length} حركة</div><div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>النوع</th><th>على</th><th>الجهة</th><th>البيان</th><th class="n">وارد</th><th class="n">صادر</th>${vOn?'<th class="n">الضريبة</th>':""}<th></th></tr></thead><tbody>${R.l.slice(0,500).map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(e.kind)}</td><td>${raw(e.onTxt||"")}</td><td>${raw(e.who||"")}</td><td>${raw(e.text||"")}</td><td class="n" style="color:var(--s1)">${e.inc?money(e.amount):""}</td><td class="n">${e.inc?"":money(e.amount)}</td>${vOn?`<td class="n">${e.tax?money(e.tax):""}</td>`:""}<td>${e.manual?`<button type="button" class="ic" data-acdel="${e.k}:${esc(e.id)}" aria-label="حذف">✕</button>`:""}</td></tr>`).join("")}
-  <tr style="font-weight:700"><td colspan="5">المجموع</td><td class="n">${money(R.inc)}</td><td class="n">${money(R.out)}</td>${vOn?`<td class="n">${money(R.tIn+R.tOut)}</td>`:""}<td></td></tr></tbody></table></div>${R.l.length>500?'<div class="muted">تظهر أول 500 حركة. ضيّق الفترة.</div>':""}
+  <div class="card">${R.l.length?`<div class="muted" style="margin-bottom:6px">${R.l.length} حركة</div><div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>السند</th><th>الحساب</th><th>مركز الكلفة</th><th>الجهة</th><th>الوصف</th><th class="n">وارد</th><th class="n">صادر</th>${vOn?'<th class="n">الضريبة</th>':""}<th></th></tr></thead><tbody>${R.l.slice(0,500).map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(e.no||"")}</td><td>${esc(e.kind)}</td><td>${raw(e.onTxt||"")}</td><td>${raw(e.who||"")}</td><td>${raw(e.text||"")}</td><td class="n" style="color:var(--s1)">${e.inc?money(e.amount):""}</td><td class="n">${e.inc?"":money(e.amount)}</td>${vOn?`<td class="n">${e.tax?money(e.tax):""}</td>`:""}<td>${e.manual?`<span style="display:flex;gap:2px">${S.downloads?`<button type="button" class="ic" id="acPrint_${e.k}_${esc(e.id)}" data-vk="${e.k}" data-vid="${esc(e.id)}" aria-label="طباعة">🖨</button>`:""}<button type="button" class="ic" data-acdel="${e.k}:${esc(e.id)}" aria-label="حذف">✕</button></span>`:""}</td></tr>`).join("")}
+  <tr style="font-weight:700"><td colspan="6">المجموع</td><td class="n">${money(R.inc)}</td><td class="n">${money(R.out)}</td>${vOn?`<td class="n">${money(R.tIn+R.tOut)}</td>`:""}<td></td></tr></tbody></table></div>${R.l.length>500?'<div class="muted">تظهر أول 500 حركة. ضيّق الفترة.</div>':""}
   <div class="muted" style="margin-top:6px">فواتير المواد ودفعات المقاولين والإيجار تُسجَّل وتُعدَّل من أقسامها.</div>`:'<div class="muted">لا توجد حركات بهذه الشروط.</div>'}</div>`;
 }
 function reportLedger(){
   const co=entryCo(); const C=coById(co); const R=lgRows(co); const vOn=!!vatCfg(co);
-  const rows=R.l.map(e=>[esc(e.date), esc(e.kind), esc(e.onTxt||""), esc(e.who||""), esc(e.text||""), e.inc?money(e.amount):"", e.inc?"":money(e.amount)].concat(vOn?[e.tax?money(e.tax):""]:[]));
-  const body=`<div class="rpt-tiles"><div><b>${money(R.inc)}</b>الوارد</div><div><b>${money(R.out)}</b>الصادر</div><div><b>${money(R.inc-R.out)}</b>الفرق</div></div>`+rTable(["التاريخ","النوع","على","الجهة","البيان","وارد","صادر"].concat(vOn?["الضريبة"]:[]), rows, ["<b>المجموع</b>","","","","",`<b>${money(R.inc)}</b>`,`<b>${money(R.out)}</b>`].concat(vOn?[`<b>${money(R.tIn+R.tOut)}</b>`]:[]))+`<p class="rpt-note">${esc(C.name)}${C.trn?` · TRN ${esc(C.trn)}`:""} · المبالغ بالدرهم شاملة الضريبة.</p>`;
+  const rows=R.l.map(e=>[esc(e.date), esc(e.no||""), esc(e.kind), esc(e.onTxt||""), esc(e.who||""), esc(e.text||""), e.inc?money(e.amount):"", e.inc?"":money(e.amount)].concat(vOn?[e.tax?money(e.tax):""]:[]));
+  const body=`<div class="rpt-tiles"><div><b>${money(R.inc)}</b>الوارد</div><div><b>${money(R.out)}</b>الصادر</div><div><b>${money(R.inc-R.out)}</b>الفرق</div></div>`+rTable(["التاريخ","السند","الحساب","مركز الكلفة","الجهة","الوصف","وارد","صادر"].concat(vOn?["الضريبة"]:[]), rows, ["<b>المجموع</b>","","","","","",`<b>${money(R.inc)}</b>`,`<b>${money(R.out)}</b>`].concat(vOn?[`<b>${money(R.tIn+R.tOut)}</b>`]:[]))+`<p class="rpt-note">${esc(C.name)}${C.trn?` · TRN ${esc(C.trn)}`:""} · المبالغ بالدرهم شاملة الضريبة.</p>`;
   return {html:rptShell(`كشف حسابات ${esc(C.name)}`, `${R.from?esc(R.from):"من البداية"} إلى ${R.to?esc(R.to):"اليوم"}`, body, "landscape"), orient:"landscape", name:`كشف-حسابات-${C.name}-${R.from||"الكل"}`};
 }
 function acctListRows(l, prof){
@@ -1537,10 +1690,10 @@ function acctListRows(l, prof){
     return `<button type="button" class="site-card" data-acsel="${esc(s.id)}"><div class="w-head"><span class="w-name">${raw(s.name)}</span><span class="pill">الإنجاز ${o}%</span><span class="pill">${esc(coName(coOfSite(s.id)))}</span>${s.done?'<span class="pill">منجز</span>':""}</div>
     ${a.contract?`<div class="labor"><span>العقد <b>${money0(a.contract)}</b></span><span>المستلم <b>${money0(a.got)}</b> (${pp}%)</span><span>الباقي على العميل <b>${money0(a.remain)}</b></span>${pr}</div>${warn}`:'<div class="muted">لم تُسجَّل قيمة العقد بعد.</div>'}</button>`; }).join("")}</div>`;
 }
-function acctMoneyRows(list, key){
+function acctMoneyRows(list, key, noForm){
   const rows=[...list].sort((a,b)=>a.date<b.date?1:-1);
   return `<div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th class="n">المبلغ</th><th>ملاحظة</th><th>أدخلها</th><th></th></tr></thead><tbody>${rows.length?rows.map(x=>`<tr><td>${esc(x.date||"")}</td><td class="n">${money(+x.amount||0)}</td><td>${raw(x.note||"")}</td><td>${esc(personName(x.by))}</td><td><button type="button" class="ic" data-acdel="${key}:${esc(x.id)}" aria-label="حذف">✕</button></td></tr>`).join(""):`<tr><td colspan="5" class="muted">لا يوجد بعد.</td></tr>`}</tbody></table></div>
-  <div class="row-tools" style="align-items:flex-end;margin-top:8px"><label class="f" style="min-width:140px">التاريخ<input type="date" id="${key}Date" value="${todayStr()}"></label><label class="f" style="min-width:130px">المبلغ (درهم)<input type="number" id="${key}Amt" min="0" step="any" inputmode="decimal"></label><label class="f" style="flex:1;min-width:150px">ملاحظة<input type="text" id="${key}Note"></label><button type="button" class="btn solid" data-acadd="${key}">+ إضافة</button></div>`;
+  ${noForm?"":`<div class="row-tools" style="align-items:flex-end;margin-top:8px"><label class="f" style="min-width:140px">التاريخ<input type="date" id="${key}Date" value="${todayStr()}"></label><label class="f" style="min-width:130px">المبلغ (درهم)<input type="number" id="${key}Amt" min="0" step="any" inputmode="decimal"></label><label class="f" style="flex:1;min-width:150px">ملاحظة<input type="text" id="${key}Note"></label><button type="button" class="btn solid" data-acadd="${key}">+ إضافة</button></div>`}`;
 }
 function renderAcctOne(s, prof){
   const a=acctSite(s.id); const o=Math.round(overall(s)); const pp=acPct(a.got,a.contract);
@@ -1550,8 +1703,8 @@ function renderAcctOne(s, prof){
   ${vatCfg(coOfSite(s.id))&&a.contract&&vatContract(s.id)?`<div class="muted">المبلغ شامل الضريبة. بدون الضريبة: ${money(a.contract-vatPart(a.contract,true,coOfSite(s.id)))} · الضريبة: ${money(vatPart(a.contract,true,coOfSite(s.id)))}</div>`:""}
   ${a.contract?`<div class="labor" style="margin-top:8px"><span>العقد <b>${money(a.contract)}</b></span><span>المستلم <b>${money(a.got)}</b></span><span>الباقي على العميل <b>${money(a.remain)}</b></span></div>`:""}
   ${a.contract && o-pp>=15?`<div style="color:var(--s3);margin-top:6px">⚠ الإنجاز ${o}% والمدفوع ${pp}%: العميل متأخر في الدفع.</div>`:""}</div>
-  <div class="card"><h2>دفعات العميل</h2>${acctMoneyRows(a.pays,"pays")}</div>
-  <div class="card"><h2>المصروفات اليومية لهذا المشروع</h2><p class="muted">بترول ومولدات، ماء، نقل، رسوم وتصاريح… (ما لا يُسجَّل في طلبات المواد والمقاولين والمعدات)</p>${expTable(a.exp,false)}${expForm(s.id)}</div>`;
+  <div class="card"><h2>دفعات العميل</h2>${acctMoneyRows(a.pays,"pays",true)}<button type="button" class="btn solid" id="acPreRv" style="margin-top:8px">+ سند قبض لهذا المشروع</button></div>
+  <div class="card"><h2>المصروفات اليومية لهذا المشروع</h2><p class="muted">بترول ومولدات، ماء، نقل، رسوم وتصاريح… (ما لا يُسجَّل في طلبات المواد والمقاولين والمعدات)</p>${expTable(a.exp,false)}<button type="button" class="btn solid" id="acPreExp" style="margin-top:8px">+ سند صرف على هذا المشروع</button></div>`;
   if(prof){
     const c=acctCost(s); const co=coOfSite(s.id); const vOn=!!vatCfg(co); const cVat=vatPart(a.contract, vatContract(s.id), co), iVat=vatInputSite(s.id);
     const p=(a.contract-cVat)-(c.total-iVat), cash=a.got-c.total;
@@ -1593,11 +1746,15 @@ function renderAcct(m){
 async function acctClick(t){
   if(t.dataset.acsel){ S.acctSel=t.dataset.acsel; render(); window.scrollTo(0,0); return true; }
   if(t.id==="acBack"){ S.acctSel=null; render(); window.scrollTo(0,0); return true; }
-  if(t.id==="lgGo"){ S.lg={from:$("lgFrom").value, to:$("lgTo").value, type:$("lgType").value, site:$("lgSite").value, q:$("lgQ").value}; render(); return true; }
+  if(t.id==="lgGo"){ S.lg={from:$("lgFrom").value, to:$("lgTo").value, acc:$("lgAcc").value, cc:$("lgCc").value, q:$("lgQ").value}; render(); return true; }
   if(t.id==="acClear"){ S.acctQ={}; render(); return true; }
-  if(/^acCo_/.test(t.id||"")){ S.acCo=t.dataset.co||""; S.vatPer=""; S.lg={...(S.lg||{}), site:""}; render(); return true; }
+  if(/^acCo_/.test(t.id||"")){ S.acCo=t.dataset.co||""; S.vatPer=""; S.lg={...(S.lg||{}), acc:"", cc:"__all"}; render(); return true; }
   if(/^acView_/.test(t.id)){ S.acView=t.id.slice(7); render(); return true; }
-  if(t.id==="acEnt_exp"||t.id==="acEnt_pay"){ S.acEntry=t.id.slice(6); render(); return true; }
+  if(t.id==="acEnt_pv"||t.id==="acEnt_rv"){ S.acEntry=t.id.slice(6); render(); return true; }
+  if(t.id==="acSavePv"){ await saveVoucher("pv"); return true; }
+  if(t.id==="acSaveRv"){ await saveVoucher("rv"); return true; }
+  if(/^acPrint_/.test(t.id||"")){ S.vchPrint={k:t.dataset.vk, id:t.dataset.vid}; exportPdf("voucher"); return true; }
+  if(t.id==="acPreExp"||t.id==="acPreRv"){ const id=S.acctSel; S.acCo=coOfSite(id); S.acPre={cc:"s:"+id, acc:t.id==="acPreRv"?"inc_pay":""}; S.acView="entry"; S.acEntry=t.id==="acPreRv"?"rv":"pv"; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
   if(t.id==="acAddPay"){ await acctAddPay(); return true; }
   if(t.id==="vatFiled"){ const co=t.dataset.co, key=t.dataset.per; const was=vatFiledRec(co,key); await acctMutate(D=>{ const v={...(D.vat||{})}; const f={...(v.filed||{})}; if(was){ delete f[co+":"+key]; if(co==="shj") delete f[key]; } else f[co+":"+key]={at:Date.now(), by:S.me}; v.filed=f; D.vat=v; }); toast(was?"أُلغيت العلامة":"سُجّل تقديم الإقرار"); return true; }
   if(t.id==="acAddExp"){ await acctAddExp(t.dataset.fixed||""); return true; }
@@ -3618,7 +3775,7 @@ function geoTest(){
 
 async function exportPdf(kind){
   if(!S.downloads){ toast("تحميل الملفات غير متاح هنا. افتح التطبيق من متصفح Chrome."); return; }
-  const rep = ({today:reportToday, month:reportMonth, pay:reportPay, project:reportProject, projects:reportProjects, subc:reportSubc, subcOne:reportSubcOne, vat:reportVat, ledger:reportLedger, ended:reportEnded, equip:reportEquip, stock:reportStock, sup:reportSup, supV:reportSupV})[kind]();
+  const rep = ({today:reportToday, month:reportMonth, pay:reportPay, project:reportProject, projects:reportProjects, subc:reportSubc, subcOne:reportSubcOne, vat:reportVat, ledger:reportLedger, voucher:reportVoucher, ended:reportEnded, equip:reportEquip, stock:reportStock, sup:reportSup, supV:reportSupV})[kind]();
   if(!rep) return;
   toast("جارٍ تجهيز ملف PDF…");
   const host=document.createElement("div"); host.className="rpt-host"; host.innerHTML=rep.html; document.body.appendChild(host);
@@ -3989,6 +4146,7 @@ document.addEventListener("click", ev=>{
   const t=ev.target.closest("button"); if(!t) return;
   if(S.tab==="acct" && (t.dataset.acsel||t.dataset.acadd||t.dataset.acdel||/^ac/.test(t.id||"")||t.id==="vatFiled"||t.id==="lgGo")){ acctClick(t); return; }
   if(t.id==="vtSave"){ vatSaveCfg(); return; }
+  if(S.tab==="chart" && (/^chCo_/.test(t.id||"")||t.dataset.chadd||t.dataset.chren||t.dataset.chdel||t.id==="ccAdd"||t.dataset.ccren||t.dataset.ccdel)){ chartClick(t); return; }
   if(/^goVat_/.test(t.id||"")){ S.tab="acct"; S.acctSel=null; S.acView="vat"; S.acCo=t.dataset.co; S.vatPer=t.dataset.per; render(); window.scrollTo(0,0); return; }
   if(t.id==="hideVatHome"){ S.vatHomeHidden=true; render(); return; }
   if(t.id==="gpsBtn"){ if(!S.gpsBusy) gpsCheckIn(); return; }
