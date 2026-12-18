@@ -662,7 +662,11 @@ function applyLang(){
 }
 
 /* ---------- data ---------- */
-function workers(){ return (S.config && Array.isArray(S.config.workers)) ? S.config.workers.filter(w=>w && w.id && w.name) : []; }
+function allNames(){ return (S.config && Array.isArray(S.config.workers)) ? S.config.workers.filter(w=>w && w.id && w.name) : []; }
+// الزوار (job = "زائر"): خارج الدوام والرواتب وتكلفة العمالة وقواعد التأخير
+function workers(){ return allNames().filter(w=>w.job!=="زائر"); }
+function visitors(){ return allNames().filter(w=>w.job==="زائر"); }
+function isVisitorUid(uid){ const r=S.roles&&S.roles.users&&S.roles.users[uid]; return !!(r && r.wid && visitors().some(v=>v.id===r.wid)); }
 function sites(){ return siteList().map(s=>s.name); }
 const ROLES = {full:"صلاحيات كاملة: كل الأقسام ويعدّل القوائم والمشاريع", engineer:"مهندس: تسجيل الدوام وتحديث تقدم العمل", site:"مهندس موقع محدد: تسجيل وتحديث في مواقعه فقط", supervisor:"مشرف: تسجيل + تقرير اليوم + تحديث تقدم العمل", manager:"مدير / محاسب: التقارير وتقدم العمل (مشاهدة)", viewer:"مشاهد: يرى تقدم العمل فقط"};
 function roleOf(uid){ const r=S.roles&&S.roles.users&&S.roles.users[uid]; return r&&ROLES[r.role] ? r : null; }
@@ -1170,6 +1174,14 @@ function monthWorkerSite(mon){
   const cols=sites().filter(s=>found.has(s)).concat([...found].filter(s=>!sites().includes(s)));
   return {cols,per};
 }
+function visitorsMonthCard(mon){
+  if(!canManage()) return "";
+  const linked=Object.entries((S.roles&&S.roles.users)||{}).filter(([,r])=>r&&r.wid).map(([uid,r])=>({uid, w:visitors().find(v=>v.id===r.wid)})).filter(x=>x.w);
+  if(!linked.length) return "";
+  gpsEnsureMonth(mon); const list=S.gpsMonth[mon]||[];
+  const rows=linked.map(x=>{ const v=list.filter(r=>r.uid===x.uid && !r.noCheckin).sort((a,b)=>a.date<b.date?-1:1); return {name:x.w.name, n:v.length, days:v.map(r=>r.date.slice(8)+(r.siteName?" "+r.siteName:""))}; });
+  return `<div class="card"><h2>زيارات الزوار</h2><div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th class="n">عدد الزيارات</th><th>الأيام</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${raw(r.name)}</td><td class="n"><b>${r.n}</b></td><td>${r.days.length?raw(r.days.join("، ")):"—"}</td></tr>`).join("")}</tbody></table></div><div class="muted">من الحضور بالموقع. الزوار لا يدخلون في الرواتب.</div></div>`;
+}
 function renderMonth(m){
   ensureMonth(S.month);
   const per=monthSummary(S.month);
@@ -1184,6 +1196,7 @@ function renderMonth(m){
     if(!rows.length) return '<div class="card"><h2>أيام العمل في كل موقع</h2><div class="muted">لا يوجد حضور مسجّل في هذا الشهر.</div></div>';
     const tot={}; cols.forEach(c=>tot[c]=0); rows.forEach(w=>cols.forEach(c=>tot[c]+=per[w.id][c]||0));
     return `<div class="card"><h2>أيام العمل في كل موقع</h2><div class="tbl-wrap"><table><thead><tr><th>الاسم</th>${cols.map(c=>`<th class="n">${raw(c)}</th>`).join("")}<th class="n">المجموع</th></tr></thead><tbody>${rows.map(w=>{const r=per[w.id]; const t=cols.reduce((a,c)=>a+(r[c]||0),0); return `<tr><td>${numName(w)}</td>${cols.map(c=>`<td class="n">${r[c]||'<span class="muted">–</span>'}</td>`).join("")}<td class="n"><b>${t}</b></td></tr>`;}).join("")}<tr><td><b>المجموع</b></td>${cols.map(c=>`<td class="n"><b>${tot[c]}</b></td>`).join("")}<td class="n"><b>${cols.reduce((a,c)=>a+tot[c],0)}</b></td></tr></tbody></table></div><p class="muted" style="margin:8px 0 0">الأرقام أيام حضور (شهري + مقطوعية) في كل موقع.</p></div>`; })()}
+  ${visitorsMonthCard(S.month)}
   <div class="row-tools">${S.downloads?'<button type="button" class="btn" data-pdf="month">تحميل PDF للطباعة</button>':""}<button type="button" class="btn" id="copyMonth">نسخ الجدول للصقه في الجدول الإلكتروني</button></div>
   <textarea id="copyBox" hidden readonly aria-label="الجدول للنسخ"></textarea>`;
 }
@@ -1202,7 +1215,7 @@ function renderPeople(m){
     ${ROLES[r.role] && r.role!=="viewer"?`<label class="pill" style="display:inline-flex;gap:6px;margin-top:8px;margin-inline-start:6px"><input type="checkbox" data-prog-for="${esc(id)}" ${r.prog?"checked":""}> يرى تقدم العمل</label>`:""}
     ${ROLES[r.role] && (r.prog || r.role==="viewer")?`<div class="muted" style="margin-top:8px">المشاريع التي يراها:</div><div class="names" style="margin-top:4px">${siteList().filter(x=>x.project!==false).map(x=>`<label class="pill"><input type="checkbox" data-psite-for="${esc(id)}" value="${esc(x.name)}" ${(r.progSites||[]).includes(x.name)?"checked":""}> ${raw(x.name)}</label>`).join("")}</div>`:""}
     ${ROLES[r.role]?`<label class="f" style="margin-top:8px">يبدأ دوامه بعد دوام الشركة بـ (دقيقة)<input type="number" data-shift-for="${esc(id)}" value="${esc(r.shift||0)}" min="0" max="300" step="15" dir="ltr"></label><div class="muted">0 = نفس وقت الشركة. مثلاً 60 إذا كان دوامه 8:00 ودوام الشركة 7:00.</div>`:""}
-    ${ROLES[r.role]?`<label class="f" style="margin-top:8px">اسمه في قائمة المهندسين (لربط حضوره بالموقع بالدوام والراتب)<select data-wid-for="${esc(id)}"><option value="">— غير مربوط —</option>${workers().filter(w=>w.job==="مهندس" && !endedOf(w.id)).map(w=>`<option value="${esc(w.id)}" ${r.wid===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>`:""}
+    ${ROLES[r.role]?`<label class="f" style="margin-top:8px">اسمه في قائمة المهندسين (لربط حضوره بالموقع بالدوام والراتب)<select data-wid-for="${esc(id)}"><option value="">— غير مربوط —</option>${workers().filter(w=>w.job==="مهندس" && !endedOf(w.id)).concat(visitors()).map(w=>`<option value="${esc(w.id)}" ${r.wid===w.id?"selected":""}>${esc(w.name)}${w.job==="زائر"?" (زائر)":""}</option>`).join("")}</select></label>`:""}
     ${r.role==="site"?`<div class="names" style="margin-top:8px">${ss.map(s=>`<label class="pill"><input type="checkbox" data-site-for="${esc(id)}" value="${esc(s)}" ${(r.sites||[]).includes(s)?"checked":""}> ${raw(s)}</label>`).join("")}</div>`:""}</div>`;
   }
   if(others.length) html+= S.isOwner ? `<button type="button" class="btn solid" id="saveRoles">حفظ الصلاحيات</button>` : `<div class="muted">تعديل الصلاحيات لصاحب التطبيق فقط.</div>`;
@@ -1220,7 +1233,7 @@ function logEvent(ev){
     await ref.set({date, events});
   }).catch(()=>{});
 }
-const wName = id => (workers().find(w=>w.id===id)||{}).name || "عامل محذوف";
+const wName = id => (allNames().find(w=>w.id===id)||{}).name || "عامل محذوف";
 async function loadLog(){
   if(!S.db) return;
   S.logLoading=true; render();
@@ -1262,7 +1275,8 @@ function renderSettings(m){
   const eng=ws.filter(w=>w.job==="مهندس").map(w=>w.name).join("\n");
   const wrk=ws.filter(w=>w.job!=="مهندس").map(w=>w.name).join("\n");
   m.innerHTML = `<div class="card"><h2>المواقع</h2><p class="muted">المواقع تُضاف وتُعدّل من قسم «تقدم العمل» ← «إدارة المشاريع والمراحل» (لصاحب التطبيق فقط)، وتظهر هنا وفي التسجيل تلقائياً.</p><div class="names">${sites().map(s=>`<span class="pill">${raw(s)}</span>`).join("")}</div></div>
-  <div class="lists2"><div class="card"><h2>المهندسون</h2><p class="muted">اسم كل مهندس في سطر.</p><textarea id="engTa">${esc(eng)}</textarea></div>
+  <div class="lists2"><div class="card"><h2>الزوار</h2><p class="muted">اسم كل زائر في سطر. الزائر لا يدخل في الدوام ولا الرواتب ولا تكلفة العمالة، ولا يُحسب عليه تأخير أو غياب.</p><textarea id="visTa">${esc(visitors().filter(w=>!endedOf(w.id)).map(w=>w.name).join("\n"))}</textarea></div>
+  <div class="card"><h2>المهندسون</h2><p class="muted">اسم كل مهندس في سطر.</p><textarea id="engTa">${esc(eng)}</textarea></div>
   <div class="card"><h2>العمال</h2><p class="muted">اسم كل عامل في سطر. إذا غيّرت اسماً تبدأ له سجلات جديدة، فالأفضل أن تصحّح الاسم قبل بدء التسجيل.</p><textarea id="wrkTa" style="min-height:220px">${esc(wrk)}</textarea></div></div>
   <button type="button" class="btn solid" id="saveLists">حفظ القوائم</button>
   ${docsSection()}
@@ -1498,9 +1512,10 @@ async function saveRoles(){
 
 async function saveLists(){
   const lines = id => $(id).value.split("\n").map(s=>s.trim()).filter(Boolean);
-  const all=workers(); const old=all.filter(w=>!endedOf(w.id)); const keep=all.filter(w=>endedOf(w.id)); const byName={}; old.forEach(w=>byName[w.job+"|"+w.name]=w.id);
-  let i=0; const mk=(name,job)=>({id: byName[job+"|"+name] || ("w"+Date.now().toString(36)+(i++).toString(36)), name, job});
-  const list=[...new Set(lines("engTa"))].map(n=>mk(n,"مهندس")).concat([...new Set(lines("wrkTa"))].map(n=>mk(n,"عامل"))).concat(keep);
+  const all=allNames(); const old=all.filter(w=>!endedOf(w.id)); const keep=all.filter(w=>endedOf(w.id)); const byName={}, byOnly={}; old.forEach(w=>{ byName[w.job+"|"+w.name]=w.id; if(!byOnly[w.name]) byOnly[w.name]=w.id; });
+  let i=0; const used=new Set(); const mk=(name,job)=>{ let id=byName[job+"|"+name]; if(!id || used.has(id)) id=byOnly[name]; if(!id || used.has(id)) id="w"+Date.now().toString(36)+(i++).toString(36); used.add(id); return {id, name, job}; };
+  // ينتقل الاسم بين القوائم (مثلاً من المهندسين إلى الزوار) بنفس معرّفه فتبقى سجلاته
+  const list=[...new Set(lines("visTa"))].map(n=>mk(n,"زائر")).concat([...new Set(lines("engTa"))].map(n=>mk(n,"مهندس"))).concat([...new Set(lines("wrkTa"))].map(n=>mk(n,"عامل"))).concat(keep);
   const oldN=new Set(old.map(w=>w.name)), newN=new Set(list.map(w=>w.name));
   const diff={k:"lists", addW:[...newN].filter(n=>!oldN.has(n)), delW:[...oldN].filter(n=>!newN.has(n))};
   try{ await S.db.doc("team/main").set({workers:list}); logEvent(diff); toast("حُفظت القوائم"); }
@@ -3228,7 +3243,7 @@ function gpsHomeCard(){
   if(!S.db || !S.me || !canGps()) return "";
   loadGpsMe(); gpsMineSub(); const H=hoursCfg();
   if(S.gpsMe===undefined) return `<div class="card"><b>📍 حضوري اليوم</b><div class="muted">جارٍ التحميل…</div></div>`;
-  const startTxt = H ? `<div class="muted" style="margin-top:4px">الدوام يبدأ ${esc(startFor(S.me,todayStr(),H))}</div>` : "";
+  const startTxt = H && !isVisitorUid(S.me) ? `<div class="muted" style="margin-top:4px">الدوام يبدأ ${esc(startFor(S.me,todayStr(),H))}</div>` : "";
   if(S.gpsMe){
     const st = H && S.gpsMineLoaded ? gpsStatus(S.me, todayStr(), S.gpsMine||[]) : null;
     let warn="";
@@ -3275,6 +3290,7 @@ function dubaiMin(ms){ return Math.floor(((ms/60000)+240) % 1440); }
 function nowDubaiMin(){ return dubaiMin(Date.now()); }
 /* حالة المهندس في يوم: حاضر، متأخر، غائب (تأخر أكثر من الحد، أو التأخر المتكرر، أو لم يسجّل)، معذور */
 function gpsStatus(uid, date, list){
+  if(isVisitorUid(uid)) return null;
   const H=hoursCfg(); if(!H || date<H.since || date>todayStr() || isOffDay(date,H)) return null;
   const start=hm2min(gpsStartFor(date,H))+shiftOf(uid), grace=+H.grace||30, absAfter=+H.absentAfter||60, limit=+H.lateLimit||3;
   const mine=list.filter(r=>r.uid===uid);
@@ -3327,8 +3343,8 @@ function gpsDayCard(date){
   const rows=list.filter(r=>r.date===date && !r.noCheckin).sort((a,b)=>atMs(a.at)-atMs(b.at));
   const byUid=new Map(rows.map(r=>[r.uid,r]));
   const missing=linkedEngineers().filter(x=>!byUid.has(x.uid) && activeOn(x.wid,date) && !onLeave(x.wid,date));
-  const stTxt = (uid) => { if(!H) return ""; const st=gpsStatus(uid,date,list); return st?GPS_KIND[st.kind]:""; };
-  const exBtn = (uid, name) => { if(!S.isOwner || !H) return ""; const r=list.find(x=>x.uid===uid && x.date===date); const ex=!!(r&&r.excused); return `<button type="button" class="chipbtn" data-gpsex="${esc(uid)}" data-gpsname="${esc(name)}" data-on="${ex?"1":""}">${ex?"إلغاء العذر":"معذور"}</button>`; };
+  const stTxt = (uid) => { if(isVisitorUid(uid)) return "زائر"; if(!H) return ""; const st=gpsStatus(uid,date,list); return st?GPS_KIND[st.kind]:""; };
+  const exBtn = (uid, name) => { if(!S.isOwner || !H || isVisitorUid(uid)) return ""; const r=list.find(x=>x.uid===uid && x.date===date); const ex=!!(r&&r.excused); return `<button type="button" class="chipbtn" data-gpsex="${esc(uid)}" data-gpsname="${esc(name)}" data-on="${ex?"1":""}">${ex?"إلغاء العذر":"معذور"}</button>`; };
   const nameOf = uid => { const x=linkedEngineers().find(e=>e.uid===uid); return x ? x.w.name : ""; };
   return `<div class="card"><h2>حضور المهندسين بالموقع GPS (${rows.length})</h2>${H?`<div class="muted">الدوام ${esc(gpsStartFor(date,H))}${isOffDay(date,H)?" · يوم عطلة":""}</div>`:'<div class="muted">لم تُحدَّد أوقات الدوام بعد (قسم القوائم).</div>'}
   ${rows.length?`<div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th>الموقع</th><th class="n">الساعة</th><th class="n">المسافة</th><th>الحالة</th>${S.isOwner?"<th></th>":""}</tr></thead><tbody>${rows.map(r=>`<tr><td>${raw(r.name||"")}</td><td>${raw(r.siteName||"")}</td><td class="n">${esc(gpsTime(r.at))}</td><td class="n">${esc(gpsFmt(r.dist||0))}</td><td>${esc(stTxt(r.uid))}</td>${S.isOwner?`<td style="white-space:nowrap">${exBtn(r.uid, r.name||"")} <button type="button" class="ic" data-gpsdel="${esc(r.id)}" aria-label="حذف حضور ${esc(r.name||"")}">✕</button></td>`:""}</tr>`).join("")}</tbody></table></div>`:'<div class="muted">لم يسجّل أحد حضوره بالموقع في هذا اليوم.</div>'}
