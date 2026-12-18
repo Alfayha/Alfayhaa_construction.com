@@ -1007,6 +1007,7 @@ document.addEventListener("change", ev=>{
   const t=ev.target; if(!t) return;
   if(t.id==="exPayee"){ const b=$("exPNewBox"); if(b) b.style.display = t.value==="__new" ? "contents" : "none"; const vb=$("exVat"); if(vb) vb.checked = t.value==="__new" ? (($("exPType")||{}).value==="station") : !!vatFlags().payees[t.value]; if(t.value==="__new"){ const n=$("exPName"); if(n) n.focus(); } }
   if(t.id==="acDayMon"){ S.acDayMon=t.value; render(); }
+  if(t.id==="exVat"||t.id==="vCc"||t.id==="exPayee"){ setTimeout(vatLive,0); }
   if(t.id==="exPType"){ const vb=$("exVat"); if(vb && $("exPayee").value==="__new") vb.checked = t.value==="station"; }
   if(t.id==="vatPer"){ S.vatPer=t.value; render(); }
   if(t.id==="vatCo"){ S.vatCo=t.value; S.vatPer=""; render(); }
@@ -1017,6 +1018,7 @@ document.addEventListener("change", ev=>{
   if(t.dataset && t.dataset.vatsubc){ S.vatPayOpen=true; vatSetFlag("subc", t.dataset.vatsubc, t.checked||null); }
   if(t.dataset && t.dataset.vatrentv){ S.vatPayOpen=true; vatSetFlag("rentV", t.dataset.vatrentv, t.checked||null); }
 });
+document.addEventListener("input", ev=>{ if(ev.target && ev.target.id==="vAmt") vatLive(); });
 document.addEventListener("keydown", ev=>{ if(ev.key==="Escape") closeDrawer(); if(ev.key==="Enter" && ev.target && ev.target.id==="lgQ"){ ev.preventDefault(); const b=$("lgGo"); if(b) b.click(); } });
 
 function render(){
@@ -1484,28 +1486,43 @@ async function chartClick(t){
 /* سند صرف / سند قبض */
 function vchNext(co,kind){ const sq=(S.acct&&S.acct.seq)||{}; return (+sq[co+":"+kind]||0)+1; }
 const vchNo = n => String(n||0).padStart(4,"0");
+function vchEditRec(kind){ const e=S.acEdit; if(!e || e.k!==(kind==="pv"?"exp":"pays")) return null; return (acctData()[e.k]||[]).find(y=>y.id===e.id)||null; }
+function vatLiveTxt(co, kind, amt, on){
+  if(!vatCfg(co)) return "";
+  const r=vatRate(co); const tax=on ? (+amt||0)*r/(100+r) : 0;
+  if(!(+amt>0)) return on ? `الضريبة ${r}% تُحسب من المبلغ تلقائياً.` : "بدون ضريبة.";
+  return on ? `الضريبة ${r}%: <b>${money(tax)}</b> درهم · المبلغ بدون الضريبة: <b>${money((+amt||0)-tax)}</b>` : "بدون ضريبة.";
+}
+function vatLive(){
+  const box=$("vTaxBox"); if(!box) return; const co=box.dataset.co, kind=box.dataset.kind; const amt=+(($("vAmt")||{}).value||0);
+  let on=false; if(kind==="pv"){ const vb=$("exVat"); on=!!(vb&&vb.checked); } else { const cc=(($("vCc")||{}).value||""); on = cc.startsWith("s:") ? vatContract(cc.slice(2)) : true; }
+  box.innerHTML=vatLiveTxt(co, kind, amt, on);
+}
 function voucherForm(co, kind){
-  const C=coById(co); const pre=S.acPre||{}; const pl=payeeList(); const vOn=!!vatCfg(co);
-  const head=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:2px solid var(--accent);padding-bottom:6px;margin-bottom:4px"><b style="font-size:17px">${kind==="pv"?"سند صرف":"سند قبض"} رقم ${vchNo(vchNext(co,kind))}</b><span class="muted">${raw(C.name)}</span></div>`;
+  const C=coById(co); const ed=vchEditRec(kind); const pre=ed ? {acc:kind==="pv"?expAcc(ed):payAcc(ed), cc:kind==="pv"?expCc(ed):payCc(ed)} : (S.acPre||{}); const pl=payeeList(); const vOn=!!vatCfg(co);
+  const V=(k,d)=>ed && ed[k]!=null ? esc(String(ed[k])) : (d||"");
+  const vatOn = ed ? (kind==="pv" ? vatExp(ed) : (pre.cc.startsWith("s:")?vatContract(pre.cc.slice(2)):true)) : (kind==="rv");
+  const taxBox = vOn ? `<div id="vTaxBox" data-co="${co}" data-kind="${kind}" class="muted" style="margin:6px 0 0;font-size:14px">${vatLiveTxt(co, kind, ed?ed.amount:0, kind==="rv" ? (pre.cc&&pre.cc.startsWith("s:")?vatContract(pre.cc.slice(2)):true) : vatOn)}</div>` : "";
+  const head=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:2px solid var(--accent);padding-bottom:6px;margin-bottom:4px;flex-wrap:wrap"><b style="font-size:17px">${ed?"تعديل ":""}${kind==="pv"?"سند صرف":"سند قبض"} رقم ${vchNo(ed?ed.no:vchNext(co,kind))}</b><span class="muted">${raw(C.name)}</span>${ed?'<button type="button" class="btn" id="acEditCancel">إلغاء التعديل</button>':""}</div>`;
   if(kind==="rv") return head+`<div class="row-tools" style="align-items:flex-end">
-    <label class="f" style="min-width:140px">التاريخ<input type="date" id="vDate" value="${todayStr()}"></label>
-    <label class="f" style="min-width:130px">المبلغ (درهم)<input type="number" id="vAmt" min="0" step="any" inputmode="decimal"></label>
+    <label class="f" style="min-width:140px">التاريخ<input type="date" id="vDate" value="${V("date",todayStr())}"></label>
+    <label class="f" style="min-width:130px">المبلغ (درهم)<input type="number" id="vAmt" min="0" step="any" inputmode="decimal" value="${V("amount")}"></label>
     <label class="f" style="flex:1;min-width:200px">الحساب<select id="vAcc" data-raw>${accOptions(co,"inc",pre.acc||"inc_pay")}</select></label>
     <label class="f" style="flex:1;min-width:200px">مركز الكلفة (المشروع)<select id="vCc" data-raw>${ccOptions(co, pre.cc||"", {})}</select></label>
-    <label class="f" style="flex:1;min-width:160px">من (العميل)<input type="text" id="vFrom"></label>
-    <label class="f" style="flex:2;min-width:200px">الوصف<input type="text" id="vNote" placeholder="مثلاً: الدفعة الثانية، شيك رقم…"></label>
-    <button type="button" class="btn solid" id="acSaveRv">حفظ السند</button></div>`;
+    <label class="f" style="flex:1;min-width:160px">من (العميل)<input type="text" id="vFrom" value="${V("from")}"></label>
+    <label class="f" style="flex:2;min-width:200px">الوصف<input type="text" id="vNote" placeholder="مثلاً: الدفعة الثانية، شيك رقم…" value="${V("note")}"></label>
+    <button type="button" class="btn solid" id="acSaveRv">${ed?"حفظ التعديل":"حفظ السند"}</button></div>${taxBox}`;
   return head+`<div class="row-tools" style="align-items:flex-end">
-    <label class="f" style="min-width:140px">التاريخ<input type="date" id="vDate" value="${todayStr()}"></label>
-    <label class="f" style="min-width:130px">المبلغ (درهم)<input type="number" id="vAmt" min="0" step="any" inputmode="decimal"></label>
+    <label class="f" style="min-width:140px">التاريخ<input type="date" id="vDate" value="${V("date",todayStr())}"></label>
+    <label class="f" style="min-width:130px">المبلغ (درهم)<input type="number" id="vAmt" min="0" step="any" inputmode="decimal" value="${V("amount")}"></label>
     <label class="f" style="flex:1;min-width:220px">الحساب<select id="vAcc" data-raw><option value="">اختر…</option>${accOptions(co,"exp",pre.acc||"")}</select></label>
     <label class="f" style="flex:1;min-width:200px">مركز الكلفة<select id="vCc" data-raw>${ccOptions(co, pre.cc||"", {})}</select></label>
-    <label class="f" style="flex:1;min-width:180px">المورد / المحطة / الجهة<select id="exPayee" data-raw><option value="">— بدون —</option>${pl.map(p=>`<option value="${esc(p.key)}">${esc(p.name)}${p.type==="station"?" ⛽":""}</option>`).join("")}<option value="__new">+ جهة جديدة…</option></select></label>
+    <label class="f" style="flex:1;min-width:180px">المورد / المحطة / الجهة<select id="exPayee" data-raw><option value="">— بدون —</option>${pl.map(p=>`<option value="${esc(p.key)}" ${ed&&ed.payee===p.key?"selected":""}>${esc(p.name)}${p.type==="station"?" ⛽":""}</option>`).join("")}<option value="__new">+ جهة جديدة…</option></select></label>
     <span id="exPNewBox" style="display:none"><label class="f" style="min-width:160px">اسم الجهة الجديدة<input type="text" id="exPName" placeholder="مثلاً: أدنوك المعلا"></label><label class="f" style="min-width:130px">نوعها<select id="exPType"><option value="station">محطة وقود</option><option value="vendor">مورد</option><option value="other">أخرى</option></select></label></span>
-    <label class="f" style="flex:2;min-width:200px">الوصف<input type="text" id="vNote"></label>
-    ${vOn?`<label class="pill" style="display:inline-flex;gap:6px;align-self:center"><input type="checkbox" id="exVat"> عليها ضريبة ${vatRate(co)}%</label>`:""}
-    <label class="f" style="min-width:110px">رقم الفاتورة<input type="text" id="vInv"></label>
-    <button type="button" class="btn solid" id="acSavePv">حفظ السند</button></div>`;
+    <label class="f" style="flex:2;min-width:200px">الوصف<input type="text" id="vNote" value="${V("note")}"></label>
+    ${vOn?`<label class="pill" style="display:inline-flex;gap:6px;align-self:center"><input type="checkbox" id="exVat" ${ed&&vatOn?"checked":""}> عليها ضريبة ${vatRate(co)}%</label>`:""}
+    <label class="f" style="min-width:110px">رقم الفاتورة<input type="text" id="vInv" value="${V("inv")}"></label>
+    <button type="button" class="btn solid" id="acSavePv">${ed?"حفظ التعديل":"حفظ السند"}</button></div>${taxBox}`;
 }
 function ccToSite(cc){ const out={}; if(cc.startsWith("s:")) out.site=cc.slice(2); else if(cc.startsWith("c:")) out.car=cc.slice(2); return out; }
 async function saveVoucher(kind){
@@ -1513,7 +1530,8 @@ async function saveVoucher(kind){
   if(!(amt>0)){ toast("اكتب المبلغ."); return; } if(!date){ toast("اختر التاريخ."); return; } if(!acc){ toast("اختر الحساب."); return; }
   const ccSite=cc.startsWith("s:")&&siteById(cc.slice(2));
   if((accUnder(co,acc,"exp_proj")||acc==="inc_pay") && !(ccSite && ccSite.project!==false)){ toast("هذا الحساب يحتاج مشروعاً في «مركز الكلفة»."); return; }
-  const n=vchNext(co,kind); let rec, newP=null;
+  const key0=kind==="pv"?"exp":"pays"; const ed=vchEditRec(kind);
+  const n=ed ? (ed.no||0) : vchNext(co,kind); let rec, newP=null;
   if(kind==="pv"){
     let payee=$("exPayee").value;
     if(payee==="__new"){ const nm=$("exPName").value.trim(); if(!nm){ toast("اكتب اسم الجهة الجديدة."); return; } const ex=payeeList().find(p=>p.name===nm); if(ex) payee=ex.key; else { newP={id:newId("py"), name:nm, type:$("exPType").value||"other"}; payee="p:"+newP.id; } }
@@ -1522,7 +1540,15 @@ async function saveVoucher(kind){
   } else {
     rec={id:newId("cp"), no:n, date, amount:amt, acc, cc, from:$("vFrom").value.trim(), note, co, by:S.me, at:Date.now(), site:ccSite?ccSite.id:""};
   }
-  const key=kind==="pv"?"exp":"pays";
+  const key=key0;
+  if(ed){
+    const base={...ed}; delete base.site; delete base.car;
+    rec={...base, ...rec, id:ed.id, no:ed.no, co:ed.co||co, by:ed.by, at:ed.at, editBy:S.me, editAt:Date.now()};
+    if(kind==="pv" && !$("exVat")) delete rec.vat;
+    const ok=await acctMutate(D=>{ if(newP) D.payees.push(newP); if(!D[key].some(y=>y.id===ed.id)) return false; D[key]=D[key].map(y=>y.id===ed.id?rec:y); }, {k:"acct", a:"edit-"+kind, co:coName(co), no:n, amount:amt, was:+ed.amount||0, acc:accLabel(co,acc)});
+    if(ok){ S.acEdit=null; S.acLast=[{k:key, id:rec.id}].concat((S.acLast||[]).filter(x=>x.id!==rec.id)); toast(`✓ عُدّل ${kind==="pv"?"سند الصرف":"سند القبض"} رقم ${vchNo(n)}`); render(); }
+    return;
+  }
   const ok=await acctMutate(D=>{ if(newP) D.payees.push(newP); D[key].push(rec); const sq={...(D.seq||{})}; sq[co+":"+kind]=Math.max(+sq[co+":"+kind]||0, n); D.seq=sq; }, {k:"acct", a:kind, co:coName(co), no:n, amount:amt, acc:accLabel(co,acc)});
   if(ok){ S.acPre=null; S.acLast=[{k:key, id:rec.id}].concat(S.acLast||[]); toast(`✓ حُفظ ${kind==="pv"?"سند الصرف":"سند القبض"} رقم ${vchNo(n)}`); render(); }
 }
@@ -1595,7 +1621,7 @@ function renderAcctEntry(){
   const d=acctData(); const last=(S.acLast||[]).map(x=>({...x, r:(d[x.k]||[]).find(y=>y.id===x.id)})).filter(x=>x.r).slice(0,5);
   return `<div class="row-tools">${[["pv","سند صرف (مدفوعات)"],["rv","سند قبض (مقبوضات)"]].map(([k,t])=>`<button type="button" class="chipbtn" id="acEnt_${k}" aria-pressed="${tp===k}" style="${tp===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t}</button>`).join("")}</div>
   <div class="card" style="border-color:var(--accent)">${voucherForm(co, tp)}</div>
-  ${last.length?`<div class="card"><h2>آخر ما سجّلته</h2><div class="list">${last.map(x=>{ const pv=x.k==="exp"; const c=pv?coOfExp(x.r):(x.r.co||coOfSite(x.r.site)); return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><span>${pv?"صرف":"قبض"} ${x.r.no?vchNo(x.r.no):""} · ${esc(x.r.date)} · ${esc(accLabel(c, pv?expAcc(x.r):payAcc(x.r)))} · ${raw(ccName(c, pv?expCc(x.r):payCc(x.r)))} · <b>${money(+x.r.amount||0)}</b></span><span style="display:flex;gap:4px">${S.downloads?`<button type="button" class="ic" id="acPrint_${x.k}_${esc(x.id)}" data-vk="${x.k}" data-vid="${esc(x.id)}" aria-label="طباعة">🖨</button>`:""}<button type="button" class="ic" data-acdel="${x.k}:${esc(x.id)}" aria-label="حذف">✕</button></span></div>`; }).join("")}</div><div class="muted" style="margin-top:6px">كل السندات في «كشف الحسابات».</div></div>`:""}`;
+  ${last.length?`<div class="card"><h2>آخر ما سجّلته</h2><div class="list">${last.map(x=>{ const pv=x.k==="exp"; const c=pv?coOfExp(x.r):(x.r.co||coOfSite(x.r.site)); return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><span>${pv?"صرف":"قبض"} ${x.r.no?vchNo(x.r.no):""} · ${esc(x.r.date)} · ${esc(accLabel(c, pv?expAcc(x.r):payAcc(x.r)))} · ${raw(ccName(c, pv?expCc(x.r):payCc(x.r)))} · <b>${money(+x.r.amount||0)}</b>${(()=>{ const tx=pv?vatPart(x.r.amount, vatExp(x.r), c):vatPart(x.r.amount, vatContract(x.r.site), c); return tx?` <span class="muted">(منها ضريبة ${money(tx)})</span>`:""; })()}</span><span style="display:flex;gap:4px"><button type="button" class="ic" id="acEdit_${x.k}_${esc(x.id)}" data-vk="${x.k}" data-vid="${esc(x.id)}" aria-label="تعديل">✎</button>${S.downloads?`<button type="button" class="ic" id="acPrint_${x.k}_${esc(x.id)}" data-vk="${x.k}" data-vid="${esc(x.id)}" aria-label="طباعة">🖨</button>`:""}<button type="button" class="ic" data-acdel="${x.k}:${esc(x.id)}" aria-label="حذف">✕</button></span></div>`; }).join("")}</div><div class="muted" style="margin-top:6px">كل السندات في «كشف الحسابات».</div></div>`:""}`;
 }
 async function acctAddExp(fixedSite){
   const amt=+$("exAmt").value, date=$("exDate").value, kind=$("exKind").value, on=$("exOn").value, inv=$("exInv").value.trim(), note=$("exNote").value.trim();
@@ -1673,7 +1699,7 @@ function renderAcctLedger(){
     <button type="button" class="btn solid" id="lgGo">عرض</button>${S.downloads?'<button type="button" class="btn" data-pdf="ledger">PDF</button>':""}
   </div><div class="muted" style="margin-top:4px">اترك «من» و«إلى» فارغين لعرض كل السجلات.</div></div>
   <div class="tiles"><div class="tile t1"><b>${money(R.inc)}</b><span>الوارد (دفعات العملاء)</span></div><div class="tile t3"><b>${money(R.out)}</b><span>الصادر (المصروفات)</span></div><div class="tile t5"><b style="color:${R.inc-R.out>=0?"var(--s1)":"var(--s3)"}">${money(R.inc-R.out)}</b><span>الفرق</span></div></div>
-  <div class="card">${R.l.length?`<div class="muted" style="margin-bottom:6px">${R.l.length} حركة</div><div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>السند</th><th>الحساب</th><th>مركز الكلفة</th><th>الجهة</th><th>الوصف</th><th class="n">وارد</th><th class="n">صادر</th>${vOn?'<th class="n">الضريبة</th>':""}<th></th></tr></thead><tbody>${R.l.slice(0,500).map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(e.no||"")}</td><td>${esc(e.kind)}</td><td>${raw(e.onTxt||"")}</td><td>${raw(e.who||"")}</td><td>${raw(e.text||"")}</td><td class="n" style="color:var(--s1)">${e.inc?money(e.amount):""}</td><td class="n">${e.inc?"":money(e.amount)}</td>${vOn?`<td class="n">${e.tax?money(e.tax):""}</td>`:""}<td>${e.manual?`<span style="display:flex;gap:2px">${S.downloads?`<button type="button" class="ic" id="acPrint_${e.k}_${esc(e.id)}" data-vk="${e.k}" data-vid="${esc(e.id)}" aria-label="طباعة">🖨</button>`:""}<button type="button" class="ic" data-acdel="${e.k}:${esc(e.id)}" aria-label="حذف">✕</button></span>`:""}</td></tr>`).join("")}
+  <div class="card">${R.l.length?`<div class="muted" style="margin-bottom:6px">${R.l.length} حركة</div><div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>السند</th><th>الحساب</th><th>مركز الكلفة</th><th>الجهة</th><th>الوصف</th><th class="n">وارد</th><th class="n">صادر</th>${vOn?'<th class="n">الضريبة</th>':""}<th></th></tr></thead><tbody>${R.l.slice(0,500).map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(e.no||"")}</td><td>${esc(e.kind)}</td><td>${raw(e.onTxt||"")}</td><td>${raw(e.who||"")}</td><td>${raw(e.text||"")}</td><td class="n" style="color:var(--s1)">${e.inc?money(e.amount):""}</td><td class="n">${e.inc?"":money(e.amount)}</td>${vOn?`<td class="n">${e.tax?money(e.tax):""}</td>`:""}<td>${e.manual?`<span style="display:flex;gap:2px"><button type="button" class="ic" id="acEdit_${e.k}_${esc(e.id)}" data-vk="${e.k}" data-vid="${esc(e.id)}" aria-label="تعديل">✎</button>${S.downloads?`<button type="button" class="ic" id="acPrint_${e.k}_${esc(e.id)}" data-vk="${e.k}" data-vid="${esc(e.id)}" aria-label="طباعة">🖨</button>`:""}<button type="button" class="ic" data-acdel="${e.k}:${esc(e.id)}" aria-label="حذف">✕</button></span>`:""}</td></tr>`).join("")}
   <tr style="font-weight:700"><td colspan="6">المجموع</td><td class="n">${money(R.inc)}</td><td class="n">${money(R.out)}</td>${vOn?`<td class="n">${money(R.tIn+R.tOut)}</td>`:""}<td></td></tr></tbody></table></div>${R.l.length>500?'<div class="muted">تظهر أول 500 حركة. ضيّق الفترة.</div>':""}
   <div class="muted" style="margin-top:6px">فواتير المواد ودفعات المقاولين والإيجار تُسجَّل وتُعدَّل من أقسامها.</div>`:'<div class="muted">لا توجد حركات بهذه الشروط.</div>'}</div>`;
 }
@@ -1748,11 +1774,14 @@ async function acctClick(t){
   if(t.id==="acBack"){ S.acctSel=null; render(); window.scrollTo(0,0); return true; }
   if(t.id==="lgGo"){ S.lg={from:$("lgFrom").value, to:$("lgTo").value, acc:$("lgAcc").value, cc:$("lgCc").value, q:$("lgQ").value}; render(); return true; }
   if(t.id==="acClear"){ S.acctQ={}; render(); return true; }
-  if(/^acCo_/.test(t.id||"")){ S.acCo=t.dataset.co||""; S.vatPer=""; S.lg={...(S.lg||{}), acc:"", cc:"__all"}; render(); return true; }
+  if(/^acCo_/.test(t.id||"")){ S.acEdit=null; S.acCo=t.dataset.co||""; S.vatPer=""; S.lg={...(S.lg||{}), acc:"", cc:"__all"}; render(); return true; }
   if(/^acView_/.test(t.id)){ S.acView=t.id.slice(7); render(); return true; }
-  if(t.id==="acEnt_pv"||t.id==="acEnt_rv"){ S.acEntry=t.id.slice(6); render(); return true; }
+  if(t.id==="acEnt_pv"||t.id==="acEnt_rv"){ S.acEntry=t.id.slice(6); S.acEdit=null; render(); return true; }
   if(t.id==="acSavePv"){ await saveVoucher("pv"); return true; }
   if(t.id==="acSaveRv"){ await saveVoucher("rv"); return true; }
+  if(/^acEdit_/.test(t.id||"")){ const k=t.dataset.vk, id=t.dataset.vid; const r=(acctData()[k]||[]).find(y=>y.id===id); if(!r) return true;
+    S.acEdit={k,id}; S.acCo=k==="exp"?coOfExp(r):(r.co||coOfSite(r.site)); S.acView="entry"; S.acEntry=k==="exp"?"pv":"rv"; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
+  if(t.id==="acEditCancel"){ S.acEdit=null; render(); return true; }
   if(/^acPrint_/.test(t.id||"")){ S.vchPrint={k:t.dataset.vk, id:t.dataset.vid}; exportPdf("voucher"); return true; }
   if(t.id==="acPreExp"||t.id==="acPreRv"){ const id=S.acctSel; S.acCo=coOfSite(id); S.acPre={cc:"s:"+id, acc:t.id==="acPreRv"?"inc_pay":""}; S.acView="entry"; S.acEntry=t.id==="acPreRv"?"rv":"pv"; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
   if(t.id==="acAddPay"){ await acctAddPay(); return true; }
