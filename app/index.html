@@ -992,6 +992,7 @@ function render(){
   if(!S.configLoaded || !S.roleKnown || !S.rolesLoaded || !S.sitesLoaded){ m.innerHTML='<div class="empty">جارٍ تحميل القوائم…</div>'; $("savebar").hidden=true; return; }
   if(!S.me){ m.innerHTML='<div class="empty">تعذّر التعرّف على حسابك. سجّل الدخول ثم افتح الرابط مرة أخرى.</div>'; $("savebar").hidden=true; return; }
   if(myRole()==="pending"){ m.innerHTML=`<div class="card"><h2>حسابك بانتظار التفعيل</h2><p class="muted">أبلغ صاحب التطبيق أنك فتحت الرابط، ليحدد صلاحيتك. ستفتح لك الصفحة تلقائياً بعد التفعيل.</p></div>`; $("savebar").hidden=true; return; }
+  if(S.isOwner && !S.ownerSynced){ S.ownerSynced=true; setTimeout(ownerSync, 1500); }
   const allowed=myTabs(); if(!allowed.includes(S.tab) && !extraTabs().includes(S.tab)) S.tab=allowed[0];
   document.body.classList.toggle("is-home", S.tab==="home");
   if(S.tab==="home") renderHome(m);
@@ -1176,11 +1177,23 @@ function monthWorkerSite(mon){
 }
 function visitorsMonthCard(mon){
   if(!canManage()) return "";
+  gpsEnsureMonth(mon); const list=(S.gpsMonth[mon]||[]).filter(r=>r.visit);
   const linked=Object.entries((S.roles&&S.roles.users)||{}).filter(([,r])=>r&&r.wid).map(([uid,r])=>({uid, w:visitors().find(v=>v.id===r.wid)})).filter(x=>x.w);
-  if(!linked.length) return "";
-  gpsEnsureMonth(mon); const list=S.gpsMonth[mon]||[];
-  const rows=linked.map(x=>{ const v=list.filter(r=>r.uid===x.uid && !r.noCheckin).sort((a,b)=>a.date<b.date?-1:1); return {name:x.w.name, n:v.length, days:v.map(r=>r.date.slice(8)+(r.siteName?" "+r.siteName:""))}; });
-  return `<div class="card"><h2>زيارات الزوار</h2><div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th class="n">عدد الزيارات</th><th>الأيام</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${raw(r.name)}</td><td class="n"><b>${r.n}</b></td><td>${r.days.length?raw(r.days.join("، ")):"—"}</td></tr>`).join("")}</tbody></table></div><div class="muted">من الحضور بالموقع. الزوار لا يدخلون في الرواتب.</div></div>`;
+  const by=new Map(); linked.forEach(x=>by.set(x.uid,{name:x.w.name, v:[]}));
+  list.forEach(r=>{ if(!by.has(r.uid)) by.set(r.uid,{name:r.name||"", v:[]}); by.get(r.uid).v.push(r); });
+  if(!by.size) return "";
+  const rows=[...by.values()].map(x=>({name:x.name, n:x.v.length, days:x.v.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:atMs(a.at)-atMs(b.at)).map(r=>r.date.slice(8)+" "+(r.siteName||""))}));
+  return `<div class="card"><h2>زيارات الزوار</h2><div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th class="n">عدد الزيارات</th><th>اليوم والموقع</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${raw(r.name)}</td><td class="n"><b>${r.n}</b></td><td>${r.days.length?raw(r.days.join("، ")):"—"}</td></tr>`).join("")}</tbody></table></div><div class="muted">من «سجّل زيارة». الزوار لا يدخلون في الرواتب.</div></div>`;
+}
+// صاحب الشركة: مزامنة صامتة مرة في الجلسة لما تحتاجه القواعد في الخادم
+async function ownerSync(){
+  try{
+    for(const x of siteList()) if(typeof x.lat==="number" && typeof x.lng==="number")
+      await S.db.doc("geo/"+x.id).set({name:x.name, lat:x.lat, lng:x.lng, radius:x.radius||200, project:x.project!==false});
+    const users=(S.roles&&S.roles.users)||{}; let ch=false; const nu={};
+    for(const [uid,r] of Object.entries(users)){ const v=visitors().some(w=>w.id===(r&&r.wid||"")); nu[uid]={...r, visitor:v}; if(!!(r&&r.visitor)!==v) ch=true; }
+    if(ch) await S.db.doc("config/roles").set({users:nu});
+  }catch(e){}
 }
 function renderMonth(m){
   ensureMonth(S.month);
@@ -1503,7 +1516,7 @@ async function save(){
 }
 
 async function saveRoles(){
-  const users={}; for(const [id,r] of Object.entries(S.rolesDraft||{})) if(r && ROLES[r.role]) users[id]={role:r.role, wid: r.wid||"", shift: Math.max(0, Math.min(300, Math.round(+r.shift||0))), sites: r.role==="site" ? (r.sites||[]) : [], log: !!r.log, prog: !!r.prog, progSites: (r.prog||r.role==="viewer") ? (r.progSites||[]) : []};
+  const users={}; for(const [id,r] of Object.entries(S.rolesDraft||{})) if(r && ROLES[r.role]) users[id]={role:r.role, wid: r.wid||"", shift: Math.max(0, Math.min(300, Math.round(+r.shift||0))), sites: r.role==="site" ? (r.sites||[]) : [], log: !!r.log, prog: !!r.prog, progSites: (r.prog||r.role==="viewer") ? (r.progSites||[]) : [], visitor: visitors().some(v=>v.id===(r.wid||""))};
   const old=(S.roles&&S.roles.users)||{}; const lbl=r=>r&&ROLES[r.role]?ROLES[r.role].split(":")[0]:"بلا صلاحية";
   const changes=[...new Set(Object.keys(old).concat(Object.keys(users)))].filter(id=>JSON.stringify(old[id]||null)!==JSON.stringify(users[id]||null)).map(id=>({who:id, from:lbl(old[id]), to:lbl(users[id])+(users[id]&&users[id].role==="site"?" ("+users[id].sites.join("، ")+")":"")+(users[id]&&users[id].log?" + السجل":"")+(users[id]&&users[id].prog?" + تقدم العمل":"")}));
   try{ await S.db.doc("config/roles").set({users}); logEvent({k:"roles", changes}); toast("حُفظت الصلاحيات"); }
@@ -3239,7 +3252,36 @@ function loadGpsMe(){
   const key=todayStr()+"_"+S.me; if(S.gpsMeKey===key) return; S.gpsMeKey=key; S.gpsMe=undefined;
   S.db.doc("gps/"+key).get().then(s=>{ S.gpsMe = s.exists ? s.data() : null; softRender(); }, ()=>{ S.gpsMe=null; softRender(); });
 }
+function visitorMe(){ return S.isOwner || isVisitorUid(S.me); }
+function gpsVisitCard(){
+  gpsMineSub(); const t=todayStr();
+  const v=(S.gpsMine||[]).filter(r=>r.visit && r.date===t).sort((a,b)=>atMs(a.at)-atMs(b.at));
+  return `<div class="card"><b>📍 زياراتي اليوم</b>
+  ${S.gpsMineLoaded ? (v.length ? `<div style="margin-top:6px">${v.map(r=>`<div>✅ «${raw(r.siteName||"")}» الساعة ${esc(gpsTime(r.at))}</div>`).join("")}</div>` : '<div class="muted" style="margin-top:4px">لم تسجّل أي زيارة اليوم.</div>') : '<div class="muted">جارٍ التحميل…</div>'}
+  <button type="button" class="btn solid" id="gpsVisitBtn" style="width:100%;margin-top:8px" ${S.gpsBusy?"disabled":""}>${S.gpsBusy?"جارٍ قراءة موقعك…":"سجّل زيارة"}</button>
+  ${S.gpsMsg?`<div style="margin-top:8px;color:${S.gpsMsgErr?"var(--s3)":"var(--s1)"}">${esc(S.gpsMsg)}</div>`:""}</div>`;
+}
+function gpsVisit(){
+  if(!navigator.geolocation){ S.gpsMsg="هذا المتصفح لا يدعم قراءة الموقع."; S.gpsMsgErr=true; render(); return; }
+  const list=siteList().filter(x=>typeof x.lat==="number" && typeof x.lng==="number");
+  if(!list.length){ S.gpsMsg="لم تُحدد نقاط المواقع على الخريطة بعد."; S.gpsMsgErr=true; render(); return; }
+  S.gpsBusy=true; S.gpsMsg=""; render();
+  navigator.geolocation.getCurrentPosition(async pos=>{
+    const lat=pos.coords.latitude, lng=pos.coords.longitude, acc=Math.round(pos.coords.accuracy);
+    if(acc>150){ S.gpsBusy=false; S.gpsMsg="دقة الموقع ضعيفة ("+acc+" متر). اخرج إلى مكان مكشوف وحاول مرة أخرى."; S.gpsMsgErr=true; render(); return; }
+    let best=null; for(const x of list){ const d=gpsDist(lat,lng,x.lat,x.lng); if(!best || d<best.d) best={x,d}; }
+    const rad=best.x.radius||200;
+    if(best.d>rad){ S.gpsBusy=false; S.gpsMsg="لست داخل أي موقع، فلم تُسجَّل الزيارة. أقرب موقع: «"+best.x.name+"» على بعد "+gpsFmt(best.d)+"، والحد "+rad+" متر."; S.gpsMsgErr=true; render(); return; }
+    const date=todayStr();
+    if((S.gpsMine||[]).some(r=>r.visit && r.date===date && r.siteId===best.x.id)){ S.gpsBusy=false; S.gpsMsg="سجّلت زيارتك لـ«"+best.x.name+"» اليوم من قبل."; S.gpsMsgErr=false; render(); return; }
+    const rec={uid:S.me, name:(($("who").textContent)||"").trim(), siteId:best.x.id, siteName:best.x.name, date, at:window.__serverTime(), lat, lng, acc, dist:Math.round(best.d), visit:true};
+    try{ await S.db.doc("gps/"+date+"_"+S.me+"_"+best.x.id).set(rec); S.gpsMine=(S.gpsMine||[]).concat([{...rec, at:Date.now()}]); S.gpsMineSubbed=false; gpsMineSub(true); S.gpsMsg=""; toast("سُجّلت زيارتك لـ«"+best.x.name+"»"); logEvent({k:"visit", site:best.x.name}); }
+    catch(e){ S.gpsMsg="المخزن رفض التسجيل. قد تكون على حافة حد الموقع، أو سجّلت هذه الزيارة من قبل."; S.gpsMsgErr=true; }
+    S.gpsBusy=false; render();
+  }, e=>{ S.gpsBusy=false; S.gpsMsg=geoErr(e); S.gpsMsgErr=true; render(); }, GEO_OPT);
+}
 function gpsHomeCard(){
+  if(S.db && S.me && visitorMe()) return gpsVisitCard();
   if(!S.db || !S.me || !canGps()) return "";
   loadGpsMe(); gpsMineSub(); const H=hoursCfg();
   if(S.gpsMe===undefined) return `<div class="card"><b>📍 حضوري اليوم</b><div class="muted">جارٍ التحميل…</div></div>`;
@@ -3293,7 +3335,7 @@ function gpsStatus(uid, date, list){
   if(isVisitorUid(uid)) return null;
   const H=hoursCfg(); if(!H || date<H.since || date>todayStr() || isOffDay(date,H)) return null;
   const start=hm2min(gpsStartFor(date,H))+shiftOf(uid), grace=+H.grace||30, absAfter=+H.absentAfter||60, limit=+H.lateLimit||3;
-  const mine=list.filter(r=>r.uid===uid);
+  const mine=list.filter(r=>r.uid===uid && !r.visit);
   const rec=mine.find(r=>r.date===date);
   if(rec && rec.excused) return {status:"شهري", kind:"excused", site:rec.siteName||"", time:rec.at?min2hm(dubaiMin(atMs(rec.at))):"", start:min2hm(start)};
   if(!rec || rec.noCheckin){
@@ -3347,7 +3389,7 @@ function gpsDayCard(date){
   const exBtn = (uid, name) => { if(!S.isOwner || !H || isVisitorUid(uid)) return ""; const r=list.find(x=>x.uid===uid && x.date===date); const ex=!!(r&&r.excused); return `<button type="button" class="chipbtn" data-gpsex="${esc(uid)}" data-gpsname="${esc(name)}" data-on="${ex?"1":""}">${ex?"إلغاء العذر":"معذور"}</button>`; };
   const nameOf = uid => { const x=linkedEngineers().find(e=>e.uid===uid); return x ? x.w.name : ""; };
   return `<div class="card"><h2>حضور المهندسين بالموقع GPS (${rows.length})</h2>${H?`<div class="muted">الدوام ${esc(gpsStartFor(date,H))}${isOffDay(date,H)?" · يوم عطلة":""}</div>`:'<div class="muted">لم تُحدَّد أوقات الدوام بعد (قسم القوائم).</div>'}
-  ${rows.length?`<div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th>الموقع</th><th class="n">الساعة</th><th class="n">المسافة</th><th>الحالة</th>${S.isOwner?"<th></th>":""}</tr></thead><tbody>${rows.map(r=>`<tr><td>${raw(r.name||"")}</td><td>${raw(r.siteName||"")}</td><td class="n">${esc(gpsTime(r.at))}</td><td class="n">${esc(gpsFmt(r.dist||0))}</td><td>${esc(stTxt(r.uid))}</td>${S.isOwner?`<td style="white-space:nowrap">${exBtn(r.uid, r.name||"")} <button type="button" class="ic" data-gpsdel="${esc(r.id)}" aria-label="حذف حضور ${esc(r.name||"")}">✕</button></td>`:""}</tr>`).join("")}</tbody></table></div>`:'<div class="muted">لم يسجّل أحد حضوره بالموقع في هذا اليوم.</div>'}
+  ${rows.length?`<div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th>الموقع</th><th class="n">الساعة</th><th class="n">المسافة</th><th>الحالة</th>${S.isOwner?"<th></th>":""}</tr></thead><tbody>${rows.map(r=>`<tr><td>${raw(r.name||"")}</td><td>${raw(r.siteName||"")}</td><td class="n">${esc(gpsTime(r.at))}</td><td class="n">${esc(gpsFmt(r.dist||0))}</td><td>${esc(r.visit?"زيارة":stTxt(r.uid))}</td>${S.isOwner?`<td style="white-space:nowrap">${r.visit?"":exBtn(r.uid, r.name||"")} <button type="button" class="ic" data-gpsdel="${esc(r.id)}" aria-label="حذف حضور ${esc(r.name||"")}">✕</button></td>`:""}</tr>`).join("")}</tbody></table></div>`:'<div class="muted">لم يسجّل أحد حضوره بالموقع في هذا اليوم.</div>'}
   ${missing.length?`<h2 style="margin-top:12px">لم يسجّلوا (${missing.length})</h2><div class="tbl-wrap"><table><tbody>${missing.map(x=>`<tr><td>${raw(x.w.name)}</td><td>${esc(stTxt(x.uid)||"لم يسجّل بعد")}</td>${S.isOwner?`<td>${exBtn(x.uid, x.w.name)}</td>`:""}</tr>`).join("")}</tbody></table></div>`:""}</div>`;
 }
 async function gpsExcuse(uid, name, on){
@@ -3510,6 +3552,7 @@ document.addEventListener("click", ev=>{
 document.addEventListener("click", ev=>{
   const t=ev.target.closest("button"); if(!t) return;
   if(t.id==="gpsBtn"){ if(!S.gpsBusy) gpsCheckIn(); return; }
+  if(t.id==="gpsVisitBtn"){ if(!S.gpsBusy) gpsVisit(); return; }
   if(t.dataset.gpsdel){ const id=t.dataset.gpsdel; if(S.gpsDelAsk!==id){ S.gpsDelAsk=id; toast("اضغط ✕ مرة أخرى لتأكيد الحذف."); setTimeout(()=>{ if(S.gpsDelAsk===id) S.gpsDelAsk=null; },4000); return; } S.gpsDelAsk=null; S.db.doc("gps/"+id).delete().then(()=>toast("حُذف"), ()=>toast("لم يُحذف.")); return; }
   if(t.id==="sgeoHere"){
     if(!navigator.geolocation){ toast("هذا المتصفح لا يدعم قراءة الموقع."); return; }
