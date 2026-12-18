@@ -485,7 +485,7 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
   };
 
   /* النسخ الاحتياطي: كل المستندات في ملف واحد، والاستعادة منه (لصاحب الشركة) */
-  var TOP = ["config","team","att","members","box","profiles","geo","gps","accounts","sites","attendance","workers","work","progress","progressLog","people"];
+  var TOP = ["config","team","att","members","box","profiles","geo","gps","accounts","sites","attendance","workers","work","progress","progressLog","people","acct"];
   function enc(v){
     if(v === null || v === undefined) return v;
     if(v instanceof firebase.firestore.Timestamp) return { __ts: v.toMillis() };
