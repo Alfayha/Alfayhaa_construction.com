@@ -81,6 +81,8 @@ body.is-home header{display:none}
 header #langBtn,#fbOut,#fbPw{display:none!important}
 .menuBtn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
 .menuBtn svg{width:24px;height:24px}
+.menuBtn{position:relative}
+.menuBtn[data-n]::after{content:attr(data-n);position:absolute;top:-6px;inset-inline-start:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#D32F2F;color:#fff;font-size:12px;font-weight:700;line-height:20px;text-align:center;box-shadow:0 0 0 2px #fff}
 .hero .menuBtn{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.4);color:#fff}
 #drawer{position:fixed;inset:0;z-index:9000}
 #drawer[hidden]{display:none}
@@ -954,14 +956,85 @@ function renderTabs(){
   $("tabs").innerHTML = tabs.map(([k,l])=>`<button type="button" data-tab="${k}" ${S.tab===k?'aria-current="page"':""}>${ICONS[k]}<span>${l}</span></button>`).join("");
 }
 
+/* ---------- الإشعارات: كل التنبيهات في صفحة واحدة (☰ ← 🔔 الإشعارات)، ورقم على زر ☰، واختيار ما يظهر في الرئيسية لكل شخص (localStorage notifOff_<uid>) ---------- */
+const NOTIF_TYPES=[
+  {k:"att", t:"المتأخرون والغائبون اليوم"},
+  {k:"sup", t:"طلبات المواد"},
+  {k:"eqpend", t:"المعدات بانتظار الموافقة والجرد"},
+  {k:"docs", t:"الإقامات وبطاقات العمل والجوازات"},
+  {k:"eqexp", t:"تسجيل وتأمين السيارات والمعدات"},
+  {k:"lic", t:"رخص المقاولين"},
+  {k:"rent", t:"معدات مستأجرة لم تُرجَع"},
+  {k:"vat", t:"إقرارات الضريبة"},
+  {k:"clients", t:"عملاء متأخرون في الدفع"},
+  {k:"backup", t:"تذكير النسخة الاحتياطية"}
+];
+function notifOffList(){ try{ return JSON.parse(localStorage.getItem("notifOff_"+(S.me||""))||"[]"); }catch(e){ return []; } }
+function notifOn(k){ return !notifOffList().includes(k); }
+function notifSet(k,on){ const l=new Set(notifOffList()); on?l.delete(k):l.add(k); try{ localStorage.setItem("notifOff_"+(S.me||""), JSON.stringify([...l])); }catch(e){} }
+function notifList(){
+  if(!S.roleKnown || myRole()==="pending") return [];
+  const out=[]; const t=todayStr(); const add=(k,lvl,text,go)=>out.push({k,lvl,text,go});
+  if(canManage()){
+    const H=hoursCfg(); const m=t.slice(0,7); gpsEnsureMonth(m);
+    if(H && S.gpsMonthLoaded[m]) for(const x of linkedEngineers()){ if(!activeOn(x.wid,t) || onLeave(x.wid,t)) continue; const st=gpsStatus(x.uid,t,S.gpsMonth[m]||[]); if(st && st.kind!=="ok" && st.kind!=="excused") add("att", /absent/.test(st.kind)?2:1, `${x.w.name}: ${GPS_KIND[st.kind]||st.kind}${st.time?" ("+st.time+")":""}`, "att"); }
+  }
+  if(S.supLoaded && myTabs().includes("sup")){ const d=supData();
+    if(canManage()){ const n=d.orders.filter(o=>o.status==='pending').length; if(n) add("sup",1,`${n} طلب مواد بانتظار موافقتك`,"sup"); }
+    else { const w=d.orders.filter(o=>o.status==='pending' && o.by===S.me).length; if(w) add("sup",1,`${w} من طلباتك بانتظار الاعتماد`,"sup"); }
+    const b=d.orders.filter(o=>o.status==='approved' && o.by===S.me).length; if(b) add("sup",1,`${b} طلب معتمد بانتظار تسجيل الاستلام`,"sup");
+    if(canSupPrice()){ const c=d.orders.filter(o=>o.status==='received' && !supPriced(o)).length; if(c) add("sup",1,`${c} توريد بانتظار السعر`,"sup"); }
+  }
+  try{ if(pendCard(true)) add("eqpend",1,"معدات بانتظار موافقتك أو تحويل لم يُستلم","equip"); if(stockReminder()) add("eqpend",1,"تذكير جرد المعدات","equip"); }catch(e){}
+  if(canManage()){
+    for(const {w,d} of docAlerts()) add("docs", d.lvl, `${w.name}: ${d.text}`, "docs");
+    for(const {it,l} of eqExpAlerts()) add("eqexp", Math.max(...l.map(x=>x.lvl)), `${it.name}: ${l.map(x=>x.lvl===2?x.l+" منتهٍ منذ "+x.d:x.l+" ينتهي "+x.d).join(" · ")}`, "equip");
+  }
+  if(S.subcLoaded && myTabs().includes("subc")) for(const c of scData().list){ const s=licState(c); if(s) add("lic", s==="expired"?2:1, `رخصة ${c.name}: ${s==="expired"?"منتهية منذ":"تنتهي"} ${c.licExp}`, "subc"); }
+  if(S.equipLoaded && myTabs().includes("equip")) for(const it of eqAlerts()) add("rent",1,`${it.name} مستأجرة منذ ${it.rent.from} ولم تُرجَع`,"equip");
+  if(canManage() && vatCfg() && S.acctLoaded) for(const c of companies().filter(c=>c.on)){ for(const p of vatPeriods(c.id).filter(p=>t>p.end && !vatFiledRec(c.id,p.key))) add("vat", t>p.due?2:1, `${c.name}: إقرار ${vatPeriodLabel(p)}، ${t>p.due?"تجاوز آخر موعد":"آخر موعد"} ${p.due}`, "vat:"+c.id+":"+p.key); }
+  if(canManage() && S.acctLoaded) for(const s of acctProjects()){ const a=acctSite(s.id); if(!a.contract) continue; const o=Math.round(overall(s)), pp=acPct(a.got,a.contract); if(o-pp>=15) add("clients",1,`${s.name}: الإنجاز ${o}% والمدفوع ${pp}%`,"clients"); }
+  if(S.isOwner && S.bkLast!==undefined && Date.now()-(S.bkLast||0) >= 7*864e5) add("backup",1, S.bkLast?"مرّ أكثر من 7 أيام على آخر نسخة احتياطية":"لم تؤخذ نسخة احتياطية بعد","backup");
+  return out;
+}
+function notifGo(go){
+  if(go==="att"){ S.tab="today"; S.date=todayStr(); }
+  else if(go==="docs"){ S.tab="settings"; render(); setTimeout(()=>{ const c=$("docsCard"); if(c) c.scrollIntoView({behavior:"smooth"}); },50); return; }
+  else if(go==="clients"){ S.tab="acct"; S.acctSel=null; S.acView="proj"; S.acCo=""; }
+  else if(go.startsWith("vat:")){ const [,co,per]=go.split(":"); S.tab="acct"; S.acctSel=null; S.acView="vat"; S.acCo=co; S.vatPer=per; }
+  else if(go==="equip"){ S.tab="equip"; S.eqSel=null; }
+  else S.tab=go;
+  render(); window.scrollTo(0,0);
+}
+function renderNotif(){
+  const l=notifList(); const types=NOTIF_TYPES.filter(x=>notifAllowed(x.k));
+  const groups=types.map(x=>({...x, items:l.filter(i=>i.k===x.k)})).filter(g=>g.items.length);
+  return `<div class="card"><h2>🔔 الإشعارات ${l.length?`(${l.length})`:""}</h2>${groups.length?groups.map(g=>`<div style="margin-top:10px"><b>${esc(g.t)}</b>${notifOn(g.k)?"":' <span class="muted" style="font-size:12px">(مخفي من الرئيسية)</span>'}
+    ${g.items.map(i=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="color:${i.lvl===2?"var(--s3)":"var(--ink)"}">${i.lvl===2?"⛔":"⚠"} ${raw(i.text)}</span><button type="button" class="btn" data-ngo="${esc(i.go)}" style="padding:4px 12px">فتح</button></div>`).join("")}</div>`).join(""):'<div class="muted" style="margin-top:6px">✓ لا توجد تنبيهات الآن.</div>'}</div>
+  <div class="card"><h2>اختيار التنبيهات في الرئيسية</h2><p class="muted">ما تطفئه هنا يختفي من الرئيسية على هذا الجهاز لحسابك فقط، ويبقى ظاهراً في هذه الصفحة وفي رقم ☰.</p>
+  ${types.map(x=>`<label class="pill" style="display:flex;gap:8px;align-items:center;margin:6px 0;padding:8px 10px"><input type="checkbox" data-notif="${x.k}" ${notifOn(x.k)?"checked":""}> ${esc(x.t)}</label>`).join("")}</div>`;
+}
+function notifAllowed(k){
+  if(k==="sup") return myTabs().includes("sup"); if(k==="eqpend"||k==="rent") return myTabs().includes("equip"); if(k==="lic") return myTabs().includes("subc");
+  if(k==="backup") return S.isOwner; return canManage();
+}
+function notifHomeCard(){
+  const l=notifList().filter(i=>["att","lic","rent","clients","backup"].includes(i.k) && notifOn(i.k)); if(!l.length || S.notifHomeHidden) return "";
+  const bad=l.some(i=>i.lvl===2);
+  return `<div class="card" role="status" style="border-color:${bad?"var(--s3)":"var(--s4)"}"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="color:${bad?"var(--s3)":"var(--s4)"}">🔔 تنبيهات (${l.length})</b><button type="button" class="btn" data-tab="notif" style="padding:4px 12px">الكل</button></div>
+  <div class="list" style="margin-top:6px">${l.slice(0,5).map(i=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:14px;color:${i.lvl===2?"var(--s3)":"var(--ink)"}">${raw(i.text)}</span><button type="button" class="ic" data-ngo="${esc(i.go)}" aria-label="فتح">›</button></div>`).join("")}${l.length>5?`<div class="muted">و${l.length-5} أخرى…</div>`:""}</div></div>`;
+}
+function notifBadge(){ const n=notifList().length; document.querySelectorAll(".menuBtn").forEach(b=>{ if(n) b.dataset.n=n>99?"99+":String(n); else delete b.dataset.n; }); }
+
 /* ---------- القائمة الجانبية ☰ ---------- */
 const BAR_ORDER=["home","record","today","progress","sup","extra"];
 function barTabs(keys){ return BAR_ORDER.filter(k=>keys.includes(k)).slice(0,5); }
-function extraTabs(){ const l=[]; if(S.roleKnown && canManage()) l.push("acct","chart","vatset","hours"); if(S.isOwner) l.push("backup"); return l; }
+function extraTabs(){ const l=[]; if(S.roleKnown && myRole()!=="pending") l.push("notif"); if(S.roleKnown && canManage()) l.push("acct","chart","vatset","hours"); if(S.isOwner) l.push("backup"); return l; }
 const DW_ICONS={
   hours:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
   backup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v4h16v-4"/></svg>',
   acct:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9.5h17M7.5 14h3M14 14h2.5"/></svg>',
+  bell:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>',
   install:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v7M9 11l3 3 3-3M10 18.5h4"/></svg>',
   lang:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 2.5 14.5 0 17M12 3.5c-2.5 2.5-2.5 14.5 0 17"/></svg>',
   pw:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5 19 4M16 7l2 2M14 9l1.5 1.5"/></svg>',
@@ -982,9 +1055,10 @@ function openDrawer(){
   const item=(k,label,icon,attr)=>`<button type="button" class="dw-item" ${attr} ${S.tab===k?'aria-current="page"':""}>${icon}<span>${label}</span></button>`;
   const rest=keys.filter(k=>!bar.includes(k));
   let h="";
-  const exAll=extraTabs(); const ex=exAll.filter(k=>k!=="acct");
+  const exAll=extraTabs(); const ex=exAll.filter(k=>k!=="acct" && k!=="notif");
   if(rest.length || exAll.includes("acct")) h+=`<div class="dw-sec">الأقسام</div>`+(exAll.includes("acct")?item("acct","حسابات المشاريع",DW_ICONS.acct,'data-tab="acct"'):"")+rest.map(k=>item(k,TAB_LABELS[k],ICONS[k],`data-tab="${k}"`)).join("");
   if(ex.length) h+=`<div class="dw-sec">الإعدادات</div>`+ex.map(k=>item(k,k==="hours"?"أوقات الدوام":k==="vatset"?"الشركات والضريبة":k==="chart"?"شجرة الحسابات":"النسخ الاحتياطي",DW_ICONS[k]||DW_ICONS.acct,`data-tab="${k}"`)).join("");
+  if(exAll.includes("notif")){ const n=notifList().length; h=item("notif", "🔔 الإشعارات"+(n?` <b style="background:var(--s3);color:#fff;border-radius:10px;padding:0 8px;font-size:13px">${n}</b>`:""), DW_ICONS.bell, 'data-tab="notif"')+h; }
   h+=`<div class="dw-sec">الحساب</div>`
     + item("", LANG==="en"?"عربي":"English", DW_ICONS.lang, 'id="langBtn2" data-raw')
     + (isInstalled() ? "" : item("", "تثبيت البرنامج على الشاشة", DW_ICONS.install, 'id="dwInstall"'))
@@ -1007,6 +1081,7 @@ document.addEventListener("change", ev=>{
   const t=ev.target; if(!t) return;
   if(t.id==="exPayee"){ const b=$("exPNewBox"); if(b) b.style.display = t.value==="__new" ? "contents" : "none"; const vb=$("exVat"); if(vb) vb.checked = t.value==="__new" ? (($("exPType")||{}).value==="station") : !!vatFlags().payees[t.value]; if(t.value==="__new"){ const n=$("exPName"); if(n) n.focus(); } }
   if(t.id==="acDayMon"){ S.acDayMon=t.value; render(); }
+  if(t.dataset && t.dataset.notif){ notifSet(t.dataset.notif, t.checked); render(); return; }
   if(t.id==="exVat"||t.id==="vCc"||t.id==="exPayee"){ setTimeout(vatLive,0); }
   if(t.id==="exPType"){ const vb=$("exVat"); if(vb && $("exPayee").value==="__new") vb.checked = t.value==="station"; }
   if(t.id==="vatPer"){ S.vatPer=t.value; render(); }
@@ -1048,6 +1123,7 @@ function render(){
   else if(S.tab==="hours") m.innerHTML=hoursSection();
   else if(S.tab==="vatset") m.innerHTML=vatSection();
   else if(S.tab==="chart") m.innerHTML=renderChart();
+  else if(S.tab==="notif") m.innerHTML=renderNotif();
   else if(S.tab==="backup") m.innerHTML=backupSection();
   else renderSettings(m);
   // previous / next section buttons at the bottom of every page
@@ -1061,6 +1137,7 @@ function render(){
   $("saveBtn").textContent = S.saving ? "جارٍ الحفظ…" : `حفظ ${n} ${n===1?"تسجيل":"تسجيلات"}`;
   $("saveBtn").disabled = S.saving;
   if(S.gFull) renderGFull();
+  try{ notifBadge(); }catch(e){}
 }
 
 function dateControl(){ return `<label class="f">التاريخ<input type="date" id="dateIn" value="${esc(S.date)}"></label>`; }
@@ -1155,11 +1232,12 @@ function renderHome(m){
   m.innerHTML=`<section class="hero"><div class="hero-top"><span class="hero-logo"><i>${ICONS.progress}</i>الدوام وتقدم العمل</span><button type="button" class="menuBtn" id="menuBtn2" aria-label="القائمة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
   <h2><bdi data-raw>شركة الفيحاء لمقاولات البناء ذ م م</bdi></h2>
   <div class="hero-row"><span>مرحباً${name?`، <bdi data-raw>${esc(name)}</bdi>`:""}</span><span style="opacity:.9">${esc(dl)}</span></div></section>
-  ${docAlertCard()}
-  ${eqAlertCard()}
-  ${(canManage()&&vatCfg()?(acctSub(),""):"")}${vatHomeCard()}
+  ${notifOn("docs")?docAlertCard():""}
+  ${notifOn("eqexp")?eqAlertCard():""}
+  ${(canManage()?(acctSub(),""):"")}${notifOn("vat")?vatHomeCard():""}
   ${gpsHomeCard()}
-  ${stockReminder()}${pendCard(true)}${supHome()}
+  ${notifHomeCard()}
+  ${notifOn("eqpend")?stockReminder()+pendCard(true):""}${notifOn("sup")?supHome():""}
   ${sum}
   ${myRole()==="driver"?"":`<div class="group-title">الأقسام</div>`}
   <div class="home-grid">${keys.map(k=>`<button type="button" class="home-tile" data-tab="${k}"><span class="hi">${ICONS[k]||""}</span><b>${TAB_LABELS[k]}</b><small>${HOME_SUB[k]||""}</small></button>`).join("")}</div>
@@ -4238,6 +4316,7 @@ async function bkSaveLocal(file,n){
 }
 async function bkRemind(){
   if(!S.isOwner || !S.db) return;
+  if(!notifOn("backup")){ try{ const sn=await S.db.doc("config/backup").get(); S.bkLast = sn.exists ? (sn.data().at||0) : 0; }catch(e){} return; }
   try{ const sn=await S.db.doc("config/backup").get(); S.bkLast = sn.exists ? (sn.data().at||0) : 0; }catch(e){ return; }
   let asked=""; try{ asked=localStorage.getItem("bkAsk")||""; }catch(e){}
   if(asked===todayStr()) return;
@@ -4278,6 +4357,7 @@ document.addEventListener("click", ev=>{
   const t=ev.target.closest("button"); if(!t) return;
   if(S.tab==="acct" && (t.dataset.acsel||t.dataset.acadd||t.dataset.acdel||/^ac/.test(t.id||"")||t.id==="vatFiled"||t.id==="lgGo")){ acctClick(t); return; }
   if(t.id==="vtSave"){ vatSaveCfg(); return; }
+  if(t.dataset.ngo){ notifGo(t.dataset.ngo); return; }
   if(S.tab==="chart" && (/^chCo_/.test(t.id||"")||t.dataset.chadd||t.dataset.chren||t.dataset.chdel||t.id==="ccAdd"||t.dataset.ccren||t.dataset.ccdel)){ chartClick(t); return; }
   if(/^goVat_/.test(t.id||"")){ S.tab="acct"; S.acctSel=null; S.acView="vat"; S.acCo=t.dataset.co; S.vatPer=t.dataset.per; render(); window.scrollTo(0,0); return; }
   if(t.id==="hideVatHome"){ S.vatHomeHidden=true; render(); return; }
