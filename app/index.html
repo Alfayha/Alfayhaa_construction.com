@@ -674,14 +674,14 @@ function workers(){ return allNames().filter(w=>w.job!=="زائر"); }
 function visitors(){ return allNames().filter(w=>w.job==="زائر"); }
 function isVisitorUid(uid){ const r=S.roles&&S.roles.users&&S.roles.users[uid]; return !!(r && r.wid && visitors().some(v=>v.id===r.wid)); }
 function sites(){ return siteList().map(s=>s.name); }
-const ROLES = {full:"صلاحيات كاملة: كل الأقسام ويعدّل القوائم والمشاريع", engineer:"مهندس: تسجيل الدوام وتحديث تقدم العمل", site:"مهندس موقع محدد: تسجيل وتحديث في مواقعه فقط", supervisor:"مشرف: تسجيل + تقرير اليوم + تحديث تقدم العمل", manager:"مدير / محاسب: التقارير وتقدم العمل (مشاهدة)", viewer:"مشاهد: يرى تقدم العمل فقط"};
+const ROLES = {full:"صلاحيات كاملة: كل الأقسام ويعدّل القوائم والمشاريع", engineer:"مهندس: تسجيل الدوام وتحديث تقدم العمل", site:"مهندس موقع محدد: تسجيل وتحديث في مواقعه فقط", supervisor:"مشرف: تسجيل + تقرير اليوم + تحديث تقدم العمل", manager:"مدير / محاسب: التقارير وتقدم العمل (مشاهدة)", viewer:"مشاهد: يرى تقدم العمل فقط", driver:"سائق: يسجّل حضوره ووصوله وانصرافه فقط"};
 function roleOf(uid){ const r=S.roles&&S.roles.users&&S.roles.users[uid]; return r&&ROLES[r.role] ? r : null; }
 function canSeeLog(){ if(S.isOwner) return true; const r=roleOf(S.me); return !!(r && r.log); }
 function canManage(){ return ["owner","full"].includes(myRole()); }
 function myRole(){ if(S.isOwner) return "owner"; const r=roleOf(S.me); return r? r.role : "pending"; }
 function tabsFor(role){ return ({owner:["record","today","month","progress","extra","subc","equip","sup","pay","settings","people"], full:["record","today","month","progress","extra","subc","equip","sup","pay","settings"], engineer:["record","extra","progress","moves","sup"], site:["record","extra","progress","moves","sup"], supervisor:["record","today","extra","progress","moves","sup"], manager:["today","month","progress","sup"], viewer:["progress"]})[role] || []; }
 function canSeeProg(){ if(S.isOwner) return true; const r=roleOf(S.me); if(!r) return false; return r.role==="viewer" || !!r.prog; }
-function myTabs(){ const t=tabsFor(myRole()).filter(k=>(k!=="progress" && k!=="moves") || (canSeeProg() && (k!=="moves" || projects().length))); if(canSeeLog() && !t.includes("log")) t.push("log"); return t.length ? ["home"].concat(t) : t; }
+function myTabs(){ if(myRole()==="driver") return ["home"]; const t=tabsFor(myRole()).filter(k=>(k!=="progress" && k!=="moves") || (canSeeProg() && (k!=="moves" || projects().length))); if(canSeeLog() && !t.includes("log")) t.push("log"); return t.length ? ["home"].concat(t) : t; }
 function seeAll(){ return ["owner","full","supervisor","manager"].includes(myRole()); }
 function pastLocked(){ return !canManage() && S.date < todayStr(); }
 const PAST_MSG="لا يمكن تعديل الأيام الماضية. التعديل لأصحاب الصلاحيات الكاملة فقط.";
@@ -1161,7 +1161,7 @@ function renderHome(m){
   ${gpsHomeCard()}
   ${stockReminder()}${pendCard(true)}${supHome()}
   ${sum}
-  <div class="group-title">الأقسام</div>
+  ${myRole()==="driver"?"":`<div class="group-title">الأقسام</div>`}
   <div class="home-grid">${keys.map(k=>`<button type="button" class="home-tile" data-tab="${k}"><span class="hi">${ICONS[k]||""}</span><b>${TAB_LABELS[k]}</b><small>${HOME_SUB[k]||""}</small></button>`).join("")}</div>
   <p class="muted" style="text-align:center;font-size:11px;margin:14px 0 0">يظهر لكل شخص الأقسام المسموحة له فقط</p>`;
 }
