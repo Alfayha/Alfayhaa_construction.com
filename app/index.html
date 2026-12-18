@@ -1201,7 +1201,6 @@ function renderPeople(m){
     ${ROLES[r.role]?`<label class="pill" style="display:inline-flex;gap:6px;margin-top:8px"><input type="checkbox" data-log-for="${esc(id)}" ${r.log?"checked":""}> يرى قسم السجل</label>`:""}
     ${ROLES[r.role] && r.role!=="viewer"?`<label class="pill" style="display:inline-flex;gap:6px;margin-top:8px;margin-inline-start:6px"><input type="checkbox" data-prog-for="${esc(id)}" ${r.prog?"checked":""}> يرى تقدم العمل</label>`:""}
     ${ROLES[r.role] && (r.prog || r.role==="viewer")?`<div class="muted" style="margin-top:8px">المشاريع التي يراها:</div><div class="names" style="margin-top:4px">${siteList().filter(x=>x.project!==false).map(x=>`<label class="pill"><input type="checkbox" data-psite-for="${esc(id)}" value="${esc(x.name)}" ${(r.progSites||[]).includes(x.name)?"checked":""}> ${raw(x.name)}</label>`).join("")}</div>`:""}
-    ${["engineer","site","supervisor","full"].includes(r.role)?`<div class="muted" style="margin-top:8px">يسجّل حضوره بالموقع من:</div><div class="names" style="margin-top:4px">${siteList().map(x=>`<label class="pill"><input type="checkbox" data-gsite-for="${esc(id)}" value="${esc(x.name)}" ${(r.gpsSites||[]).includes(x.name)?"checked":""}> ${raw(x.name)}</label>`).join("")}</div><div class="muted">${r.role==="engineer"||r.role==="site"?"إذا لم تختر شيئاً: من «المشاريع التي يراها» فقط.":"إذا لم تختر شيئاً: من كل المواقع."}</div>`:""}
     ${ROLES[r.role]?`<label class="f" style="margin-top:8px">يبدأ دوامه بعد دوام الشركة بـ (دقيقة)<input type="number" data-shift-for="${esc(id)}" value="${esc(r.shift||0)}" min="0" max="300" step="15" dir="ltr"></label><div class="muted">0 = نفس وقت الشركة. مثلاً 60 إذا كان دوامه 8:00 ودوام الشركة 7:00.</div>`:""}
     ${ROLES[r.role]?`<label class="f" style="margin-top:8px">اسمه في قائمة المهندسين (لربط حضوره بالموقع بالدوام والراتب)<select data-wid-for="${esc(id)}"><option value="">— غير مربوط —</option>${workers().filter(w=>w.job==="مهندس" && !endedOf(w.id)).map(w=>`<option value="${esc(w.id)}" ${r.wid===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>`:""}
     ${r.role==="site"?`<div class="names" style="margin-top:8px">${ss.map(s=>`<label class="pill"><input type="checkbox" data-site-for="${esc(id)}" value="${esc(s)}" ${(r.sites||[]).includes(s)?"checked":""}> ${raw(s)}</label>`).join("")}</div>`:""}</div>`;
@@ -1437,7 +1436,6 @@ document.addEventListener("change", ev=>{
   else if(t.dataset.roleFor){ const id=t.dataset.roleFor; const cur=S.rolesDraft[id]||{sites:[]}; S.rolesDraft[id]={...cur, role:t.value, sites:cur.sites||[]}; render(); }
   else if(t.dataset.progFor){ const id=t.dataset.progFor; const cur=S.rolesDraft[id]||{role:"pending",sites:[]}; S.rolesDraft[id]={...cur, prog:t.checked}; render(); }
   else if(t.dataset.psiteFor){ const id=t.dataset.psiteFor; const cur=S.rolesDraft[id]||{role:"pending",sites:[]}; const set=new Set(cur.progSites||[]); t.checked?set.add(t.value):set.delete(t.value); S.rolesDraft[id]={...cur, progSites:[...set]}; }
-  else if(t.dataset.gsiteFor){ const id=t.dataset.gsiteFor; const cur=S.rolesDraft[id]||{role:"pending",sites:[]}; const set=new Set(cur.gpsSites||[]); t.checked?set.add(t.value):set.delete(t.value); S.rolesDraft[id]={...cur, gpsSites:[...set]}; }
   else if(t.dataset.logFor){ const id=t.dataset.logFor; const cur=S.rolesDraft[id]||{role:"pending",sites:[]}; S.rolesDraft[id]={...cur, log:t.checked}; }
   else if(t.dataset.siteFor){ const id=t.dataset.siteFor; const cur=S.rolesDraft[id]||{role:"site",sites:[]}; const set=new Set(cur.sites||[]); t.checked?set.add(t.value):set.delete(t.value); S.rolesDraft[id]={...cur, sites:[...set]}; }
 });
@@ -1491,7 +1489,7 @@ async function save(){
 }
 
 async function saveRoles(){
-  const users={}; for(const [id,r] of Object.entries(S.rolesDraft||{})) if(r && ROLES[r.role]) users[id]={role:r.role, wid: r.wid||"", shift: Math.max(0, Math.min(300, Math.round(+r.shift||0))), sites: r.role==="site" ? (r.sites||[]) : [], log: !!r.log, prog: !!r.prog, progSites: (r.prog||r.role==="viewer") ? (r.progSites||[]) : [], gpsSites: ["engineer","site","supervisor","full"].includes(r.role) ? (r.gpsSites||[]) : []};
+  const users={}; for(const [id,r] of Object.entries(S.rolesDraft||{})) if(r && ROLES[r.role]) users[id]={role:r.role, wid: r.wid||"", shift: Math.max(0, Math.min(300, Math.round(+r.shift||0))), sites: r.role==="site" ? (r.sites||[]) : [], log: !!r.log, prog: !!r.prog, progSites: (r.prog||r.role==="viewer") ? (r.progSites||[]) : []};
   const old=(S.roles&&S.roles.users)||{}; const lbl=r=>r&&ROLES[r.role]?ROLES[r.role].split(":")[0]:"بلا صلاحية";
   const changes=[...new Set(Object.keys(old).concat(Object.keys(users)))].filter(id=>JSON.stringify(old[id]||null)!==JSON.stringify(users[id]||null)).map(id=>({who:id, from:lbl(old[id]), to:lbl(users[id])+(users[id]&&users[id].role==="site"?" ("+users[id].sites.join("، ")+")":"")+(users[id]&&users[id].log?" + السجل":"")+(users[id]&&users[id].prog?" + تقدم العمل":"")}));
   try{ await S.db.doc("config/roles").set({users}); logEvent({k:"roles", changes}); toast("حُفظت الصلاحيات"); }
@@ -1930,7 +1928,7 @@ async function saveSite(){
   if(geo){ rec.lat=geo.lat; rec.lng=geo.lng; rec.radius=radius; }
   if(isNew) list.push(rec); else list[list.findIndex(x=>x.id===old.id)]=rec;
   try{ await S.db.doc("team/sites").set({list});
-    try{ if(geo) await S.db.doc("geo/"+rec.id).set({name, lat:geo.lat, lng:geo.lng, radius}); else await S.db.doc("geo/"+rec.id).delete(); }
+    try{ if(geo) await S.db.doc("geo/"+rec.id).set({name, lat:geo.lat, lng:geo.lng, radius, project: rec.project!==false}); else await S.db.doc("geo/"+rec.id).delete(); }
     catch(e){ toast("حُفظ الموقع لكن لم يُحفظ مكانه على الخريطة. حاول مرة أخرى."); }
     logEvent({k:"site", action:isNew?"add":"edit", site:name}); S.setupSel=null; toast("حُفظ الموقع"); render(); }
   catch(e){ toast("لم يُحفظ. حاول مرة أخرى."); }
@@ -3214,10 +3212,11 @@ const geoErr = e => e.code===1 ? "لم يُسمح بقراءة الموقع. ا�
 function canGps(){ return ["engineer","site","supervisor","full"].includes(myRole()); }
 function gpsSiteNames(){
   if(S.isOwner) return allowedSites();
-  const r=roleOf(S.me)||{}; const chosen=r.gpsSites||[];
-  if(chosen.length) return chosen;
-  if(r.role==="engineer"||r.role==="site") return [...new Set([...(r.progSites||[]), ...(r.role==="site"?(r.sites||[]):[])])];
-  return allowedSites();
+  const r=roleOf(S.me)||{};
+  // تلقائي: من له مشاريع يسجّل منها فقط، ومن ليس له مشاريع (موظفو المكتب) يسجّل من المواقع التي ليست مشاريع (المكتب)
+  const mine=[...new Set([...(r.prog||r.role==="viewer" ? (r.progSites||[]) : []), ...(r.role==="site" ? (r.sites||[]) : [])])];
+  if(mine.length) return mine;
+  return siteList().filter(x=>x.project===false).map(x=>x.name);
 }
 function gpsSites(){ const names=new Set(gpsSiteNames()); return siteList().filter(x=>names.has(x.name) && typeof x.lat==="number" && typeof x.lng==="number"); }
 
