@@ -2222,6 +2222,7 @@ document.addEventListener("click", async ev=>{
   if(t.id==="endStart"){ if(canManage()) openEnd(); return; }
   if(t.dataset.unend){ if(canManage()) unEnd(t.dataset.unend); return; }
   if(t.id==="copyMonth"){ copyMonth(); return; }
+  if(t.dataset&&t.dataset.payco!=null){ S.payCo=t.dataset.payco; render(); return; }
   if(t.id==="payEdit"){ S.payEdit=true; S.payDraft=null; render(); return; }
   if(t.id==="payCancel"){ S.payEdit=false; S.payDraft=null; render(); return; }
   if(t.id==="paySave"){ savePay(); return; }
@@ -2326,6 +2327,11 @@ async function saveLists(){
    Net = salary − (piecework days + absent days) × daily + piecework days × piecework rate. Leave is paid. ---------- */
 const money = n => (Math.round(n*100)/100).toLocaleString("en-US",{minimumFractionDigits:0,maximumFractionDigits:2});
 function payRows(mon){ return payRowsBase(mon).map(r=>{ const x=extraFor(r.w.id, mon); return {...r, otH:x.otH, otAmt:x.otAmt, pen:x.pen, net:r.net+x.otAmt-x.pen}; }); }
+function payCoOf(id){ const r=(S.pay&&S.pay.rates&&S.pay.rates[id])||{}; const l=companies(); return l.some(c=>c.id===r.co)?r.co:l[0].id; }
+function payCoSel(){ const l=companies(); return S.payCo && l.some(c=>c.id===S.payCo)?l.find(c=>c.id===S.payCo):null; }
+function payRowsCo(mon){ const c=payCoSel(); const rows=payRows(mon); return c?rows.filter(r=>payCoOf(r.w.id)===c.id):rows; }
+function payCoBar(){ const l=companies(); if(l.length<2) return ""; const cur=payCoSel(); return `<div class="row-tools" style="justify-content:flex-start;margin:0 0 8px">${[{id:"",name:"الكل"}].concat(l).map(c=>`<button type="button" class="btn${(cur?cur.id:"")===c.id?" solid":""}" data-payco="${esc(c.id)}">${esc(c.name)}</button>`).join("")}</div>`; }
+function payCoSub(){ const c=payCoSel(); return c?` · ${esc(c.name)}${c.trn?` · الرقم الضريبي ${esc(c.trn)}`:""}`:""; }
 function payRowsBase(mon){
   const per=monthSummary(mon); const rates=ratesFor(mon);
   let ws=workers().filter(w=>showInMonth(w,mon,per[w.id])); if(S.jobFilter!=="الكل") ws=ws.filter(w=>(w.job||"عامل")===S.jobFilter);
@@ -2347,13 +2353,13 @@ function renderPay(m){
   <label class="f">الوظيفة<select id="jobIn">${["الكل","مهندس","عامل"].map(j=>`<option value="${j}" ${j===S.jobFilter?"selected":""}>${j}</option>`).join("")}</select></label></div>`;
   if(S.payEdit && S.isOwner){
     if(!S.payDraft) S.payDraft=JSON.parse(JSON.stringify((S.pay&&S.pay.rates)||{}));
-    m.innerHTML = head+`<div class="card"><h2>الرواتب وأجرة المقطوعية</h2><p class="muted" style="margin:0 0 8px">بالدرهم. أجر اليوم يُحسب تلقائياً: الراتب ÷ 30.</p><div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th class="n">الراتب الشهري</th><th class="n">أجرة يوم المقطوعية</th></tr></thead><tbody>${workers().filter(w=>S.jobFilter==="الكل"||(w.job||"عامل")===S.jobFilter).map(w=>{const r=S.payDraft[w.id]||{}; return `<tr><td>${numName(w)}</td><td class="n"><input class="num" type="number" min="0" step="1" inputmode="decimal" data-pay="${esc(w.id)}" data-f="salary" value="${r.salary??""}" aria-label="الراتب الشهري"></td><td class="n"><input class="num" type="number" min="0" step="1" inputmode="decimal" data-pay="${esc(w.id)}" data-f="piece" value="${r.piece??""}" aria-label="أجرة يوم المقطوعية"></td></tr>`;}).join("")}</tbody></table></div></div>
+    m.innerHTML = head+`<div class="card"><h2>الرواتب وأجرة المقطوعية</h2><p class="muted" style="margin:0 0 8px">بالدرهم. أجر اليوم يُحسب تلقائياً: الراتب ÷ 30.</p><div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th class="n">الراتب الشهري</th><th class="n">أجرة يوم المقطوعية</th>${companies().length>1?'<th>الشركة</th>':""}</tr></thead><tbody>${workers().filter(w=>S.jobFilter==="الكل"||(w.job||"عامل")===S.jobFilter).map(w=>{const r=S.payDraft[w.id]||{}; return `<tr><td>${numName(w)}</td><td class="n"><input class="num" type="number" min="0" step="1" inputmode="decimal" data-pay="${esc(w.id)}" data-f="salary" value="${r.salary??""}" aria-label="الراتب الشهري"></td><td class="n"><input class="num" type="number" min="0" step="1" inputmode="decimal" data-pay="${esc(w.id)}" data-f="piece" value="${r.piece??""}" aria-label="أجرة يوم المقطوعية"></td>${companies().length>1?`<td><select data-pay="${esc(w.id)}" data-f="co" aria-label="الشركة">${companies().map((c,i)=>`<option value="${esc(c.id)}" ${(r.co||companies()[0].id)===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></td>`:""}</tr>`;}).join("")}</tbody></table></div></div>
     <div class="row-tools"><button type="button" class="btn" id="payCancel">إلغاء</button><button type="button" class="btn solid" id="paySave">حفظ الرواتب</button></div>`;
     return;
   }
   const frz=!!frozenRates(S.month);
-  const rows=payRows(S.month); const tot=rows.reduce((a,r)=>a+r.net,0); const missing=rows.filter(r=>r.missing).length; const noRate=rows.filter(r=>!r.piece && r.sal && r.P && !r.rate);
-  m.innerHTML = head+`${loaded?"":'<div class="muted">جارٍ تحميل تسجيلات الشهر…</div>'}
+  const rows=payRowsCo(S.month); const tot=rows.reduce((a,r)=>a+r.net,0); const missing=rows.filter(r=>r.missing).length; const noRate=rows.filter(r=>!r.piece && r.sal && r.P && !r.rate);
+  m.innerHTML = head+payCoBar()+`${loaded?"":'<div class="muted">جارٍ تحميل تسجيلات الشهر…</div>'}
   ${frz?'<div class="banner">رواتب هذا الشهر مثبّتة كما كانت عند نهايته. تعديل الرواتب يؤثر على الشهر الحالي وما بعده فقط.</div>':""}
   ${noRate.length?`<div class="banner err">عمال بالراتب الشهري عندهم أيام مقطوعية وأجرة المقطوعية عندهم صفر، فيُخصم يومهم ولا يُضاف لهم شيء: ${noRate.map(r=>raw(r.w.name)).join("، ")}.${S.isOwner?" اضغط «تعديل الرواتب» وأدخل أجرة المقطوعية لهم.":""}</div>`:""}
   ${missing?`<div class="banner">${missing} بدون راتب مسجّل.${S.isOwner?" اضغط «تعديل الرواتب» لإدخالها.":""}</div>`:""}
@@ -2367,13 +2373,13 @@ function renderPay(m){
 }
 async function savePay(){
   const rates={}; const old=(S.pay&&S.pay.rates)||{}; const changed=[];
-  for(const [id,r] of Object.entries(S.payDraft||{})){ const sal=r.salary===""||r.salary==null?null:+r.salary, pc=r.piece===""||r.piece==null?null:+r.piece; if(sal==null&&pc==null) continue; rates[id]={salary:sal||0, piece:pc||0}; }
+  for(const [id,r] of Object.entries(S.payDraft||{})){ const sal=r.salary===""||r.salary==null?null:+r.salary, pc=r.piece===""||r.piece==null?null:+r.piece; const co=r.co&&r.co!==companies()[0].id?r.co:null; if(sal==null&&pc==null&&!co) continue; rates[id]={salary:sal||0, piece:pc||0}; if(co) rates[id].co=co; }
   for(const id of new Set(Object.keys(old).concat(Object.keys(rates)))){ if(JSON.stringify(old[id]||null)!==JSON.stringify(rates[id]||null)) changed.push(wName(id)); }
   try{ await freezePast(old); await S.db.doc("box/pay").set({rates}); logEvent({k:"pay", names:changed}); S.payEdit=false; S.payDraft=null; toast("حُفظت الرواتب"); render(); }
   catch(e){ toast("لم تُحفظ الرواتب. حاول مرة أخرى."); }
 }
 async function copyPay(){
-  const rows=payRows(S.month);
+  const rows=payRowsCo(S.month);
   const txt=[["رقم","الاسم","الوظيفة","الراتب","أجر اليوم","أيام شهري","أيام مقطوعية","خصم المقطوعية","أيام غياب","خصم الغياب","إجازة بدون راتب","خصم الإجازة","أجرة المقطوعية","ساعات إضافي","مبلغ الإضافي","الخصومات","الصافي"].join("\t")].concat(rows.map(r=>[numOf(r.w),r.w.name,r.w.job,r.sal,r.daily.toFixed(2),r.M,r.P,r.dedP.toFixed(2),r.A,r.dedA.toFixed(2),r.L,r.dedL.toFixed(2),r.add.toFixed(2),r.otH,r.otAmt.toFixed(2),r.pen.toFixed(2),r.net.toFixed(2)].join("\t"))).join("\n");
   try{ await navigator.clipboard.writeText(txt); toast("نُسخ الجدول. الصقه في الجدول الإلكتروني."); }
   catch(e){ const b=$("copyBox"); b.hidden=false; b.value=txt; b.focus(); b.select(); toast("انسخ النص المحدد يدوياً."); }
@@ -2845,13 +2851,13 @@ function reportMonth(){
   return {html:rptShell("تقرير الدوام الشهري", `الشهر: ${esc(S.month)}${S.jobFilter!=="الكل"?` · ${esc(S.jobFilter)}`:""}`, body, orient), orient, name:`تقرير-الشهر-${S.month}`};
 }
 function reportPay(){
-  const rows=payRows(S.month); const sum=k=>rows.reduce((a,r)=>a+r[k],0);
+  const rows=payRowsCo(S.month); const sum=k=>rows.reduce((a,r)=>a+r[k],0);
   const body=rTable(["رقم","الاسم","الراتب","أجر اليوم","أيام شهري","أيام مقطوعية","خصم المقطوعية","أيام غياب","خصم الغياب","إجازة بدون راتب","خصم الإجازة","أجرة المقطوعية","ساعات إضافي","مبلغ الإضافي","الخصومات","الصافي"],
     rows.map(r=>[numOf(r.w), esc(r.w.name)+(r.endM?`<br><small>أُلغي عقده في ${esc(r.endM)} · أيام العمل الفعلي</small>`:""), money(r.sal), money(r.daily), r.M, r.P, r.dedP?"−"+money(r.dedP):0, r.A, r.dedA?"−"+money(r.dedA):0, r.L, r.dedL?"−"+money(r.dedL):0, r.add?"+"+money(r.add):0, r.otH||0, r.otAmt?"+"+money(r.otAmt):0, r.pen?"−"+money(r.pen):0, `<b>${money(r.net)}</b>`]),
     ["","<b>المجموع</b>",`<b>${money(sum("sal"))}</b>`,"",sum("M"),sum("P"),"−"+money(sum("dedP")),sum("A"),"−"+money(sum("dedA")),sum("L"),"−"+money(sum("dedL")),"+"+money(sum("add")),sum("otH"),"+"+money(sum("otAmt")),"−"+money(sum("pen")),`<b>${money(sum("net"))}</b>`])
     +`<p class="rpt-note">الصافي = الراتب − (أيام المقطوعية + أيام الغياب + أيام الإجازة بدون راتب) × أجر اليوم + أيام المقطوعية × أجرة المقطوعية. يُضاف الإضافي (الساعات × أجر الساعة = أجر اليوم ÷ 8) وتُخصم العقوبات المعتمدة. أجر اليوم = الراتب ÷ 30. عامل المقطوعية (بلا راتب شهري) يأخذ أجرة المقطوعية عن كل يوم حضور، شهري أو مقطوعية. المبالغ بالدرهم.</p>
     <div class="rpt-sign"><div>المحاسب<br><br>..................</div><div>المدير<br><br>..................</div></div>`;
-  return {html:rptShell("كشف الرواتب", `الشهر: ${esc(S.month)}${S.jobFilter!=="الكل"?` · ${esc(S.jobFilter)}`:""}`, body, "landscape"), orient:"landscape", name:`كشف-الرواتب-${S.month}`};
+  return {html:rptShell("كشف الرواتب", `الشهر: ${esc(S.month)}${S.jobFilter!=="الكل"?` · ${esc(S.jobFilter)}`:""}${payCoSub()}`, body, "landscape"), orient:"landscape", name:`كشف-الرواتب-${payCoSel()?payCoSel().name.replace(/\s+/g,"-")+"-":""}${S.month}`};
 }
 function reportProject(){
   const s=siteById(S.siteSel); if(!s) return null; const o=overall(s), e=expected(s), st=statusOf(s);
