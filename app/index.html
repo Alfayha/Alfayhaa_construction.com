@@ -1196,6 +1196,7 @@ document.addEventListener("change", ev=>{
 document.addEventListener("input", ev=>{ if(ev.target && ev.target.id==="vAmt") vatLive(); });
 document.addEventListener("keydown", ev=>{ if(ev.key==="Escape") closeDrawer(); if(ev.key==="Enter" && ev.target && ev.target.id==="lgQ"){ ev.preventDefault(); const b=$("lgGo"); if(b) b.click(); } });
 
+const LAST_KEYS=["tab","acView","acCo","acctSel","payCo","month","date","jobFilter","eqSel","vatPer"];
 function render(){
   renderTabs();
   const m=$("main");
@@ -1204,7 +1205,11 @@ function render(){
   if(!S.me){ m.innerHTML='<div class="empty">تعذّر التعرّف على حسابك. سجّل الدخول ثم افتح الرابط مرة أخرى.</div>'; $("savebar").hidden=true; return; }
   if(myRole()==="pending"){ m.innerHTML=`<div class="card"><h2>حسابك بانتظار التفعيل</h2><p class="muted">أبلغ صاحب التطبيق أنك فتحت الرابط، ليحدد صلاحيتك. ستفتح لك الصفحة تلقائياً بعد التفعيل.</p></div>`; $("savebar").hidden=true; return; }
   if(S.isOwner && !S.ownerSynced){ S.ownerSynced=true; setTimeout(ownerSync, 1500); }
+  if(S.restore===undefined){ S.restore=null; try{ S.restore=JSON.parse(sessionStorage.getItem("alfLast")||"null"); }catch(e){} }
+  if(S.restore){ const r=S.restore; S.restore=false; if(r.tab && (myTabs().includes(r.tab)||extraTabs().includes(r.tab))){ for(const k of LAST_KEYS) if(k in r && (r[k]===null||["string","number","boolean"].includes(typeof r[k]))) S[k]=r[k]; } }
+  else if(S.restore===null) S.restore=false;
   const allowed=myTabs(); if(!allowed.includes(S.tab) && !extraTabs().includes(S.tab)) S.tab=allowed[0];
+  try{ const o={}; for(const k of LAST_KEYS) if(S[k]===null||["string","number","boolean"].includes(typeof S[k])) o[k]=S[k]; sessionStorage.setItem("alfLast", JSON.stringify(o)); }catch(e){}
   document.body.classList.toggle("is-home", S.tab==="home");
   if(S.tab==="home") renderHome(m);
   else if(S.tab==="record") renderRecord(m);
