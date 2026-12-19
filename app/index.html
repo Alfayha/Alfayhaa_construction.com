@@ -1199,6 +1199,7 @@ document.addEventListener("change", ev=>{
   if(t.id==="vatPer"){ S.vatPer=t.value; render(); }
   if(t.id==="vatCo"){ S.vatCo=t.value; S.vatPer=""; render(); }
   if(t.dataset && t.dataset.cosite){ coSet("sites", t.dataset.cosite, t.value); }
+  if(t.dataset && t.dataset.acclient){ const id=t.dataset.acclient, v=t.value; acctMutate(D=>{ D.projects[id]={...(D.projects[id]||{}), client:v}; }).then(ok=>{ if(ok) toast(v?"حُفظ عميل المشروع":"أُزيل عميل المشروع"); }); }
   if(t.dataset && t.dataset.cocar){ coSet("cars", t.dataset.cocar, t.value); }
   if(t.dataset && t.dataset.vatline){ const [k,id]=t.dataset.vatline.split(":"); if(k==="exp"){ acctMutate(D=>{ const x=D.exp.find(y=>y.id===id); if(!x) return false; D.exp=D.exp.map(y=>y.id===id?{...y, vat:t.checked}:y); }); } else vatSetFlag(k, id, t.checked); }
   if(t.dataset && t.dataset.vatpayee){ S.vatPayOpen=true; vatSetFlag("payees", t.dataset.vatpayee, t.checked||null); }
@@ -1717,7 +1718,7 @@ function vatLiveTxt(co, kind, amt, on){
 }
 function vatLive(){}
 /* المسودة S.vD = {kind, co, vid, no, date, box, note, lines:[…], by, at} */
-function vNewLine(kind, pre){ pre=pre||{}; return kind==="rv" ? {id:"", from:"", acc:pre.acc||"inc_pay", cc:pre.cc||"", amount:"", note:""} : {id:"", t:"exp", payee:"", acc:pre.acc||"", cc:pre.cc||"", amount:"", vat:false, inv:"", note:"", vendor:"", kid:""}; }
+function vNewLine(kind, pre){ pre=pre||{}; return kind==="rv" ? {id:"", from:"", client:(pre.cc||"").startsWith("s:")?clientOfSite(pre.cc.slice(2)):"", acc:pre.acc||"inc_pay", cc:pre.cc||"", amount:"", note:""} : {id:"", t:"exp", payee:"", acc:pre.acc||"", cc:pre.cc||"", amount:"", vat:false, inv:"", note:"", vendor:"", kid:""}; }
 function vDraft(co, kind){
   const D=S.vD; if(D && D.co===co && D.kind===kind) return D;
   S.vD={kind, co, vid:"", no:0, date:todayStr(), box:"cash", note:"", lines:[vNewLine(kind, S.acPre)]}; S.acPre=null; return S.vD;
@@ -1725,7 +1726,7 @@ function vDraft(co, kind){
 function vFromRec(vid){
   const h=vchHead(vid); if(!h) return null;
   const lines=h.lines.map(L=>{ const r=L.r;
-    if(L.src==="pays") return {id:r.id, from:r.from||"", acc:payAcc(r), cc:payCc(r), amount:+r.amount||0, note:r.note||""};
+    if(L.src==="pays") return {id:r.id, from:r.from||"", client:r.client||(r.site?clientOfSite(r.site):""), acc:payAcc(r), cc:payCc(r), amount:+r.amount||0, note:r.note||""};
     if(L.src==="exp") return {id:r.id, t:"exp", payee:r.payee||"", acc:expAcc(r), cc:expCc(r), amount:+r.amount||0, vat:vatExp(r), inv:r.inv||"", note:r.note||""};
     if(L.src==="sup") return {id:r.id, t:"sup", vendor:r.vendor||"", amount:+r.amount||0, inv:r.inv||"", note:r.note||""};
     return {id:r.id, t:"sub", kid:r.kid||"", amount:+r.amount||0, vat:vatSPay(r), note:r.note||""}; });
@@ -1754,9 +1755,13 @@ function vLineHtml(co, kind, l, i, n, pl, vOn){
   const note=`<label class="f" style="flex:2;min-width:180px">الوصف<input type="text" ${F("note")} value="${esc(l.note||"")}"></label>`;
   let body, hint="";
   if(kind==="rv"){
-    body=`<label class="f" style="flex:1;min-width:160px">العميل<input type="text" ${F("from")} list="vClients" value="${esc(l.from||"")}"></label>
+    const cls=clientsOf(co); const cs=l.client?clientSites(l.client):null;
+    const ccSel = cs ? `<option value="">عام (بدون مشروع)</option>${cs.map(s=>`<option value="s:${esc(s.id)}" ${l.cc==="s:"+s.id?"selected":""}>${esc(s.name)}</option>`).join("")}` : ccOptions(co, l.cc||"", {});
+    body=`<label class="f" style="flex:1;min-width:160px">العميل<select ${F("client")} data-raw><option value="">${l.from&&!l.client?esc(l.from)+" (غير مسجّل)":"— بدون —"}</option>${cls.map(c=>`<option value="${esc(c.id)}" ${l.client===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>
       <label class="f" style="flex:1;min-width:180px">الحساب<select ${F("acc")} data-raw>${accOptions(co,"inc",l.acc||"inc_pay")}</select></label>
-      <label class="f" style="flex:1;min-width:180px">المشروع (مركز الكلفة)<select ${F("cc")} data-raw>${ccOptions(co, l.cc||"", {})}</select></label>${amt}${note}`;
+      <label class="f" style="flex:1;min-width:180px">المشروع (مركز الكلفة)<select ${F("cc")} data-raw>${ccSel}</select></label>${amt}${note}`;
+    if(!cls.length) hint="لتسجيل العملاء: «العملاء» في أعلى الصفحة.";
+    else if(cs && !cs.length) hint="هذا العميل ليس له مشروع بعد. اختر عميل المشروع من «المشاريع» ← المشروع.";
   } else {
     const type=`<label class="f" style="min-width:150px">النوع<select ${F("t")}>${[["exp","مصروف مباشر"],["sup","سداد لمورد"],["sub","دفعة لمقاول"]].map(([k,t])=>`<option value="${k}" ${l.t===k?"selected":""}>${t}</option>`).join("")}</select></label>`;
     const vat=vOn?`<label class="pill" style="display:inline-flex;gap:6px;align-self:center"><input type="checkbox" ${F("vat")} ${l.vat?"checked":""}> عليها ضريبة ${vatRate(co)}%</label>`:"";
@@ -1780,14 +1785,12 @@ function vLineHtml(co, kind, l, i, n, pl, vOn){
 }
 function voucherForm(co, kind){
   const C=coById(co); const D=vDraft(co,kind); const ed=!!D.vid; const vOn=!!vatCfg(co); const pl=payeeList();
-  const clients=[...new Set(acctData().pays.map(x=>(x.from||"").trim()).filter(Boolean))];
   return `<div id="vForm"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:2px solid var(--accent);padding-bottom:6px;margin-bottom:4px;flex-wrap:wrap"><b style="font-size:17px">${ed?"تعديل ":""}${kind==="pv"?"سند صرف":"سند قبض"} رقم ${vchNo(ed?D.no:vchNext(co,kind))}</b><span class="muted">${raw(C.name)}</span>${ed?'<button type="button" class="btn" id="acEditCancel">إلغاء التعديل</button>':""}</div>
   <div class="row-tools" style="align-items:flex-end">
     <label class="f" style="min-width:140px">التاريخ<input type="date" id="vDate" value="${esc(D.date)}"></label>
     <label class="f" style="min-width:190px">${kind==="pv"?"من صندوق":"إلى صندوق"}<select id="vBox">${D.box?"":'<option value="" selected>اختر…</option>'}${BOXES.map(([k,t])=>`<option value="${k}" ${D.box===k?"selected":""}>${t}</option>`).join("")}</select></label>
     <label class="f" style="flex:2;min-width:200px">وصف عام (اختياري)<input type="text" id="vHNote" value="${esc(D.note||"")}" placeholder="${kind==="pv"?"مثلاً: فواتير بترول الأسبوع":"مثلاً: شيك رقم…"}"></label></div>
   ${D.lines.map((l,i)=>vLineHtml(co,kind,l,i,D.lines.length,pl,vOn)).join("")}
-  <datalist id="vClients">${clients.map(c=>`<option value="${esc(c)}">`).join("")}</datalist>
   <div class="row-tools" style="margin-top:8px"><button type="button" class="btn" id="acVAdd">+ سطر</button></div>
   <div id="vTot" style="margin:8px 0">${vTotHtml(D)}</div>
   <div class="row-tools"><button type="button" class="btn solid" id="${kind==="pv"?"acSavePv":"acSaveRv"}">${ed?"حفظ التعديل":"حفظ السند"}</button></div></div>`;
@@ -1811,6 +1814,8 @@ document.addEventListener("change", ev=>{
   if(f==="payee"){ if(t.value==="__new"){ vNewPayee(l); return; } l.vat=!!vatFlags().payees[t.value]; render(); return; }
   if(f==="kid"){ const k=kById(l.kid); l.vat=!!(k && vatFlags().subc[k.cid]); render(); return; }
   if(f==="t"||f==="vendor"){ render(); return; }
+  if(D.kind==="rv" && f==="client"){ const cs=l.client?clientSites(l.client):[]; if(l.client && !cs.some(s=>l.cc==="s:"+s.id)) l.cc=cs.length===1?"s:"+cs[0].id:""; render(); return; }
+  if(D.kind==="rv" && f==="cc"){ const c=(l.cc||"").startsWith("s:")?clientOfSite(l.cc.slice(2)):""; if(c && c!==l.client){ l.client=c; render(); return; } }
   vLiveTot();
 });
 const arrOf = v => Array.isArray(v) ? v.map(x=>({...x})) : [];
@@ -1839,7 +1844,7 @@ async function vchWrite(vid, kind, co, build, ev){
 async function saveVoucher(kind){
   const D=S.vD; if(!D || D.kind!==kind) return; const co=D.co; const vOn=!!vatCfg(co);
   if(!D.date){ toast("اختر التاريخ."); return; } if(!D.box){ toast("اختر الصندوق."); return; }
-  const L=D.lines.filter(l=>+l.amount>0 || (kind==="rv" ? (l.from||"").trim() : (l.t==="exp"?l.acc:l.t==="sup"?l.vendor:l.kid)));
+  const L=D.lines.filter(l=>+l.amount>0 || (kind==="rv" ? (l.client||(l.from||"").trim()) : (l.t==="exp"?l.acc:l.t==="sup"?l.vendor:l.kid)));
   if(!L.length){ toast("اكتب سطراً واحداً على الأقل."); return; }
   for(const l of L){ const n="السطر "+(D.lines.indexOf(l)+1)+": "; const s=(l.cc||"").startsWith("s:")&&siteById(l.cc.slice(2)); const proj=!!(s&&s.project!==false);
     if(!(+l.amount>0)){ toast(n+"اكتب المبلغ."); return; }
@@ -1854,7 +1859,7 @@ async function saveVoucher(kind){
     const now=Date.now(); const H={vid, no, co, date:D.date, box:D.box, vnote:(D.note||"").trim(), by:ed?(D.by||S.me):S.me, at:ed?(D.at||now):now, ...(ed?{editBy:S.me, editAt:now}:{})};
     const spay={...(A.vat.spay||{})};
     for(const l of L){ const amount=+l.amount, note=(l.note||"").trim();
-      if(kind==="rv"){ A.pays.push({...H, id:l.id||newId("cp"), amount, acc:l.acc, cc:l.cc||"", from:(l.from||"").trim(), note, site:(l.cc||"").startsWith("s:")?l.cc.slice(2):""}); continue; }
+      if(kind==="rv"){ const cl=l.client&&clientById(l.client); A.pays.push({...H, id:l.id||newId("cp"), amount, acc:l.acc, cc:l.cc||"", client:cl?cl.id:"", from:cl?cl.name:(l.from||"").trim(), note, site:(l.cc||"").startsWith("s:")?l.cc.slice(2):""}); continue; }
       if(l.t==="sup"){ Sx.pays.push({...H, id:l.id||newId("sp"), vendor:l.vendor, amount, inv:(l.inv||"").trim(), note}); continue; }
       if(l.t==="sub"){ const id=l.id||newId("p"); K.pays.push({...H, id, kid:l.kid, amount, note}); if(vOn) spay[id]=!!l.vat; continue; }
       const rec={...H, id:l.id||newId("x"), amount, acc:l.acc, cc:l.cc||"", kind:(accById(co,l.acc)||{}).name||"", payee:l.payee&&l.payee!=="__new"?l.payee:"", inv:(l.inv||"").trim(), note, ...ccToSite(l.cc||"")};
@@ -1882,6 +1887,40 @@ function reportVoucher(){
   <table style="width:100%;margin-top:40px;text-align:center"><tr><td>${pv?"المستلم":"الدافع"}<br><br>.................</td><td>المحاسب<br><br>.................</td><td>المدير<br><br>.................</td></tr></table>
   <p class="rpt-note">${esc(C.name)}${C.trn?` · TRN ${esc(C.trn)}`:""}</p>`;
   return {html:rptShell(`${pv?"سند صرف":"سند قبض"} رقم ${vchNo(h.no)}`, esc(C.name), body, "portrait"), orient:"portrait", name:`${pv?"سند-صرف":"سند-قبض"}-${C.name}-${vchNo(h.no)}`};
+}
+/* العملاء: acct/main.clients = [{id, name, co}] لكل شركة؛ عميل المشروع acct/main.projects[siteId].client (عميل واحد لكل مشروع). */
+function clientsOf(co){ const l=Array.isArray(S.acct&&S.acct.clients)?S.acct.clients:[]; return l.filter(c=>!co || c.co===co).sort((a,b)=>a.name.localeCompare(b.name,"ar")); }
+function clientById(id){ return (Array.isArray(S.acct&&S.acct.clients)?S.acct.clients:[]).find(c=>c.id===id); }
+function clientOfSite(siteId){ const p=acctData().projects[siteId]||{}; return p.client||""; }
+function clientSites(cid){ return acctProjects().filter(s=>clientOfSite(s.id)===cid); }
+function clientCalc(cid){
+  const sites=clientSites(cid); const ids=new Set(sites.map(s=>s.id)); const rows=[];
+  for(const s of sites){ const a=acctSite(s.id); if(a.contract) rows.push({date:s.start||"", no:"", text:"عقد مشروع «"+s.name+"»", deb:a.contract, cred:0, site:s.id}); }
+  for(const x of acctData().pays) if(ids.has(x.site)) rows.push({date:x.date||"", no:x.no?"ق "+vchNo(x.no):"", vid:x.vid||x.id, text:[locName(x.site), x.note].filter(Boolean).join(" · "), deb:0, cred:+x.amount||0, site:x.site, at:x.at||0});
+  rows.sort((a,b)=>(a.deb?0:1)-(b.deb?0:1) || (a.date<b.date?-1:a.date>b.date?1:(a.at||0)-(b.at||0)));
+  let run=0; for(const r of rows){ run+=r.deb-r.cred; r.bal=run; }
+  const deb=rows.reduce((a,r)=>a+r.deb,0), cred=rows.reduce((a,r)=>a+r.cred,0);
+  return {sites, rows, deb, cred, bal:deb-cred};
+}
+function renderAcctClients(){
+  const co=entryCo(); const C=coById(co);
+  const one=S.clSel && clientById(S.clSel);
+  if(one){ const R=clientCalc(one.id);
+    return `<div class="row-tools"><button type="button" class="btn" id="acClBack">› كل العملاء</button>${S.downloads?'<button type="button" class="btn" data-pdf="client">PDF</button>':""}</div>
+    <div class="card"><h2>كشف حساب «${raw(one.name)}»</h2><div class="muted">${raw(C.name)} · المشاريع: ${R.sites.length?R.sites.map(s=>raw(s.name)).join("، "):"لا يوجد. اختر عميل كل مشروع من صفحة المشروع في «المشاريع»."}</div></div>
+    <div class="tiles"><div class="tile t5"><b>${money(R.deb)}</b><span>قيمة العقود (عليه)</span></div><div class="tile t1"><b>${money(R.cred)}</b><span>المقبوض (له)</span></div><div class="tile t2"><b style="color:${R.bal>0?"var(--s3)":"inherit"}">${money(R.bal)}</b><span>الباقي عليه</span></div></div>
+    <div class="card"><div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>السند</th><th>البيان</th><th class="n">عليه</th><th class="n">له</th><th class="n">الرصيد</th></tr></thead><tbody>${R.rows.map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.no)}</td><td>${raw(r.text)}</td><td class="n">${r.deb?money(r.deb):""}</td><td class="n" style="color:var(--s1)">${r.cred?money(r.cred):""}</td><td class="n">${money(r.bal)}</td></tr>`).join("")||'<tr><td colspan="6" class="muted">لا توجد حركات.</td></tr>'}
+    <tr style="font-weight:700"><td colspan="3">المجموع</td><td class="n">${money(R.deb)}</td><td class="n">${money(R.cred)}</td><td class="n">${money(R.bal)}</td></tr></tbody></table></div></div>`; }
+  S.clSel=null; const l=clientsOf(co);
+  return `<div class="card"><h2>عملاء «${raw(C.name)}»</h2>
+  <div class="row-tools" style="align-items:flex-end"><label class="f" style="flex:1;min-width:200px">اسم العميل<input type="text" id="clName" placeholder="مثلاً: أحمد محمد"></label><button type="button" class="btn solid" id="acClAdd">+ إضافة عميل</button></div>
+  <div class="muted" style="margin-top:4px">بعد الإضافة اختر عميل كل مشروع من «المشاريع» ← المشروع ← «العميل».</div></div>
+  <div class="card">${l.length?`<div class="list">${l.map(c=>{ const R=clientCalc(c.id); return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><button type="button" class="btn" id="acClSel_${esc(c.id)}" data-id="${esc(c.id)}" style="flex:1;text-align:start;border:0;padding:4px 0"><b>${raw(c.name)}</b><br><span class="muted" style="font-size:13px">${R.sites.length} مشروع · العقود ${money0(R.deb)} · المقبوض ${money0(R.cred)} · الباقي <b>${money0(R.bal)}</b></span></button><span style="display:flex;gap:4px"><button type="button" class="ic" id="acClEd_${esc(c.id)}" data-id="${esc(c.id)}" aria-label="تعديل الاسم">✎</button>${R.sites.length?"":`<button type="button" class="ic" id="acClDel_${esc(c.id)}" data-id="${esc(c.id)}" aria-label="حذف">✕</button>`}</span></div>`; }).join("")}</div>`:'<div class="muted">لا يوجد عملاء بعد.</div>'}</div>`;
+}
+function reportClient(){
+  const c=clientById(S.clSel); if(!c) return null; const C=coById(c.co); const R=clientCalc(c.id);
+  const body=`<div class="rpt-tiles"><div><b>${money(R.deb)}</b>قيمة العقود</div><div><b>${money(R.cred)}</b>المقبوض</div><div><b>${money(R.bal)}</b>الباقي</div></div>`+rTable(["التاريخ","السند","البيان","عليه","له","الرصيد"], R.rows.map(r=>[esc(r.date), esc(r.no), esc(r.text), r.deb?money(r.deb):"", r.cred?money(r.cred):"", money(r.bal)]), ["","","<b>المجموع</b>",`<b>${money(R.deb)}</b>`,`<b>${money(R.cred)}</b>`,`<b>${money(R.bal)}</b>`])+`<p class="rpt-note">${esc(C.name)}${C.trn?` · TRN ${esc(C.trn)}`:""} · المبالغ بالدرهم شاملة الضريبة · حتى ${esc(todayStr())}.</p>`;
+  return {html:rptShell(`كشف حساب العميل: ${esc(c.name)}`, esc(C.name), body, "portrait"), orient:"portrait", name:`كشف-حساب-${c.name}-${todayStr()}`};
 }
 /* الصناديق: حركات السندات التي لها صندوق */
 function boxMoves(co){
@@ -2104,7 +2143,7 @@ function acctListRows(l, prof){
   return `<div class="sites">${l.map(s=>{ const a=acctSite(s.id); const o=Math.round(overall(s)); const pp=acPct(a.got,a.contract);
     let pr=""; if(prof && a.contract){ const p=acctProfit(s); pr=`<span>الربح حتى الآن <b style="color:${p>=0?"var(--s1)":"var(--s3)"}">${money0(p)}</b></span>`; }
     const warn = a.contract && o-pp>=15 ? `<div style="color:var(--s3);font-size:13px;margin-top:4px">⚠ الإنجاز ${o}% والمدفوع ${pp}%: العميل متأخر في الدفع.</div>` : "";
-    return `<button type="button" class="site-card" data-acsel="${esc(s.id)}"><div class="w-head"><span class="w-name">${raw(s.name)}</span><span class="pill">الإنجاز ${o}%</span><span class="pill">${esc(coName(coOfSite(s.id)))}</span>${s.done?'<span class="pill">منجز</span>':""}</div>
+    return `<button type="button" class="site-card" data-acsel="${esc(s.id)}"><div class="w-head"><span class="w-name">${raw(s.name)}</span><span class="pill">الإنجاز ${o}%</span><span class="pill">${esc(coName(coOfSite(s.id)))}</span>${clientById(clientOfSite(s.id))?`<span class="pill">👤 ${esc(clientById(clientOfSite(s.id)).name)}</span>`:""}${s.done?'<span class="pill">منجز</span>':""}</div>
     ${a.contract?`<div class="labor"><span>العقد <b>${money0(a.contract)}</b></span><span>المستلم <b>${money0(a.got)}</b> (${pp}%)</span><span>الباقي على العميل <b>${money0(a.remain)}</b></span>${pr}</div>${warn}`:'<div class="muted">لم تُسجَّل قيمة العقد بعد.</div>'}</button>`; }).join("")}</div>`;
 }
 function acctMoneyRows(list, key, noForm){
@@ -2115,7 +2154,7 @@ function acctMoneyRows(list, key, noForm){
 function renderAcctOne(s, prof){
   const a=acctSite(s.id); const o=Math.round(overall(s)); const pp=acPct(a.got,a.contract);
   let h=`<div class="row-tools"><button type="button" class="btn" id="acBack">› كل المشاريع</button></div>
-  <div class="card"><h2>${raw(s.name)}</h2><div style="margin:4px 0"><label class="f" style="max-width:240px">الشركة<select data-cosite="${esc(s.id)}">${companies().map(c=>`<option value="${c.id}" ${coOfSite(s.id)===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label></div><div class="muted">الإنجاز ${o}%${a.contract?` · المدفوع من العقد ${pp}%`:""}</div>
+  <div class="card"><h2>${raw(s.name)}</h2><div class="row-tools" style="margin:4px 0"><label class="f" style="max-width:240px">الشركة<select data-cosite="${esc(s.id)}">${companies().map(c=>`<option value="${c.id}" ${coOfSite(s.id)===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label><label class="f" style="min-width:200px">العميل<select data-acclient="${esc(s.id)}" data-raw><option value="">— اختر —</option>${clientsOf(coOfSite(s.id)).concat(clientById(clientOfSite(s.id)) && clientById(clientOfSite(s.id)).co!==coOfSite(s.id)?[clientById(clientOfSite(s.id))]:[]).map(c=>`<option value="${esc(c.id)}" ${clientOfSite(s.id)===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label></div>${clientsOf(coOfSite(s.id)).length?"":'<div class="muted">لا يوجد عملاء لهذه الشركة بعد. أضفهم من «العملاء».</div>'}<div class="muted">الإنجاز ${o}%${a.contract?` · المدفوع من العقد ${pp}%`:""}</div>
   <div class="row-tools" style="align-items:flex-end;margin-top:8px"><label class="f" style="min-width:200px">قيمة العقد مع العميل (درهم)<input type="number" id="acContract" min="0" step="any" inputmode="decimal" value="${a.contract||""}"></label>${vatCfg(coOfSite(s.id))?`<label class="pill" style="display:inline-flex;gap:6px"><input type="checkbox" id="acVatC" ${vatContract(s.id)?"checked":""}> العقد عليه ضريبة ${vatRate(coOfSite(s.id))}%</label>`:""}<button type="button" class="btn solid" id="acSaveContract">حفظ قيمة العقد</button></div>
   ${vatCfg(coOfSite(s.id))&&a.contract&&vatContract(s.id)?`<div class="muted">المبلغ شامل الضريبة. بدون الضريبة: ${money(a.contract-vatPart(a.contract,true,coOfSite(s.id)))} · الضريبة: ${money(vatPart(a.contract,true,coOfSite(s.id)))}</div>`:""}
   ${a.contract?`<div class="labor" style="margin-top:8px"><span>العقد <b>${money(a.contract)}</b></span><span>المستلم <b>${money(a.got)}</b></span><span>الباقي على العميل <b>${money(a.remain)}</b></span></div>`:""}
@@ -2146,10 +2185,11 @@ function renderAcct(m){
     const v=S.acView||"entry"; const allowAll = v==="proj"; const cur = allowAll ? (S.acCo||"") : entryCo();
     const chip=(id,label,on,extra)=>`<button type="button" class="chipbtn" id="${id}" ${extra||""} aria-pressed="${on}" style="${on?"background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700":""}">${label}</button>`;
     h+=`<div class="row-tools">${(allowAll?[["","الشركتان"]]:[]).concat(companies().map(c=>[c.id,c.name])).map(([k,t])=>chip("acCo_"+(k||"all"), esc(t), cur===k, `data-co="${k}"`)).join("")}</div>`;
-    h+=`<div class="row-tools">${[["entry","✎ تسجيل"],["box","الصناديق"],["ledger","كشف الحسابات"],["proj","المشاريع"]].concat(vatCfg()?[["vat","الضريبة"]]:[]).map(([k,t])=>`<button type="button" class="chipbtn" id="acView_${k}" aria-pressed="${v===k}" style="${v===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t}</button>`).join("")}</div>`;
+    h+=`<div class="row-tools">${[["entry","✎ تسجيل"],["box","الصناديق"],["clients","العملاء"],["ledger","كشف الحسابات"],["proj","المشاريع"]].concat(vatCfg()?[["vat","الضريبة"]]:[]).map(([k,t])=>`<button type="button" class="chipbtn" id="acView_${k}" aria-pressed="${v===k}" style="${v===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t}</button>`).join("")}</div>`;
     if(v==="entry") h+=renderAcctEntry();
     else if(v==="ledger") h+=renderAcctLedger();
     else if(v==="box") h+=renderAcctBox();
+    else if(v==="clients") h+=renderAcctClients();
     else if(v==="vat") h+=renderAcctVat();
     else {
       const l=acctProjects().filter(x=>!S.acCo || coOfSite(x.id)===S.acCo); const T={c:0,g:0,p:0}; l.forEach(x=>{ const a=acctSite(x.id); T.c+=a.contract; T.g+=a.got; if(prof && a.contract) T.p+=acctProfit(x); });
@@ -2166,13 +2206,22 @@ async function acctClick(t){
   if(t.id==="acBack"){ S.acctSel=null; render(); window.scrollTo(0,0); return true; }
   if(t.id==="lgGo"){ S.lg={from:$("lgFrom").value, to:$("lgTo").value, acc:$("lgAcc").value, cc:$("lgCc").value, q:$("lgQ").value}; render(); return true; }
   if(t.id==="acClear"){ S.acctQ={}; render(); return true; }
-  if(/^acCo_/.test(t.id||"")){ S.acEdit=null; S.vD=null; S.acCo=t.dataset.co||""; S.vatPer=""; S.lg={...(S.lg||{}), acc:"", cc:"__all"}; render(); return true; }
-  if(/^acView_/.test(t.id)){ S.acView=t.id.slice(7); render(); return true; }
+  if(/^acCo_/.test(t.id||"")){ S.acEdit=null; S.vD=null; S.clSel=null; S.acCo=t.dataset.co||""; S.vatPer=""; S.lg={...(S.lg||{}), acc:"", cc:"__all"}; render(); return true; }
+  if(/^acView_/.test(t.id)){ S.acView=t.id.slice(7); S.clSel=null; render(); return true; }
   if(t.id==="acEnt_pv"||t.id==="acEnt_rv"){ S.acEntry=t.id.slice(6); S.acEdit=null; S.vD=null; render(); return true; }
   if(t.id==="acVAdd"){ const D=S.vD; if(D){ D.lines.push(vNewLine(D.kind)); render(); } return true; }
   if(/^acVLDel_/.test(t.id)){ const D=S.vD; const i=+t.dataset.i; if(D && D.lines[i] && D.lines.length>1){ const l=D.lines[i]; if((+l.amount>0) && !confirm("حذف السطر "+(i+1)+"؟")) return true; D.lines.splice(i,1); render(); } return true; }
   if(/^acVdel_/.test(t.id)){ await delVoucher(t.dataset.vid); return true; }
   if(/^acBx_/.test(t.id)){ S.bx={...(S.bx||{}), box:t.id.slice(5)}; render(); return true; }
+  if(t.id==="acClAdd"){ const nm=($("clName").value||"").trim(); const co=entryCo(); if(!nm){ toast("اكتب اسم العميل."); return true; } if(clientsOf(co).some(c=>c.name===nm)){ toast("هذا العميل موجود."); return true; }
+    if(await acctMutate(D=>{ D.clients=[...(Array.isArray(D.clients)?D.clients:[]), {id:newId("cl"), name:nm, co}]; })) toast("أُضيف «"+nm+"»"); return true; }
+  if(/^acClSel_/.test(t.id)){ S.clSel=t.dataset.id; render(); window.scrollTo(0,0); return true; }
+  if(t.id==="acClBack"){ S.clSel=null; render(); return true; }
+  if(/^acClEd_/.test(t.id)){ const id=t.dataset.id; const c=clientById(id); if(!c) return true; const nm=(prompt("اسم العميل:", c.name)||"").trim(); if(!nm || nm===c.name) return true;
+    if(clientsOf(c.co).some(x=>x.name===nm && x.id!==id)){ toast("هذا الاسم موجود."); return true; }
+    if(await acctMutate(D=>{ D.clients=(D.clients||[]).map(x=>x.id===id?{...x, name:nm}:x); D.pays=D.pays.map(x=>x.client===id?{...x, from:nm}:x); })) toast("حُفظ"); return true; }
+  if(/^acClDel_/.test(t.id)){ const id=t.dataset.id; const c=clientById(id); if(!c || clientSites(id).length) return true; if(!confirm("حذف العميل «"+c.name+"»؟")) return true;
+    if(await acctMutate(D=>{ D.clients=(D.clients||[]).filter(x=>x.id!==id); })) toast("حُذف"); return true; }
   if(t.id==="acBxGo"){ S.bx={...(S.bx||{}), from:$("bxFrom").value, to:$("bxTo").value}; render(); return true; }
   if(t.id==="acSavePv"){ await saveVoucher("pv"); return true; }
   if(t.id==="acSaveRv"){ await saveVoucher("rv"); return true; }
@@ -4208,7 +4257,7 @@ function geoTest(){
 
 async function exportPdf(kind){
   if(!S.downloads){ toast("تحميل الملفات غير متاح هنا. افتح التطبيق من متصفح Chrome."); return; }
-  const rep = ({today:reportToday, month:reportMonth, pay:reportPay, project:reportProject, projects:reportProjects, subc:reportSubc, subcOne:reportSubcOne, vat:reportVat, ledger:reportLedger, voucher:reportVoucher, box:reportBox, ended:reportEnded, equip:reportEquip, stock:reportStock, sup:reportSup, supV:reportSupV})[kind]();
+  const rep = ({today:reportToday, month:reportMonth, pay:reportPay, project:reportProject, projects:reportProjects, subc:reportSubc, subcOne:reportSubcOne, vat:reportVat, ledger:reportLedger, voucher:reportVoucher, box:reportBox, client:reportClient, ended:reportEnded, equip:reportEquip, stock:reportStock, sup:reportSup, supV:reportSupV})[kind]();
   if(!rep) return;
   toast("جارٍ تجهيز ملف PDF…");
   const host=document.createElement("div"); host.className="rpt-host"; host.innerHTML=rep.html; document.body.appendChild(host);
