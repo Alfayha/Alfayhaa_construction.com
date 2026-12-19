@@ -1127,7 +1127,7 @@ function notifBadge(){ const n=notifList().length; document.querySelectorAll(".m
 /* ---------- القائمة الجانبية ☰ ---------- */
 const BAR_ORDER=["home","record","today","progress","sup","extra"];
 function barTabs(keys){ return BAR_ORDER.filter(k=>keys.includes(k)).slice(0,5); }
-function extraTabs(){ const l=[]; if(S.roleKnown && myRole()!=="pending") l.push("notif"); if(lrqCanRequest()) l.push("leave"); if(S.roleKnown && canManage()) l.push("acct","chart","vatset","hours"); if(S.isOwner) l.push("backup"); return l; }
+function extraTabs(){ const l=[]; if(S.roleKnown && myRole()!=="pending") l.push("notif"); if(lrqCanRequest()) l.push("leave"); if(S.roleKnown && canManage()) l.push("acct","chart","payees","vatset","hours"); if(S.isOwner) l.push("backup"); return l; }
 const DW_ICONS={
   hours:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
   backup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v4h16v-4"/></svg>',
@@ -1166,7 +1166,7 @@ function openDrawer(){
   let h="";
   const exAll=extraTabs(); const ex=exAll.filter(k=>k!=="acct" && k!=="notif" && k!=="leave");
   if(rest.length || exAll.includes("acct")) h+=`<div class="dw-sec">الأقسام</div>`+(exAll.includes("acct")?item("acct","حسابات المشاريع",DW_ICONS.acct,'data-tab="acct"'):"")+rest.map(k=>item(k,TAB_LABELS[k],ICONS[k],`data-tab="${k}"`)).join("");
-  if(ex.length) h+=`<div class="dw-sec">الإعدادات</div>`+ex.map(k=>item(k,k==="hours"?"أوقات الدوام":k==="vatset"?"الشركات والضريبة":k==="chart"?"شجرة الحسابات":"النسخ الاحتياطي",DW_ICONS[k]||DW_ICONS.acct,`data-tab="${k}"`)).join("");
+  if(ex.length) h+=`<div class="dw-sec">الإعدادات</div>`+ex.map(k=>item(k,k==="hours"?"أوقات الدوام":k==="vatset"?"الشركات والضريبة":k==="chart"?"شجرة الحسابات":k==="payees"?"الجهات":"النسخ الاحتياطي",DW_ICONS[k]||DW_ICONS.acct,`data-tab="${k}"`)).join("");
   if(exAll.includes("leave")){ const pn=canManage()?lrqList().filter(r=>r.status==="pending").length:0; h=item("leave", "طلبات الإجازة"+(pn?` <b style="background:var(--s3);color:#fff;border-radius:10px;padding:0 8px;font-size:13px">${pn}</b>`:""), DW_ICONS.leave, 'data-tab="leave"')+h; }
   if(exAll.includes("notif")){ const n=notifList().length; h=item("notif", "🔔 الإشعارات"+(n?` <b style="background:var(--s3);color:#fff;border-radius:10px;padding:0 8px;font-size:13px">${n}</b>`:""), DW_ICONS.bell, 'data-tab="notif"')+h; }
   h+=`<div class="dw-sec">الحساب</div>`
@@ -1240,6 +1240,7 @@ function render(){
   else if(S.tab==="hours") m.innerHTML=hoursSection();
   else if(S.tab==="vatset") m.innerHTML=vatSection();
   else if(S.tab==="chart") m.innerHTML=renderChart();
+  else if(S.tab==="payees") m.innerHTML=renderPayees();
   else if(S.tab==="notif") m.innerHTML=renderNotif();
   else if(S.tab==="leave") m.innerHTML=renderLeaveReq();
   else if(S.tab==="backup") m.innerHTML=backupSection();
@@ -1798,13 +1799,12 @@ function vSync(t){
   const m=((t.dataset&&t.dataset.vl)||"").split(":"); if(m.length<2) return null; const l=D.lines[+m[0]]; if(!l) return null;
   l[m[1]] = t.type==="checkbox" ? t.checked : t.value; return m[1];
 }
-async function vNewPayee(l){
-  const nm=(prompt("اسم الجهة الجديدة (مثلاً: أدنوك المعلا):")||"").trim(); if(!nm){ l.payee=""; render(); return; }
-  const ex=payeeList().find(p=>p.name===nm); if(ex){ l.payee=ex.key; l.vat=!!vatFlags().payees[ex.key]; render(); return; }
-  const st=confirm("هل «"+nm+"» محطة وقود؟\nموافق = محطة وقود · إلغاء = مورد أو جهة أخرى");
-  const p={id:newId("py"), name:nm, type:st?"station":"vendor"};
-  const ok=await acctMutate(D=>{ D.payees.push(p); }); l.payee=ok?"p:"+p.id:""; l.vat=ok&&st; render();
+function vNewPayee(l){
+  payeeDlg({type:"vendor"}, async r=>{ if(!r){ l.payee=""; render(); return; }
+    const ex=payeeList().find(p=>p.name===r.name); if(ex){ l.payee=ex.key; l.vat=!!vatFlags().payees[ex.key]; render(); return; }
+    const key=await payeeSave("", r); l.payee=key||""; l.vat=!!(key&&r.vat); render(); });
 }
+
 document.addEventListener("input", ev=>{ const f=vSync(ev.target); if(f==="amount") vLiveTot(); });
 document.addEventListener("change", ev=>{
   const t=ev.target; const f=vSync(t); if(!f || f==="h") return; const D=S.vD; const l=D.lines[+t.dataset.vl.split(":")[0]];
@@ -1930,7 +1930,44 @@ function acctData(){ const d=S.acct||{}; return {projects:(d.projects&&typeof d.
 /* المصروفات اليومية: acct/main.exp = [{id,date,amount,kind,payee,site|car,inv,note,by,at}]، payee = "sv:<مورد مواد>" أو "p:<جهة>"؛
    acct/main.payees = [{id,name,type:"station"|"vendor"|"other"}]. على مشروع أو موقع (site) أو على سيارة/معدة مملوكة (car). */
 const EXP_KINDS=["بترول / ديزل","ماء وكهرباء","نقل ومواصلات","أدوات صغيرة","رسوم وتصاريح","إقامات وتأشيرات","رواتب (سائق، حارس…)","إيجار (سكن، مكتب)","صيانة","اتصالات وإنترنت","تأمين","أخرى"];
-const PAYEE_T={station:"محطة وقود",vendor:"مورد",other:"أخرى"};
+const PAYEE_T={station:"محطة وقود",vendor:"مورد أو محل",gov:"جهة حكومية",service:"خدمات (كهرباء، ماء، اتصالات)",other:"أخرى"};
+/* نافذة إضافة / تعديل جهة: cb({name,type,vat}) أو لا شيء عند الإلغاء */
+function payeeDlg(init, cb){
+  init=init||{}; let d=$("pyDlg"); if(!d){ d=document.createElement("div"); d.id="pyDlg"; d.style.cssText="position:fixed;inset:0;z-index:9998;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:14px"; document.body.appendChild(d); }
+  d.innerHTML=`<div class="card" role="dialog" aria-modal="true" style="width:100%;max-width:440px;margin:0"><h2>${init.name?"تعديل الجهة":"جهة جديدة"}</h2>
+    <label class="f">اسم الجهة<input type="text" id="pyDName" value="${esc(init.name||"")}" placeholder="مثلاً: أدنوك المعلا"></label>
+    <label class="f" style="margin-top:8px">النوع<select id="pyDType">${Object.entries(PAYEE_T).map(([k,t])=>`<option value="${k}" ${(init.type||"vendor")===k?"selected":""}>${t}</option>`).join("")}</select></label>
+    ${vatCfg()?`<label class="pill" style="display:inline-flex;gap:6px;margin-top:10px"><input type="checkbox" id="pyDVat" ${init.vat?"checked":""}> مسجّلة ضريبياً (فواتيرها عليها ضريبة)</label>`:""}
+    <div class="row-tools" style="margin-top:12px"><button type="button" class="btn solid" id="pyDOk">حفظ</button><button type="button" class="btn" id="pyDNo">إلغاء</button></div></div>`;
+  d.style.display="flex"; const n=$("pyDName"); setTimeout(()=>n&&n.focus(),50);
+  const close=()=>{ d.style.display="none"; d.innerHTML=""; };
+  $("pyDNo").onclick=()=>{ close(); cb(null); };
+  $("pyDOk").onclick=()=>{ const name=$("pyDName").value.trim(); if(!name){ toast("اكتب اسم الجهة."); return; } const v=$("pyDVat"); const r={name, type:$("pyDType").value, vat:!!(v&&v.checked)}; close(); cb(r); };
+}
+/* ☰ ← الإعدادات ← «الجهات» */
+function payeeUse(key){ return acctData().exp.filter(x=>x.payee===key).length; }
+function renderPayees(){
+  acctSub(); if(!S.acctLoaded) return '<div class="empty">جارٍ التحميل…</div>';
+  const f=vatFlags(); const l=[...acctData().payees].sort((a,b)=>a.name.localeCompare(b.name,"ar")); const nv=supData().vendors.length;
+  return `<div class="card"><h2>الجهات</h2><p class="muted">الجهة هي من استلم المبلغ في سطر «مصروف مباشر»: محطة، محل، جهة حكومية، كهرباء وماء… تُطبع في السند ويُبحث بها في الكشف. الجهة المستعملة في سندات لا تُحذف، لكن يمكن تعديلها.</p>
+  <button type="button" class="btn solid" id="pyAdd">+ جهة جديدة</button></div>
+  <div class="card">${l.length?`<div class="list">${l.map(p=>{ const k="p:"+p.id, u=payeeUse(k); return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span><b>${raw(p.name)}</b>${p.type==="station"?" ⛽":""}<br><span class="muted" style="font-size:13px">${esc(PAYEE_T[p.type]||PAYEE_T.other)}${f.payees[k]?" · مسجّلة ضريبياً":""}${u?` · ${u} سطر`:""}</span></span><span style="display:flex;gap:4px"><button type="button" class="ic" id="pyEd_${esc(p.id)}" data-id="${esc(p.id)}" aria-label="تعديل">✎</button>${u?"":`<button type="button" class="ic" id="pyDel_${esc(p.id)}" data-id="${esc(p.id)}" aria-label="حذف">✕</button>`}</span></div>`; }).join("")}</div>`:'<div class="muted">لا توجد جهات بعد.</div>'}
+  ${nv?`<div class="muted" style="margin-top:8px">موردو «طلبات المواد» (${nv}) يظهرون أيضاً في قائمة الجهات، ويُعدَّلون من قسم طلبات المواد.</div>`:""}</div>`;
+}
+async function payeeSave(id, r){
+  const nid=id||newId("py"); const key="p:"+nid;
+  if(payeeList().some(p=>p.name===r.name && p.key!==key)){ toast("يوجد جهة بهذا الاسم."); return null; }
+  const ok=await acctMutate(D=>{ if(id){ if(!D.payees.some(p=>p.id===id)) return false; D.payees=D.payees.map(p=>p.id===id?{...p, name:r.name, type:r.type}:p); } else D.payees.push({id:nid, name:r.name, type:r.type});
+    const v={...(D.vat||{})}; const pf={...(v.payees||{})}; if(r.vat) pf[key]=true; else delete pf[key]; v.payees=pf; D.vat=v; });
+  return ok ? key : null;
+}
+async function payeesClick(t){
+  if(t.id==="pyAdd"){ payeeDlg({}, async r=>{ if(r && await payeeSave("", r)) toast("أُضيفت «"+r.name+"»"); }); return; }
+  if(/^pyEd_/.test(t.id)){ const id=t.dataset.id; const p=acctData().payees.find(x=>x.id===id); if(!p) return;
+    payeeDlg({name:p.name, type:p.type, vat:!!vatFlags().payees["p:"+id]}, async r=>{ if(r && await payeeSave(id, r)) toast("حُفظت «"+r.name+"»"); }); return; }
+  if(/^pyDel_/.test(t.id)){ const id=t.dataset.id; const p=acctData().payees.find(x=>x.id===id); if(!p || payeeUse("p:"+id)) return; if(!confirm("حذف الجهة «"+p.name+"»؟")) return;
+    if(await acctMutate(D=>{ D.payees=D.payees.filter(x=>x.id!==id); })) toast("حُذفت"); return; }
+}
 function payeeList(){ const out=supData().vendors.map(v=>({key:"sv:"+v.id, name:v.name, type:"vendor"})); for(const p of acctData().payees) out.push({key:"p:"+p.id, name:p.name, type:p.type||"other"}); return out.sort((a,b)=>a.name.localeCompare(b.name,"ar")); }
 function payeeName(k){ if(!k) return ""; const p=payeeList().find(x=>x.key===k); return p?p.name:"جهة محذوفة"; }
 function carList(){ return eqData().items.filter(it=>!isRent(it)); }
@@ -4682,6 +4719,7 @@ document.addEventListener("click", ev=>{
   if(t.id==="vtSave"){ vatSaveCfg(); return; }
   if(t.dataset.ngo){ notifGo(t.dataset.ngo); return; }
   if(S.tab==="leave" && (t.id==="lrqSend"||t.dataset.lrqok||t.dataset.lrqno||t.dataset.lrqdel)){ lrqClick(t); return; }
+  if(S.tab==="payees" && /^py(Add|Ed_|Del_)/.test(t.id||"")){ payeesClick(t); return; }
   if(S.tab==="chart" && (/^chCo_/.test(t.id||"")||t.dataset.chadd||t.dataset.chren||t.dataset.chdel||t.id==="ccAdd"||t.dataset.ccren||t.dataset.ccdel)){ chartClick(t); return; }
   if(/^goVat_/.test(t.id||"")){ S.tab="acct"; S.acctSel=null; S.acView="vat"; S.acCo=t.dataset.co; S.vatPer=t.dataset.per; render(); window.scrollTo(0,0); return; }
   if(t.id==="hideVatHome"){ S.vatHomeHidden=true; render(); return; }
