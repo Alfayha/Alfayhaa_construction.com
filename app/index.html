@@ -338,6 +338,17 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
 #drvWarn button{padding:14px;font-size:18px;border-radius:10px;border:0;font-family:inherit;cursor:pointer}
 #drvWarn .stay{background:#1F7A3A;color:#fff;font-weight:700}
 #drvWarn .go{background:#eee;color:#B71C1C}
+#rsnBox{position:fixed;inset:0;z-index:9998;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:14px}
+#rsnBox[hidden]{display:none}
+#rsnBox .card{width:100%;max-width:440px;background:#fff;color:#222;border-radius:16px;padding:20px 16px;border:4px solid #E08600;text-align:center}
+#rsnBox .ar{font-size:21px;font-weight:800;line-height:1.6;color:#8A4B00}
+#rsnBox .en{font-size:18px;font-weight:700;line-height:1.5;color:#8A4B00;margin-top:6px;direction:ltr}
+#rsnBox .tm{font-size:17px;margin:10px 0;line-height:1.6}
+#rsnBox .acts{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+#rsnBox button{padding:14px;font-size:18px;border-radius:10px;border:0;font-family:inherit;cursor:pointer}
+#rsnBox .send{background:#1F7A3A;color:#fff;font-weight:700}
+#rsnBox .cancel{background:#eee;color:#333}
+.rsn-in{width:100%;margin-top:6px;font:inherit;font-size:17px;padding:8px;border-radius:8px;border:1px solid #bbb;box-sizing:border-box;background:#fff;color:#222}
 .drv-big{font-size:19px;font-weight:700;line-height:1.6;padding:12px;border-radius:10px;margin-top:10px;background:#FDECEA;color:#B71C1C;border:2px solid #D32F2F}
 .drv-big .en{direction:ltr;text-align:left;font-size:17px;margin-top:6px}
 #fbPwDlg{position:fixed;inset:0;z-index:9998;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;font-family:var(--font,system-ui)}
@@ -1060,8 +1071,9 @@ function notifList(){
     const H=hoursCfg(); const m=t.slice(0,7); gpsEnsureMonth(m);
     if(H && S.gpsMonthLoaded[m]) for(const x of linkedEngineers()){ if(!activeOn(x.wid,t) || onLeave(x.wid,t)) continue; const st=gpsStatus(x.uid,t,S.gpsMonth[m]||[]); if(!st || st.kind==="ok" || st.kind==="excused") continue;
       const left = x.w.job==="سائق" && st.outTime && st.earlyOut && (st.kind==="early"||st.kind==="absent_early"||(st.kind==="absent_repeat"&&st.why==="early"));
-      if(x.w.job==="سائق" && st.earlyOut && !left) add("att", 1, `🚚 ${x.w.name} غادر «${st.outSite||""}» الساعة ${st.outTime} قبل موعد الانصراف ${st.end}`, "att");
-      add("att", /absent/.test(st.kind)?2:1, left ? `🚚 ${x.w.name} غادر «${st.outSite||""}» الساعة ${st.outTime} قبل موعد الانصراف ${st.end}${/absent/.test(st.kind)?" (يُحسب غياباً)":""}` : `${x.w.name}: ${GPS_KIND[st.kind]||st.kind}${st.time?" ("+st.time+")":""}`, "att"); }
+      const why=r=>r?` · السبب: ${r}`:"";
+      if(x.w.job==="سائق" && st.earlyOut && !left) add("att", 1, `🚚 ${x.w.name} غادر «${st.outSite||""}» الساعة ${st.outTime} قبل موعد الانصراف ${st.end}${why(st.outReason)}`, "att");
+      add("att", /absent/.test(st.kind)?2:1, left ? `🚚 ${x.w.name} غادر «${st.outSite||""}» الساعة ${st.outTime} قبل موعد الانصراف ${st.end}${/absent/.test(st.kind)?" (يُحسب غياباً)":""}${why(st.outReason)}${st.lateIn?" · تأخر في الحضور"+why(st.inReason):""}` : `${x.w.name}: ${GPS_KIND[st.kind]||st.kind}${st.time?" ("+st.time+")":""}${why(st.inReason)}`, "att"); }
   }
   if(S.supLoaded && myTabs().includes("sup")){ const d=supData();
     if(canManage()){ const n=d.orders.filter(o=>o.status==='pending').length; if(n) add("sup",1,`${n} طلب مواد بانتظار موافقتك`,"sup"); }
@@ -4108,11 +4120,24 @@ function gpsHomeCard(){
     else if(st && st.kind==="absent_repeat") warn=`<div class="gps-warn bad">⛔ تأخرت عن الدوام اليوم للمرة ${st.lateN} هذا الشهر (وصلت ${esc(st.time)} والدوام ${esc(st.start)})، فيُحسب هذا اليوم غياباً ويُخصم من الراتب.</div>`;
     else if(st && st.kind==="absent_late") warn=`<div class="gps-warn bad">⛔ وصلت ${esc(st.time)} والدوام ${esc(st.start)}. التأخر أكثر من ${H.absentAfter||60} دقيقة يُحسب غياباً ويُخصم من الراتب.</div>`;
     else if(st && st.kind==="excused") warn=`<div class="muted" style="margin-top:6px">✓ اعتمد صاحب الشركة عذرك لهذا اليوم.</div>`;
-    return `<div class="card"><b>📍 حضوري اليوم</b><div style="color:var(--s1);margin-top:6px">✅ سُجّل حضورك اليوم في «${raw(S.gpsMe.siteName||"")}» الساعة ${esc(gpsTime(S.gpsMe.at))}</div>${warn}</div>`;
+    return `<div class="card"><b>📍 حضوري اليوم</b><div style="color:var(--s1);margin-top:6px">✅ سُجّل حضورك اليوم في «${raw(S.gpsMe.siteName||"")}» الساعة ${esc(gpsTime(S.gpsMe.at))}</div>${warn}${rsnNote(S.gpsMe.reason)}</div>`;
   }
   return `<div class="card"><b>📍 حضوري اليوم</b>${startTxt}<button type="button" class="btn solid" id="gpsBtn" style="width:100%;margin-top:8px" ${S.gpsBusy?"disabled":""}>${S.gpsBusy?"جارٍ قراءة موقعك…":"سجّل حضوري"}</button>${S.gpsMsg?`<div style="margin-top:8px;color:${S.gpsMsgErr?"var(--s3)":"var(--s1)"}">${esc(S.gpsMsg)}</div>`:""}</div>`;
 }
-function gpsCheckIn(){
+const rsnBox=()=>`<label style="display:block;text-align:start;margin-top:10px;font-weight:700;font-size:16px">سبب التأخر (اختياري) / Reason (optional)<textarea id="rsnTxt" class="rsn-in" rows="3" maxlength="300" placeholder="مثال: زحمة في الطريق / e.g. traffic">${esc(S.rsnDraft||"")}</textarea></label>`;
+function rsnVal(){ const t=$("rsnTxt"); const v=t?t.value.trim().slice(0,300):""; S.rsnDraft=v; return v; }
+function rsnAsk(ar, en, info, cb){
+  let d=$("rsnBox"); if(!d){ d=document.createElement("div"); d.id="rsnBox"; d.hidden=true; document.body.appendChild(d); }
+  d.innerHTML=`<div class="card" role="dialog" aria-modal="true"><div style="font-size:40px">⏰</div><div class="ar">${ar}</div><div class="en">${en}</div>${info?`<div class="tm">${info}</div>`:""}${rsnBox()}
+    <div class="acts"><button type="button" class="send" id="rsnSend">إرسال / Send</button><button type="button" class="cancel" id="rsnCancel">إلغاء / Cancel</button></div></div>`;
+  d.hidden=false;
+  $("rsnSend").onclick=()=>{ const v=rsnVal(); d.hidden=true; d.innerHTML=""; cb(v); };
+  $("rsnCancel").onclick=()=>{ rsnVal(); d.hidden=true; d.innerHTML=""; };
+}
+function rsnNote(r){ return r?`<div class="muted" style="margin-top:4px">السبب: ${esc(r)}</div>`:""; }
+function engLateNow(){ const H=hoursCfg(); if(!H || isVisitorUid(S.me)) return null; const date=todayStr(); if(date<H.since || isOffDay(date,H)) return null; const start=hm2min(gpsStartFor(date,H))+shiftOf(S.me), now=nowDubaiMin(); return now>start+(+H.grace||30) ? {start:min2hm(start), now:min2hm(now)} : null; }
+function gpsCheckIn(reason){
+  if(reason===undefined){ const L=engLateNow(); if(L){ rsnAsk("أنت متأخر عن موعد الدوام","You are late for work",`الآن / Now: <b>${esc(L.now)}</b><br>الدوام / Start: <b>${esc(L.start)}</b>`, v=>gpsCheckIn(v)); return; } }
   if(!navigator.geolocation){ S.gpsMsg="هذا المتصفح لا يدعم قراءة الموقع."; S.gpsMsgErr=true; render(); return; }
   const list=gpsSites();
   if(!list.length){ S.gpsMsg=gpsSiteNames().length ? "مواقعك لم تُحدد نقاطها على الخريطة بعد. راجع صاحب الشركة." : "لم يُحدد لك أي موقع بعد. راجع صاحب الشركة."; S.gpsMsgErr=true; render(); return; }
@@ -4125,7 +4150,8 @@ function gpsCheckIn(){
     if(best.d>rad){ S.gpsBusy=false; S.gpsMsg="أنت خارج حدود مواقعك، فلم يُسجَّل الحضور. أقرب موقع: «"+best.x.name+"» على بعد "+gpsFmt(best.d)+"، والحد "+rad+" متر."; S.gpsMsgErr=true; render(); return; }
     const date=todayStr();
     const rec={uid:S.me, name:(($("who").textContent)||"").trim(), siteId:best.x.id, siteName:best.x.name, date, at:window.__serverTime(), lat, lng, acc, dist:Math.round(best.d)};
-    try{ await S.db.doc("gps/"+date+"_"+S.me).set(rec); S.gpsMe={...rec, at:Date.now()}; S.gpsMineSubbed=false; gpsMineSub(true); S.gpsMsg=""; toast("سُجّل حضورك في «"+best.x.name+"»"); logEvent({k:"gps", site:best.x.name}); }
+    if(reason) rec.reason=reason;
+    try{ await S.db.doc("gps/"+date+"_"+S.me).set(rec); S.rsnDraft=""; S.gpsMe={...rec, at:Date.now()}; S.gpsMineSubbed=false; gpsMineSub(true); S.gpsMsg=""; toast("سُجّل حضورك في «"+best.x.name+"»"); logEvent({k:"gps", site:best.x.name}); }
     catch(e){ S.gpsMsg="المخزن رفض التسجيل. قد تكون على حافة حد الموقع، أو سُجّل حضورك اليوم من قبل. اقترب من الموقع وحاول."; S.gpsMsgErr=true; }
     S.gpsBusy=false; render();
   }, e=>{ S.gpsBusy=false; S.gpsMsg=geoErr(e); S.gpsMsgErr=true; render(); }, GEO_OPT);
@@ -4173,7 +4199,7 @@ function drvStatus(uid, date, list){
   const base={start:min2hm(T.start), end:min2hm(T.end)};
   if(inR && inR.excused) return {...base, status:"شهري", kind:"excused", site:inR.siteName||"", time:inR.at?min2hm(dubaiMin(atMs(inR.at))):""};
   if(!inR || inR.noCheckin){ if(date<todayStr() || nowDubaiMin() > T.start+(+H.absentAfter||60)) return {...base, status:"غائب", kind:"absent_none", site:"", time:""}; return null; }
-  const d=drvDayViol(uid,date,list,H); const b={...base, site:inR.siteName||"", time:min2hm(d.t), outTime:d.to!=null?min2hm(d.to):"", outSite:d.outR?(d.outR.siteName||""):"", earlyOut:!!(d.early||d.absEarly), lateIn:!!(d.late||d.absLate)};
+  const d=drvDayViol(uid,date,list,H); const b={...base, site:inR.siteName||"", time:min2hm(d.t), outTime:d.to!=null?min2hm(d.to):"", outSite:d.outR?(d.outR.siteName||""):"", earlyOut:!!(d.early||d.absEarly), lateIn:!!(d.late||d.absLate), inReason:inR.reason||"", outReason:d.outR?(d.outR.reason||""):""};
   if(d.absLate) return {...b, status:"غائب", kind:"absent_late"};
   if(d.absEarly) return {...b, status:"غائب", kind:"absent_early"};
   if(d.v){
@@ -4186,7 +4212,7 @@ function drvStatus(uid, date, list){
   return {...b, status:"شهري", kind:"ok"};
 }
 function drvDayList(uid, date, list){ return list.filter(r=>r.uid===uid && r.date===date && !r.noCheckin && !r.visit).sort((a,b)=>atMs(a.at)-atMs(b.at)); }
-function drvTimeline(l){ return l.map(r=>`${r.out?"🏁 انصراف":r.arr?"➜ وصول":"✅ حضور"} ${esc(gpsTime(r.at))} «${raw(r.siteName||"")}»`).join("<br>"); }
+function drvTimeline(l){ return l.map(r=>`${r.out?"🏁 انصراف":r.arr?"➜ وصول":"✅ حضور"} ${esc(gpsTime(r.at))} «${raw(r.siteName||"")}»${r.reason?` <span class="muted" style="font-size:12px">(السبب: ${esc(r.reason)})</span>`:""}`).join("<br>"); }
 function drvHours(l){ const a=l.find(r=>!r.arr&&!r.out), o=l.find(r=>r.out); if(!a||!o) return ""; const m=Math.round((atMs(o.at)-atMs(a.at))/60000); return m>0 ? `${Math.floor(m/60)} ساعة و${m%60} دقيقة` : ""; }
 function drvHomeCard(){
   gpsMineSub(); const H=hoursCfg(); const t=todayStr();
@@ -4207,7 +4233,7 @@ function drvHomeCard(){
   ${outR?'<div style="color:var(--s1);margin-top:8px">✅ انتهى يومك. شكراً.</div>':`<div class="row-tools" style="margin-top:8px">${inR?btn("drvArr","سجّل وصولي لموقع")+btn("drvOut","سجّل انصرافي"):btn("drvIn","سجّل حضوري")}</div>`}
   ${S.gpsMsg?`<div style="margin-top:8px;color:${S.gpsMsgErr?"var(--s3)":"var(--s1)"}">${esc(S.gpsMsg)}</div>`:""}</div>`;
 }
-function drvRecord(kind){
+function drvRecord(kind, reason){
   if(!navigator.geolocation){ S.gpsMsg="هذا المتصفح لا يدعم قراءة الموقع."; S.gpsMsgErr=true; render(); return; }
   const list=siteList().filter(x=>typeof x.lat==="number" && typeof x.lng==="number");
   if(!list.length){ S.gpsMsg="لم تُحدد نقاط المواقع على الخريطة بعد."; S.gpsMsgErr=true; render(); return; }
@@ -4216,6 +4242,7 @@ function drvRecord(kind){
     if(T && now < T.end && !isOffDay(todayStr(),H) && todayStr()>=drvSince(H)){ drvEarlyWarn(min2hm(T.end), min2hm(now)); return; }
     if(!confirm("تسجيل الانصراف ينهي يومك. متأكد؟\nCheck-out ends your day. Are you sure?")) return;
   }
+  if(kind==="in" && reason===undefined){ const H=hoursCfg(); const date=todayStr(); if(H && date>=drvSince(H) && !isOffDay(date,H)){ const T=drvTimes(S.me,date,H), now=nowDubaiMin(); if(now>T.start+(+H.grace||30)){ rsnAsk("أنت متأخر في الحضور","You are late for check-in",`الآن / Now: <b>${esc(min2hm(now))}</b><br>الحضور قبل / Check in before: <b>${esc(min2hm(T.start))}</b>`, v=>drvRecord("in", v)); return; } } }
   S.drvOutOk=false;
   S.gpsBusy=true; S.gpsMsg=""; render();
   navigator.geolocation.getCurrentPosition(async pos=>{
@@ -4228,8 +4255,8 @@ function drvRecord(kind){
     if(kind==="arr"){ const last=l[l.length-1]; if(last && last.siteId===best.x.id){ S.gpsBusy=false; S.gpsMsg="أنت مسجّل في «"+best.x.name+"». سجّل وصولك عند الموقع التالي."; S.gpsMsgErr=false; render(); return; } }
     const id = kind==="in" ? date+"_"+S.me : kind==="out" ? date+"_"+S.me+"_out" : date+"_"+S.me+"_a"+Date.now();
     const rec={uid:S.me, name:(($("who").textContent)||"").trim(), siteId:best.x.id, siteName:best.x.name, date, at:window.__serverTime(), lat, lng, acc, dist:Math.round(best.d), drv:true};
-    if(kind==="arr") rec.arr=true; if(kind==="out") rec.out=true;
-    try{ await S.db.doc("gps/"+id).set(rec); S.gpsMine=(S.gpsMine||[]).concat([{id,...rec, at:Date.now()}]); S.gpsMineSubbed=false; gpsMineSub(true); S.gpsMsg="";
+    if(kind==="arr") rec.arr=true; if(kind==="out") rec.out=true; if(reason && kind!=="arr") rec.reason=reason;
+    try{ await S.db.doc("gps/"+id).set(rec); if(reason) S.rsnDraft=""; S.gpsMine=(S.gpsMine||[]).concat([{id,...rec, at:Date.now()}]); S.gpsMineSubbed=false; gpsMineSub(true); S.gpsMsg="";
       toast((kind==="in"?"سُجّل حضورك":kind==="out"?"سُجّل انصرافك":"سُجّل وصولك")+" في «"+best.x.name+"»"); logEvent({k:"drv-"+kind, site:best.x.name}); }
     catch(e){ S.gpsMsg="المخزن رفض التسجيل. قد تكون على حافة حد الموقع، أو سُجّل هذا من قبل."; S.gpsMsgErr=true; }
     S.gpsBusy=false; render();
@@ -4241,10 +4268,11 @@ function drvEarlyWarn(end, now){
     <div class="ar">موعد الانصراف لم يحن بعد!<br>الانصراف قبل الموعد مخالفة، والمخالفة الثالثة في الشهر تُحسب غياباً ويُخصم من الراتب.</div>
     <div class="en">It is NOT check-out time yet!<br>Leaving early is a violation. The 3rd violation in a month counts as an absent day and is deducted from your salary.</div>
     <div class="tm">الآن / Now: <b>${esc(now)}</b><br>الانصراف بعد / Check out after: <b>${esc(end)}</b></div>
+    ${rsnBox().replace("سبب التأخر","سبب الانصراف المبكر")}
     <div class="acts"><button type="button" class="stay" id="drvWarnStay">لن أنصرف الآن / I will stay</button><button type="button" class="go" id="drvWarnGo">أنصرف رغم ذلك (مخالفة) / Check out anyway (violation)</button></div></div>`;
   d.hidden=false;
-  $("drvWarnStay").onclick=()=>{ d.hidden=true; };
-  $("drvWarnGo").onclick=()=>{ d.hidden=true; S.drvOutOk=true; drvRecord("out"); };
+  $("drvWarnStay").onclick=()=>{ rsnVal(); d.hidden=true; d.innerHTML=""; };
+  $("drvWarnGo").onclick=()=>{ const v=rsnVal(); d.hidden=true; d.innerHTML=""; S.drvOutOk=true; drvRecord("out", v); };
 }
 function linkedDrivers(){ return linkedEngineers().filter(x=>x.w.job==="سائق"); }
 function drvDayCard(date){
@@ -4269,7 +4297,7 @@ function gpsStatus(uid, date, list){
     if(date<todayStr() || nowDubaiMin() > start+absAfter) return {status:"غائب", kind:"absent_none", site:"", time:"", start:min2hm(start)};
     return null;
   }
-  const t=dubaiMin(atMs(rec.at)); const base={site:rec.siteName||"", time:min2hm(t), start:min2hm(start)};
+  const t=dubaiMin(atMs(rec.at)); const base={site:rec.siteName||"", time:min2hm(t), start:min2hm(start), inReason:rec.reason||""};
   if(t > start+absAfter) return {...base, status:"غائب", kind:"absent_late"};
   if(t > start+grace){
     const mon=date.slice(0,7);
@@ -4316,7 +4344,7 @@ function gpsDayCard(date){
   const exBtn = (uid, name) => { if(!S.isOwner || !H || isVisitorUid(uid)) return ""; const r=list.find(x=>x.uid===uid && x.date===date); const ex=!!(r&&r.excused); return `<button type="button" class="chipbtn" data-gpsex="${esc(uid)}" data-gpsname="${esc(name)}" data-on="${ex?"1":""}">${ex?"إلغاء العذر":"معذور"}</button>`; };
   const nameOf = uid => { const x=linkedEngineers().find(e=>e.uid===uid); return x ? x.w.name : ""; };
   return `<div class="card"><h2>حضور المهندسين بالموقع GPS (${rows.length})</h2>${H?`<div class="muted">الدوام ${esc(gpsStartFor(date,H))}${isOffDay(date,H)?" · يوم عطلة":""}</div>`:'<div class="muted">لم تُحدَّد أوقات الدوام بعد (قسم القوائم).</div>'}
-  ${rows.length?`<div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th>الموقع</th><th class="n">الساعة</th><th class="n">المسافة</th><th>الحالة</th>${S.isOwner?"<th></th>":""}</tr></thead><tbody>${rows.map(r=>`<tr><td>${raw(r.name||"")}</td><td>${raw(r.siteName||"")}</td><td class="n">${esc(gpsTime(r.at))}</td><td class="n">${esc(gpsFmt(r.dist||0))}</td><td>${esc(r.visit?"زيارة":stTxt(r.uid))}</td>${S.isOwner?`<td style="white-space:nowrap">${r.visit?"":exBtn(r.uid, r.name||"")} <button type="button" class="ic" data-gpsdel="${esc(r.id)}" aria-label="حذف حضور ${esc(r.name||"")}">✕</button></td>`:""}</tr>`).join("")}</tbody></table></div>`:'<div class="muted">لم يسجّل أحد حضوره بالموقع في هذا اليوم.</div>'}
+  ${rows.length?`<div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th>الموقع</th><th class="n">الساعة</th><th class="n">المسافة</th><th>الحالة</th>${S.isOwner?"<th></th>":""}</tr></thead><tbody>${rows.map(r=>`<tr><td>${raw(r.name||"")}</td><td>${raw(r.siteName||"")}</td><td class="n">${esc(gpsTime(r.at))}</td><td class="n">${esc(gpsFmt(r.dist||0))}</td><td>${esc(r.visit?"زيارة":stTxt(r.uid))}${r.reason?`<br><span class="muted" style="font-size:12px">السبب: ${esc(r.reason)}</span>`:""}</td>${S.isOwner?`<td style="white-space:nowrap">${r.visit?"":exBtn(r.uid, r.name||"")} <button type="button" class="ic" data-gpsdel="${esc(r.id)}" aria-label="حذف حضور ${esc(r.name||"")}">✕</button></td>`:""}</tr>`).join("")}</tbody></table></div>`:'<div class="muted">لم يسجّل أحد حضوره بالموقع في هذا اليوم.</div>'}
   ${missing.length?`<h2 style="margin-top:12px">لم يسجّلوا (${missing.length})</h2><div class="tbl-wrap"><table><tbody>${missing.map(x=>`<tr><td>${raw(x.w.name)}</td><td>${esc(stTxt(x.uid)||"لم يسجّل بعد")}</td>${S.isOwner?`<td>${exBtn(x.uid, x.w.name)}</td>`:""}</tr>`).join("")}</tbody></table></div>`:""}</div>`;
 }
 async function gpsExcuse(uid, name, on){
