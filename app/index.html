@@ -1922,6 +1922,52 @@ function reportClient(){
   const body=`<div class="rpt-tiles"><div><b>${money(R.deb)}</b>قيمة العقود</div><div><b>${money(R.cred)}</b>المقبوض</div><div><b>${money(R.bal)}</b>الباقي</div></div>`+rTable(["التاريخ","السند","البيان","عليه","له","الرصيد"], R.rows.map(r=>[esc(r.date), esc(r.no), esc(r.text), r.deb?money(r.deb):"", r.cred?money(r.cred):"", money(r.bal)]), ["","","<b>المجموع</b>",`<b>${money(R.deb)}</b>`,`<b>${money(R.cred)}</b>`,`<b>${money(R.bal)}</b>`])+`<p class="rpt-note">${esc(C.name)}${C.trn?` · TRN ${esc(C.trn)}`:""} · المبالغ بالدرهم شاملة الضريبة · حتى ${esc(todayStr())}.</p>`;
   return {html:rptShell(`كشف حساب العميل: ${esc(c.name)}`, esc(C.name), body, "portrait"), orient:"portrait", name:`كشف-حساب-${c.name}-${todayStr()}`};
 }
+/* كشف حساب المورد / المقاول برصيد متحرك. co = "" للكل. المورد: فواتيره المسعّرة له، والدفعات عليه.
+   المقاول: قيمة عقوده له، والدفعات عليه (الشركة من مشروع العقد). */
+function supStmt(vid, co){
+  const d=supData(); const rows=[];
+  for(const o of d.orders) if(o.vendor===vid && supPriced(o) && (!co || coOfSite(o.site)===co)) rows.push({date:supDate(o), no:o.invNo?"فاتورة "+o.invNo:"", box:"", text:[o.mat, supQty(o)+" "+(o.unit||""), locName(o.site)].filter(Boolean).join(" · "), cr:supTotal(o), dr:0, at:o.at||0});
+  for(const x of d.pays) if(x.vendor===vid && (!co || x.co===co)) rows.push({date:x.date||"", no:x.no?"ص "+vchNo(x.no):"", box:boxName(x.box), text:[x.vid?"سداد":"دفعة", x.inv?"فواتير "+x.inv:"", x.note].filter(Boolean).join(" · "), cr:0, dr:+x.amount||0, at:x.at||0});
+  return stmtRun(rows);
+}
+function subStmt(cid, co){
+  const sd=scData(); const rows=[]; let due=0;
+  for(const k of sd.contracts) if(k.cid===cid && (!co || coOfSite(k.site)===co)){ const c=kCalc(k); if(c.due!=null) due+=c.due;
+    rows.push({date:k.date||"", no:"", box:"", text:"عقد: "+[locName(k.site), k.scope].filter(Boolean).join(" · "), cr:+k.value||0, dr:0, at:k.at||0, first:true});
+    for(const x of c.pays) rows.push({date:x.date||"", no:x.no?"ص "+vchNo(x.no):"", box:boxName(x.box), text:["دفعة", locName(k.site), x.note].filter(Boolean).join(" · "), cr:0, dr:+x.amount||0, at:x.at||0}); }
+  const R=stmtRun(rows); R.due=due; return R;
+}
+function stmtRun(rows){
+  rows.sort((a,b)=>(a.first?0:1)-(b.first?0:1) || (a.date<b.date?-1:a.date>b.date?1:(a.at||0)-(b.at||0)));
+  let run=0; for(const r of rows){ run+=r.cr-r.dr; r.bal=run; }
+  const cr=rows.reduce((a,r)=>a+r.cr,0), dr=rows.reduce((a,r)=>a+r.dr,0); return {rows, cr, dr, bal:cr-dr};
+}
+function stmtHead(t){ return t==="sup" ? ["التاريخ","السند / الفاتورة","البيان","الصندوق","له (فواتير)","دُفع له","الباقي له"] : ["التاريخ","السند","البيان","الصندوق","قيمة العقد","دُفع له","الباقي له"]; }
+function stmtTable(t, R){
+  return `<div class="tbl-wrap"><table><thead><tr>${stmtHead(t).map((h,i)=>`<th${i>3?' class="n"':""}>${h}</th>`).join("")}</tr></thead><tbody>${R.rows.map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.no)}</td><td>${raw(r.text)}</td><td>${esc(r.box||"")}</td><td class="n">${r.cr?money(r.cr):""}</td><td class="n" style="color:var(--s1)">${r.dr?money(r.dr):""}</td><td class="n">${money(r.bal)}</td></tr>`).join("")||'<tr><td colspan="7" class="muted">لا توجد حركات.</td></tr>'}
+  <tr style="font-weight:700"><td colspan="4">المجموع</td><td class="n">${money(R.cr)}</td><td class="n">${money(R.dr)}</td><td class="n">${money(R.bal)}</td></tr></tbody></table></div>`;
+}
+function stmtRpt(t, R){ return rTable(stmtHead(t), R.rows.map(r=>[esc(r.date), esc(r.no), esc(r.text), esc(r.box||""), r.cr?money(r.cr):"", r.dr?money(r.dr):"", money(r.bal)]), ["","","<b>المجموع</b>","",`<b>${money(R.cr)}</b>`,`<b>${money(R.dr)}</b>`,`<b>${money(R.bal)}</b>`]); }
+function renderAcctParties(){
+  const co=S.acCo||""; const sel=S.ptSel;
+  if(sel){ const sup=sel.t==="sup"; const P=sup?supVendor(sel.id):scById(sel.id);
+    if(P){ const R=sup?supStmt(P.id,co):subStmt(P.id,co);
+      return `<div class="row-tools"><button type="button" class="btn" id="acPtBack">› كل الموردين والمقاولين</button>${S.downloads?'<button type="button" class="btn" data-pdf="ptStmt">PDF</button>':""}</div>
+      <div class="card"><h2>كشف حساب ${sup?"المورد":"المقاول"} «${raw(P.name)}»</h2><div class="muted">${co?esc(coName(co)):"الشركتان"}${co&&sup?" · الدفعات القديمة المسجّلة من قسم الموردين تظهر في «الشركتان» فقط.":""}</div></div>
+      <div class="tiles"><div class="tile t5"><b>${money(R.cr)}</b><span>${sup?"قيمة الفواتير":"قيمة العقود"}</span></div><div class="tile t1"><b>${money(R.dr)}</b><span>المدفوع</span></div><div class="tile t2"><b>${money(R.bal)}</b><span>الباقي له</span></div>${!sup&&R.due?`<div class="tile t3"><b>${money(R.due)}</b><span>المستحق حسب الإنجاز</span></div>`:""}</div>
+      <div class="card">${stmtTable(sel.t, R)}</div>`; }
+    S.ptSel=null; }
+  const vs=supData().vendors.map(v=>({v, R:supStmt(v.id,co)})).filter(x=>!co || x.R.rows.length).sort((a,b)=>b.R.bal-a.R.bal);
+  const cs=scData().list.map(c=>({c, R:subStmt(c.id,co)})).filter(x=>!co || x.R.rows.length).sort((a,b)=>b.R.bal-a.R.bal);
+  const row=(t,id,name,R)=>`<button type="button" class="btn" id="acPt_${t}_${esc(id)}" data-t="${t}" data-id="${esc(id)}" style="display:block;width:100%;text-align:start;margin-top:6px"><b>${raw(name)}</b><br><span class="muted" style="font-size:13px">${t==="sup"?"الفواتير":"العقود"} ${money0(R.cr)} · المدفوع ${money0(R.dr)} · الباقي له <b>${money0(R.bal)}</b>${R.due?` · المستحق ${money0(R.due)}`:""}</span></button>`;
+  return `<div class="card"><h2>الموردون (${vs.length}) · الباقي لهم ${money0(vs.reduce((a,x)=>a+x.R.bal,0))}</h2>${vs.map(x=>row("sup",x.v.id,x.v.name,x.R)).join("")||'<div class="muted">لا يوجد.</div>'}</div>
+  <div class="card"><h2>المقاولون (${cs.length}) · الباقي لهم ${money0(cs.reduce((a,x)=>a+x.R.bal,0))}</h2>${cs.map(x=>row("sub",x.c.id,x.c.name,x.R)).join("")||'<div class="muted">لا يوجد.</div>'}</div>`;
+}
+function reportPtStmt(){
+  const sel=S.ptSel; if(!sel) return null; const sup=sel.t==="sup"; const P=sup?supVendor(sel.id):scById(sel.id); if(!P) return null; const co=S.acCo||""; const R=sup?supStmt(P.id,co):subStmt(P.id,co);
+  const body=`<div class="rpt-tiles"><div><b>${money(R.cr)}</b>${sup?"قيمة الفواتير":"قيمة العقود"}</div><div><b>${money(R.dr)}</b>المدفوع</div><div><b>${money(R.bal)}</b>الباقي له</div>${!sup&&R.due?`<div><b>${money(R.due)}</b>المستحق حسب الإنجاز</div>`:""}</div>${stmtRpt(sel.t,R)}<p class="rpt-note">${co?esc(coName(co)):"الشركتان"} · المبالغ بالدرهم · حتى ${esc(todayStr())}.</p><div class="rpt-sign"><div>المحاسب<br><br>..................</div><div>${sup?"المورد":"المقاول"}<br><br>..................</div></div>`;
+  return {html:rptShell(`كشف حساب ${sup?"المورد":"المقاول"}: ${esc(P.name)}`, co?esc(coName(co)):"الشركتان", body, "landscape"), orient:"landscape", name:`كشف-${sup?"مورد":"مقاول"}-${P.name}-${todayStr()}`};
+}
 /* الصناديق: حركات السندات التي لها صندوق */
 function boxMoves(co){
   const out=[];
@@ -2182,14 +2228,15 @@ function renderAcct(m){
   const s=S.acctSel && siteById(S.acctSel);
   if(s) h+=renderAcctOne(s, prof);
   else {
-    const v=S.acView||"entry"; const allowAll = v==="proj"; const cur = allowAll ? (S.acCo||"") : entryCo();
+    const v=S.acView||"entry"; const allowAll = v==="proj"||v==="parties"; const cur = allowAll ? (S.acCo||"") : entryCo();
     const chip=(id,label,on,extra)=>`<button type="button" class="chipbtn" id="${id}" ${extra||""} aria-pressed="${on}" style="${on?"background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700":""}">${label}</button>`;
     h+=`<div class="row-tools">${(allowAll?[["","الشركتان"]]:[]).concat(companies().map(c=>[c.id,c.name])).map(([k,t])=>chip("acCo_"+(k||"all"), esc(t), cur===k, `data-co="${k}"`)).join("")}</div>`;
-    h+=`<div class="row-tools">${[["entry","✎ تسجيل"],["box","الصناديق"],["clients","العملاء"],["ledger","كشف الحسابات"],["proj","المشاريع"]].concat(vatCfg()?[["vat","الضريبة"]]:[]).map(([k,t])=>`<button type="button" class="chipbtn" id="acView_${k}" aria-pressed="${v===k}" style="${v===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t}</button>`).join("")}</div>`;
+    h+=`<div class="row-tools">${[["entry","✎ تسجيل"],["box","الصناديق"],["clients","العملاء"],["parties","الموردون والمقاولون"],["ledger","كشف الحسابات"],["proj","المشاريع"]].concat(vatCfg()?[["vat","الضريبة"]]:[]).map(([k,t])=>`<button type="button" class="chipbtn" id="acView_${k}" aria-pressed="${v===k}" style="${v===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t}</button>`).join("")}</div>`;
     if(v==="entry") h+=renderAcctEntry();
     else if(v==="ledger") h+=renderAcctLedger();
     else if(v==="box") h+=renderAcctBox();
     else if(v==="clients") h+=renderAcctClients();
+    else if(v==="parties") h+=renderAcctParties();
     else if(v==="vat") h+=renderAcctVat();
     else {
       const l=acctProjects().filter(x=>!S.acCo || coOfSite(x.id)===S.acCo); const T={c:0,g:0,p:0}; l.forEach(x=>{ const a=acctSite(x.id); T.c+=a.contract; T.g+=a.got; if(prof && a.contract) T.p+=acctProfit(x); });
@@ -2207,7 +2254,7 @@ async function acctClick(t){
   if(t.id==="lgGo"){ S.lg={from:$("lgFrom").value, to:$("lgTo").value, acc:$("lgAcc").value, cc:$("lgCc").value, q:$("lgQ").value}; render(); return true; }
   if(t.id==="acClear"){ S.acctQ={}; render(); return true; }
   if(/^acCo_/.test(t.id||"")){ S.acEdit=null; S.vD=null; S.clSel=null; S.acCo=t.dataset.co||""; S.vatPer=""; S.lg={...(S.lg||{}), acc:"", cc:"__all"}; render(); return true; }
-  if(/^acView_/.test(t.id)){ S.acView=t.id.slice(7); S.clSel=null; render(); return true; }
+  if(/^acView_/.test(t.id)){ S.acView=t.id.slice(7); S.clSel=null; S.ptSel=null; render(); return true; }
   if(t.id==="acEnt_pv"||t.id==="acEnt_rv"){ S.acEntry=t.id.slice(6); S.acEdit=null; S.vD=null; render(); return true; }
   if(t.id==="acVAdd"){ const D=S.vD; if(D){ D.lines.push(vNewLine(D.kind)); render(); } return true; }
   if(/^acVLDel_/.test(t.id)){ const D=S.vD; const i=+t.dataset.i; if(D && D.lines[i] && D.lines.length>1){ const l=D.lines[i]; if((+l.amount>0) && !confirm("حذف السطر "+(i+1)+"؟")) return true; D.lines.splice(i,1); render(); } return true; }
@@ -2216,6 +2263,8 @@ async function acctClick(t){
   if(t.id==="acClAdd"){ const nm=($("clName").value||"").trim(); const co=entryCo(); if(!nm){ toast("اكتب اسم العميل."); return true; } if(clientsOf(co).some(c=>c.name===nm)){ toast("هذا العميل موجود."); return true; }
     if(await acctMutate(D=>{ D.clients=[...(Array.isArray(D.clients)?D.clients:[]), {id:newId("cl"), name:nm, co}]; })) toast("أُضيف «"+nm+"»"); return true; }
   if(/^acClSel_/.test(t.id)){ S.clSel=t.dataset.id; render(); window.scrollTo(0,0); return true; }
+  if(/^acPt_/.test(t.id)){ S.ptSel={t:t.dataset.t, id:t.dataset.id}; render(); window.scrollTo(0,0); return true; }
+  if(t.id==="acPtBack"){ S.ptSel=null; render(); return true; }
   if(t.id==="acClBack"){ S.clSel=null; render(); return true; }
   if(/^acClEd_/.test(t.id)){ const id=t.dataset.id; const c=clientById(id); if(!c) return true; const nm=(prompt("اسم العميل:", c.name)||"").trim(); if(!nm || nm===c.name) return true;
     if(clientsOf(c.co).some(x=>x.name===nm && x.id!==id)){ toast("هذا الاسم موجود."); return true; }
@@ -3331,7 +3380,7 @@ function reportSubc(){
 }
 function reportSubcOne(){
   const c=scById(S.scSel); if(!c) return null; const ks=scData().contracts.filter(k=>k.cid===c.id); const t=scTotals(c.id);
-  let body=`<div class="rpt-tiles"><div><b>${money(t.value)}</b>قيمة العقود</div><div><b>${money(t.paid)}</b>المدفوع</div><div><b>${money(t.remain)}</b>المتبقي</div></div><p>${[c.trade?esc(c.trade):"", c.phone?`الهاتف ${esc(c.phone)}`:"", c.lic?`الرخصة ${esc(c.lic)}${c.licExp?` حتى ${esc(c.licExp)}`:""}`:""].filter(Boolean).join(" · ")}</p>`;
+  let body=`<div class="rpt-tiles"><div><b>${money(t.value)}</b>قيمة العقود</div><div><b>${money(t.paid)}</b>المدفوع</div><div><b>${money(t.remain)}</b>المتبقي</div></div><h3>كشف الحساب</h3>${stmtRpt("sub",subStmt(c.id,""))}<h3>تفاصيل العقود</h3><p>${[c.trade?esc(c.trade):"", c.phone?`الهاتف ${esc(c.phone)}`:"", c.lic?`الرخصة ${esc(c.lic)}${c.licExp?` حتى ${esc(c.licExp)}`:""}`:""].filter(Boolean).join(" · ")}</p>`;
   for(const k of ks){ const x=kCalc(k);
     body+=`<h3>${esc(x.site?x.site.name:"مشروع محذوف")}${k.scope?` · ${esc(k.scope)}`:""}</h3><p>قيمة العقد ${money(x.value)} · المدفوع ${money(x.paid)} · المتبقي ${money(x.remain)}${x.ret?` · الضمان المحجوز (${x.ret}%) ${money(x.retAmt)}`:""}${x.pct!=null?` · الإنجاز ${pctTxt(x.pct)} · المستحق حسب الإنجاز ${money(x.due)}`:""}</p>`
       +(x.pays.length?rTable(["م","التاريخ","المبلغ","ملاحظة"], x.pays.map((p,i)=>[i+1, esc(p.date), money(+p.amount||0), esc(p.note||"")]), ["","<b>المجموع</b>",`<b>${money(x.paid)}</b>`,""]):"<p>لا توجد دفعات.</p>");
@@ -4223,7 +4272,8 @@ function reportSupV(){
   const v=supVendor(S.supSel); if(!v || !canSupPrice()) return null; const d=supData(), t=supVT(v.id);
   const os=d.orders.filter(o=>o.vendor===v.id && o.status==='received').sort((a,b)=>supDate(a)<supDate(b)?-1:1);
   const ps=d.pays.filter(p=>p.vendor===v.id).sort((a,b)=>(a.date||'')<(b.date||'')?-1:1);
-  const body=`<div class='rpt-tiles'><div><b>${money(t.value)}</b>قيمة التوريدات</div><div><b>${money(t.paid)}</b>المدفوع</div><div><b>${money(t.remain)}</b>المتبقي</div><div><b>${money(t.due)}</b>المستحق الآن</div></div>${v.phone?`<p>الهاتف ${esc(v.phone)}</p>`:''}
+  const RS=supStmt(v.id,"");
+  const body=`<h3>كشف الحساب</h3>${stmtRpt("sup",RS)}<div class='rpt-tiles'><div><b>${money(t.value)}</b>قيمة التوريدات</div><div><b>${money(t.paid)}</b>المدفوع</div><div><b>${money(t.remain)}</b>المتبقي</div><div><b>${money(t.due)}</b>المستحق الآن</div></div>${v.phone?`<p>الهاتف ${esc(v.phone)}</p>`:''}
   <h3>التوريدات</h3>${os.length?rTable(['م','التاريخ','المادة','الكمية','المشروع','الطالب','السيارة','سعر الوحدة','المبلغ','يستحق'], os.map((o,i)=>[i+1, esc(supDate(o)), esc(o.mat||''), `${esc(supQty(o))} ${esc(o.unit||'')}`, esc(locName(o.site)), esc(personName(o.by)), esc((o.rec||{}).car||''), supPriced(o)?money(+o.price):'–', supPriced(o)?money(supTotal(o)):'–', esc(supDueDate(o))]), ['','<b>المجموع</b>','','','','','','',`<b>${money(t.value)}</b>`,'']):'<p>لا توجد توريدات.</p>'}
   <h3>الدفعات</h3>${ps.length?rTable(['م','التاريخ','المبلغ','ملاحظة'], ps.map((p,i)=>[i+1, esc(p.date||''), money(+p.amount||0), esc(p.note||'')]), ['','<b>المجموع</b>',`<b>${money(t.paid)}</b>`,'']):'<p>لا توجد دفعات.</p>'}
   <p class='rpt-note'>المبالغ بالدرهم. يستحق السداد في اليوم الأول من الشهر التالي عن توريدات الشهر.</p><div class='rpt-sign'><div>المحاسب<br><br>..................</div><div>المورد<br><br>..................</div></div>`;
@@ -4257,7 +4307,7 @@ function geoTest(){
 
 async function exportPdf(kind){
   if(!S.downloads){ toast("تحميل الملفات غير متاح هنا. افتح التطبيق من متصفح Chrome."); return; }
-  const rep = ({today:reportToday, month:reportMonth, pay:reportPay, project:reportProject, projects:reportProjects, subc:reportSubc, subcOne:reportSubcOne, vat:reportVat, ledger:reportLedger, voucher:reportVoucher, box:reportBox, client:reportClient, ended:reportEnded, equip:reportEquip, stock:reportStock, sup:reportSup, supV:reportSupV})[kind]();
+  const rep = ({today:reportToday, month:reportMonth, pay:reportPay, project:reportProject, projects:reportProjects, subc:reportSubc, subcOne:reportSubcOne, vat:reportVat, ledger:reportLedger, voucher:reportVoucher, box:reportBox, client:reportClient, ptStmt:reportPtStmt, ended:reportEnded, equip:reportEquip, stock:reportStock, sup:reportSup, supV:reportSupV})[kind]();
   if(!rep) return;
   toast("جارٍ تجهيز ملف PDF…");
   const host=document.createElement("div"); host.className="rpt-host"; host.innerHTML=rep.html; document.body.appendChild(host);
