@@ -4481,12 +4481,14 @@ function drivers(){ return allNames().filter(w=>w.job==="سائق"); }
 function isDriverUid(uid){ const r=S.roles&&S.roles.users&&S.roles.users[uid]; return !!(r && r.wid && drivers().some(v=>v.id===r.wid)); }
 function gpsEndFor(date, H){ const ps=(H.periods||[]).filter(p=>p && p.from && p.start && p.from<=date).sort((a,b)=>a.from<b.from?-1:1); return ps.length && ps[ps.length-1].end ? ps[ps.length-1].end : "17:00"; }
 function drvTimes(uid, date, H){ const sh=shiftOf(uid); return {start:hm2min(gpsStartFor(date,H))+sh-(+H.drvBefore||0), end:hm2min(gpsEndFor(date,H))+sh+(+H.drvAfter||0)}; }
+/* حضور السائق: إن حُدد «حضور السائق قبل بداية الدوام بـ» فلا مهلة: من الموعد المطلوب نفسه متأخر، ومن بداية الدوام غائب */
+function drvInLim(T, H){ const b=+H.drvBefore||0; return b>0 ? {late:T.start, abs:T.start+b} : {late:T.start+(+H.grace||30)+1, abs:T.start+(+H.absentAfter||60)+1}; }
 function drvDayViol(uid, date, list, H){
-  const T=drvTimes(uid,date,H), grace=+H.grace||30, absAfter=+H.absentAfter||60;
+  const T=drvTimes(uid,date,H), grace=+H.grace||30, absAfter=+H.absentAfter||60, LI=drvInLim(T,H);
   const inR=list.find(r=>r.uid===uid && r.date===date && !r.arr && !r.out && !r.visit);
   if(!inR || inR.noCheckin || inR.excused) return null;
   const t=dubaiMin(atMs(inR.at)); const outR=list.find(r=>r.uid===uid && r.date===date && r.out); const to=outR?dubaiMin(atMs(outR.at)):null;
-  const late = t>T.start+grace && t<=T.start+absAfter, absLate = t>T.start+absAfter;
+  const late = t>=LI.late && t<LI.abs, absLate = t>=LI.abs;
   const dayOver = date<todayStr() || nowDubaiMin() > T.end+absAfter;
   const early = to!=null && to<T.end-grace && to>=T.end-absAfter, absEarly = to!=null && to<T.end-absAfter, noOut = to==null && dayOver;
   return {t, to, T, late, absLate, early, absEarly, noOut, inR, outR, v: late||early||noOut};
@@ -4497,7 +4499,7 @@ function drvStatus(uid, date, list){
   const inR=list.find(r=>r.uid===uid && r.date===date && !r.arr && !r.out && !r.visit);
   const base={start:min2hm(T.start), end:min2hm(T.end)};
   if(inR && inR.excused) return {...base, status:"شهري", kind:"excused", site:inR.siteName||"", time:inR.at?min2hm(dubaiMin(atMs(inR.at))):""};
-  if(!inR || inR.noCheckin){ if(date<todayStr() || nowDubaiMin() > T.start+(+H.absentAfter||60)) return {...base, status:"غائب", kind:"absent_none", site:"", time:""}; return null; }
+  if(!inR || inR.noCheckin){ if(date<todayStr() || nowDubaiMin() >= drvInLim(T,H).abs) return {...base, status:"غائب", kind:"absent_none", site:"", time:""}; return null; }
   const d=drvDayViol(uid,date,list,H); const b={...base, site:inR.siteName||"", time:min2hm(d.t), outTime:d.to!=null?min2hm(d.to):"", outSite:d.outR?(d.outR.siteName||""):"", earlyOut:!!(d.early||d.absEarly), lateIn:!!(d.late||d.absLate), inReason:inR.reason||"", outReason:d.outR?(d.outR.reason||""):""};
   if(d.absLate) return {...b, status:"غائب", kind:"absent_late"};
   if(d.absEarly) return {...b, status:"غائب", kind:"absent_early"};
@@ -4519,15 +4521,15 @@ function drvHomeCard(){
   const l=drvDayList(S.me, t, S.gpsMine||[]); const inR=l.find(r=>!r.arr&&!r.out), outR=l.find(r=>r.out);
   const T=H?drvTimes(S.me,t,H):null; const st=H?drvStatus(S.me,t,S.gpsMine||[]):null;
   let warn="";
-  if(st && st.kind==="late") warn=`<div class="gps-warn">⚠ تأخرت في الحضور (وصلت ${esc(st.time)} والمطلوب قبل ${esc(st.start)}). هذه المخالفة رقم ${st.lateN} هذا الشهر، وعند المخالفة رقم ${H.lateLimit||3} يُحسب اليوم غياباً ويُخصم من الراتب.</div>`;
+  if(st && st.kind==="late") warn=`<div class="drv-big">⚠ تأخرت في الحضور (وصلت ${esc(st.time)} والمطلوب قبل ${esc(st.start)}). هذه المخالفة رقم ${st.lateN} هذا الشهر، وعند المخالفة رقم ${H.lateLimit||3} يُحسب اليوم غياباً ويُخصم من الراتب.<div class="en">⚠ You were late (${esc(st.time)}, required before ${esc(st.start)}). This is violation no. ${st.lateN} this month. Violation no. ${H.lateLimit||3} counts as an absent day.</div></div>`;
   else if(st && st.kind==="early") warn=`<div class="drv-big">⚠ انصرفت قبل الموعد (${esc(st.outTime)} والمطلوب بعد ${esc(st.end)}). هذه المخالفة رقم ${st.lateN} هذا الشهر، وعند المخالفة رقم ${H.lateLimit||3} يُحسب اليوم غياباً.<div class="en">⚠ You left early (${esc(st.outTime)}, required after ${esc(st.end)}). This is violation no. ${st.lateN} this month. Violation no. ${H.lateLimit||3} counts as an absent day.</div></div>`;
   else if(st && st.kind==="absent_repeat") warn=`<div class="drv-big">⛔ هذه المخالفة رقم ${st.lateN} هذا الشهر، فيُحسب هذا اليوم غياباً ويُخصم من الراتب.<div class="en">⛔ This is violation no. ${st.lateN} this month, so today counts as an absent day and is deducted from your salary.</div></div>`;
-  else if(st && st.kind==="absent_late") warn=`<div class="gps-warn bad">⛔ وصلت ${esc(st.time)} والمطلوب قبل ${esc(st.start)}. التأخر أكثر من ${H.absentAfter||60} دقيقة يُحسب غياباً.</div>`;
+  else if(st && st.kind==="absent_late") warn=`<div class="drv-big">⛔ وصلت ${esc(st.time)} والمطلوب قبل ${esc(st.start)}. ${+H.drvBefore>0?`الوصول بعد بداية الدوام (${esc(min2hm(hm2min(st.start)+(+H.drvBefore)))}) يُحسب غياباً.`:`التأخر أكثر من ${H.absentAfter||60} دقيقة يُحسب غياباً.`}<div class="en">⛔ You arrived at ${esc(st.time)}, required before ${esc(st.start)}. This counts as an absent day.</div></div>`;
   else if(st && st.kind==="absent_early") warn=`<div class="drv-big">⛔ انصرفت ${esc(st.outTime)} والمطلوب بعد ${esc(st.end)}. الانصراف المبكر أكثر من ${H.absentAfter||60} دقيقة يُحسب غياباً اليوم.<div class="en">⛔ You left at ${esc(st.outTime)}, required after ${esc(st.end)}. Leaving more than ${H.absentAfter||60} minutes early counts as an absent day.</div></div>`;
   else if(st && st.kind==="excused") warn=`<div class="muted" style="margin-top:6px">✓ اعتمد صاحب الشركة عذرك لهذا اليوم.</div>`;
   if(st && st.earlyOut && !["early","absent_early"].includes(st.kind)) warn+=`<div class="drv-big">⚠ انصرفت قبل الموعد (${esc(st.outTime)} والمطلوب بعد ${esc(st.end)}).<div class="en">⚠ You left early (${esc(st.outTime)}, required after ${esc(st.end)}).</div></div>`;
   const btn=(id,label)=>`<button type="button" class="btn solid" id="${id}" style="flex:1" ${S.gpsBusy?"disabled":""}>${S.gpsBusy?"جارٍ قراءة موقعك…":label}</button>`;
-  return `<div class="card"><b>🚚 دوامي اليوم</b>${T?`<div class="muted" style="margin-top:4px">الحضور قبل ${esc(min2hm(T.start))} · الانصراف بعد ${esc(min2hm(T.end))}</div>`:""}
+  return `<div class="card"><b>🚚 دوامي اليوم</b>${T?`<div class="muted" style="margin-top:4px">الحضور قبل ${esc(min2hm(T.start))}${+H.drvBefore>0?` · بعد ${esc(min2hm(T.start+(+H.drvBefore)))} غياب`:""} · الانصراف بعد ${esc(min2hm(T.end))}</div>`:""}
   ${l.length?`<div style="margin-top:8px;line-height:1.9">${drvTimeline(l)}</div>${outR&&drvHours(l)?`<div class="muted">ساعات العمل: ${esc(drvHours(l))}</div>`:""}`:""}${warn}
   ${outR?'<div style="color:var(--s1);margin-top:8px">✅ انتهى يومك. شكراً.</div>':`<div class="row-tools" style="margin-top:8px">${inR?btn("drvArr","سجّل وصولي لموقع")+btn("drvOut","سجّل انصرافي"):btn("drvIn","سجّل حضوري")}</div>`}
   ${S.gpsMsg?`<div style="margin-top:8px;color:${S.gpsMsgErr?"var(--s3)":"var(--s1)"}">${esc(S.gpsMsg)}</div>`:""}</div>`;
@@ -4541,7 +4543,7 @@ function drvRecord(kind, reason){
     if(T && now < T.end && !isOffDay(todayStr(),H) && todayStr()>=drvSince(H)){ drvEarlyWarn(min2hm(T.end), min2hm(now)); return; }
     if(!confirm("تسجيل الانصراف ينهي يومك. متأكد؟\nCheck-out ends your day. Are you sure?")) return;
   }
-  if(kind==="in" && reason===undefined){ const H=hoursCfg(); const date=todayStr(); if(H && date>=drvSince(H) && !isOffDay(date,H)){ const T=drvTimes(S.me,date,H), now=nowDubaiMin(); if(now>T.start+(+H.grace||30)){ rsnAsk("أنت متأخر في الحضور","You are late for check-in",`الآن / Now: <b>${esc(min2hm(now))}</b><br>الحضور قبل / Check in before: <b>${esc(min2hm(T.start))}</b>`, v=>drvRecord("in", v)); return; } } }
+  if(kind==="in" && reason===undefined){ const H=hoursCfg(); const date=todayStr(); if(H && date>=drvSince(H) && !isOffDay(date,H)){ const T=drvTimes(S.me,date,H), now=nowDubaiMin(); if(now>=drvInLim(T,H).late){ rsnAsk(now>=drvInLim(T,H).abs?"أنت غائب اليوم: وصلت بعد بداية الدوام":"أنت متأخر في الحضور",now>=drvInLim(T,H).abs?"Absent today: you arrived after work start":"You are late for check-in",`الآن / Now: <b>${esc(min2hm(now))}</b><br>الحضور قبل / Check in before: <b>${esc(min2hm(T.start))}</b>${+H.drvBefore>0?`<br>بداية الدوام (بعدها غياب) / Work start (absent after): <b>${esc(min2hm(T.start+(+H.drvBefore)))}</b>`:""}`, v=>drvRecord("in", v)); return; } } }
   S.drvOutOk=false;
   S.gpsBusy=true; S.gpsMsg=""; render();
   navigator.geolocation.getCurrentPosition(async pos=>{
