@@ -1064,7 +1064,12 @@ const NOTIF_TYPES=[
 function notifOffList(){ try{ return JSON.parse(localStorage.getItem("notifOff_"+(S.me||""))||"[]"); }catch(e){ return []; } }
 function notifOn(k){ return !notifOffList().includes(k); }
 function notifSet(k,on){ const l=new Set(notifOffList()); on?l.delete(k):l.add(k); try{ localStorage.setItem("notifOff_"+(S.me||""), JSON.stringify([...l])); }catch(e){} }
-function notifList(){
+/* إخفاء إشعار بعينه (✕): يُحفظ مفتاحه لكل حساب على هذا الجهاز (localStorage notifHid_<uid>). المفتاح = النوع + النص (+ تاريخ اليوم للحضور)، فإذا تغيّر الإشعار رجع ظاهراً. */
+function notifKey(i){ return i.k+"|"+(i.k==="att"?todayStr()+"|":"")+i.text; }
+function notifHidList(){ try{ return JSON.parse(localStorage.getItem("notifHid_"+(S.me||""))||"[]"); }catch(e){ return []; } }
+function notifHidSet(key, hide){ let l=notifHidList().filter(x=>x!==key); if(hide) l.push(key); l=l.slice(-300); try{ localStorage.setItem("notifHid_"+(S.me||""), JSON.stringify(l)); }catch(e){} }
+function notifList(){ const h=new Set(notifHidList()); return notifAll().filter(i=>!h.has(notifKey(i))); }
+function notifAll(){
   if(!S.roleKnown || myRole()==="pending") return [];
   const out=[]; const t=todayStr(); const add=(k,lvl,text,go)=>out.push({k,lvl,text,go});
   if(canManage()){
@@ -1106,10 +1111,12 @@ function notifGo(go){
   render(); window.scrollTo(0,0);
 }
 function renderNotif(){
-  const l=notifList(); const types=NOTIF_TYPES.filter(x=>notifAllowed(x.k));
+  const hid=new Set(notifHidList()); const all=notifAll(); const nHid=all.filter(i=>hid.has(notifKey(i))).length;
+  const l=S.notifShowHid ? all : all.filter(i=>!hid.has(notifKey(i))); const types=NOTIF_TYPES.filter(x=>notifAllowed(x.k));
   const groups=types.map(x=>({...x, items:l.filter(i=>i.k===x.k)})).filter(g=>g.items.length);
   return `<div class="card"><h2>🔔 الإشعارات ${l.length?`(${l.length})`:""}</h2>${groups.length?groups.map(g=>`<div style="margin-top:10px"><b>${esc(g.t)}</b>${notifOn(g.k)?"":' <span class="muted" style="font-size:12px">(مخفي من الرئيسية)</span>'}
-    ${g.items.map(i=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="color:${i.lvl===2?"var(--s3)":"var(--ink)"}">${i.lvl===2?"⛔ ":i.lvl===0?"":"⚠ "}${raw(i.text)}</span><button type="button" class="btn" data-ngo="${esc(i.go)}" style="padding:4px 12px">فتح</button></div>`).join("")}</div>`).join(""):'<div class="muted" style="margin-top:6px">✓ لا توجد تنبيهات الآن.</div>'}</div>
+    ${g.items.map(i=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="color:${i.lvl===2?"var(--s3)":"var(--ink)"}">${i.lvl===2?"⛔ ":i.lvl===0?"":"⚠ "}${raw(i.text)}</span><span style="display:flex;gap:4px;flex-shrink:0"><button type="button" class="btn" data-ngo="${esc(i.go)}" style="padding:4px 12px">فتح</button>${hid.has(notifKey(i))?`<button type="button" class="btn" data-nshow="${esc(notifKey(i))}" style="padding:4px 10px">إظهار</button>`:`<button type="button" class="ic" data-nhide="${esc(notifKey(i))}" aria-label="إخفاء">✕</button>`}</span></div>`).join("")}</div>`).join(""):'<div class="muted" style="margin-top:6px">✓ لا توجد تنبيهات الآن.</div>'}
+  ${nHid?`<div style="margin-top:10px"><button type="button" class="btn" id="notifHidBtn">${S.notifShowHid?"إخفاء المخفية":"إظهار المخفية ("+nHid+")"}</button></div>`:""}</div>
   <div class="card"><h2>اختيار التنبيهات في الرئيسية</h2><p class="muted">ما تطفئه هنا يختفي من الرئيسية على هذا الجهاز لحسابك فقط، ويبقى ظاهراً في هذه الصفحة وفي رقم ☰.</p>
   ${types.map(x=>`<label class="pill" style="display:flex;gap:8px;align-items:center;margin:6px 0;padding:8px 10px"><input type="checkbox" data-notif="${x.k}" ${notifOn(x.k)?"checked":""}> ${esc(x.t)}</label>`).join("")}</div>`;
 }
@@ -1121,7 +1128,7 @@ function notifHomeCard(){
   const l=notifList().filter(i=>["att","lic","rent","clients","backup","leave"].includes(i.k) && notifOn(i.k)); if(!l.length || S.notifHomeHidden) return "";
   const bad=l.some(i=>i.lvl===2);
   return `<div class="card" role="status" style="border-color:${bad?"var(--s3)":"var(--s4)"}"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="color:${bad?"var(--s3)":"var(--s4)"}">🔔 تنبيهات (${l.length})</b><button type="button" class="btn" data-tab="notif" style="padding:4px 12px">الكل</button></div>
-  <div class="list" style="margin-top:6px">${l.slice(0,5).map(i=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:14px;color:${i.lvl===2?"var(--s3)":"var(--ink)"}">${raw(i.text)}</span><button type="button" class="ic" data-ngo="${esc(i.go)}" aria-label="فتح">›</button></div>`).join("")}${l.length>5?`<div class="muted">و${l.length-5} أخرى…</div>`:""}</div></div>`;
+  <div class="list" style="margin-top:6px">${l.slice(0,5).map(i=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:14px;color:${i.lvl===2?"var(--s3)":"var(--ink)"}">${raw(i.text)}</span><span style="display:flex;gap:2px;flex-shrink:0"><button type="button" class="ic" data-ngo="${esc(i.go)}" aria-label="فتح">›</button><button type="button" class="ic" data-nhide="${esc(notifKey(i))}" aria-label="إخفاء">✕</button></span></div>`).join("")}${l.length>5?`<div class="muted">و${l.length-5} أخرى…</div>`:""}</div></div>`;
 }
 function notifBadge(){ const n=notifList().filter(i=>i.lvl>0).length; document.querySelectorAll(".menuBtn").forEach(b=>{ if(n) b.dataset.n=n>99?"99+":String(n); else delete b.dataset.n; }); }
 
@@ -4837,6 +4844,9 @@ document.addEventListener("click", ev=>{
   if(S.tab==="acct" && (t.dataset.acsel||t.dataset.acadd||t.dataset.acdel||/^ac/.test(t.id||"")||t.id==="vatFiled"||t.id==="lgGo")){ acctClick(t); return; }
   if(t.id==="vtSave"){ vatSaveCfg(); return; }
   if(t.dataset.ngo){ notifGo(t.dataset.ngo); return; }
+  if(t.dataset.nhide){ notifHidSet(t.dataset.nhide, true); toast("أُخفي الإشعار"); render(); return; }
+  if(t.dataset.nshow){ notifHidSet(t.dataset.nshow, false); render(); return; }
+  if(t.id==="notifHidBtn"){ S.notifShowHid=!S.notifShowHid; render(); return; }
   if(S.tab==="leave" && (t.id==="lrqSend"||t.dataset.lrqok||t.dataset.lrqno||t.dataset.lrqdel)){ lrqClick(t); return; }
   if(S.tab==="payees" && /^py(Add|Ed_|Del_)/.test(t.id||"")){ payeesClick(t); return; }
   if(S.tab==="chart" && (/^chCo_/.test(t.id||"")||t.dataset.chadd||t.dataset.chren||t.dataset.chdel||t.id==="ccAdd"||t.dataset.ccren||t.dataset.ccdel)){ chartClick(t); return; }
