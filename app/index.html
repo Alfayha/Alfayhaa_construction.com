@@ -708,8 +708,10 @@ function tabsFor(role){ return ({owner:["record","today","month","progress","ext
 function canSeeProg(){ if(S.isOwner) return true; const r=roleOf(S.me); if(!r) return false; return r.role==="viewer" || !!r.prog; }
 function myTabs(){ if(myRole()==="driver") return ["home"]; const t=tabsFor(myRole()).filter(k=>(k!=="progress" && k!=="moves") || (canSeeProg() && (k!=="moves" || projects().length))); if(canSeeLog() && !t.includes("log")) t.push("log"); return t.length ? ["home"].concat(t) : t; }
 function seeAll(){ return ["owner","full","supervisor","manager"].includes(myRole()); }
-function pastLocked(){ return !canManage() && S.date < todayStr(); }
-const PAST_MSG="لا يمكن تعديل الأيام الماضية. التعديل لأصحاب الصلاحيات الكاملة فقط.";
+/* لا تسجيل لأيام قادمة لأي أحد (20-12-2026)، والأيام الماضية لأصحاب الصلاحيات الكاملة فقط */
+function pastLocked(){ return S.date > todayStr() || (!canManage() && S.date < todayStr()); }
+const PAST_MSG_OLD="لا يمكن تعديل الأيام الماضية. التعديل لأصحاب الصلاحيات الكاملة فقط.";
+function lockMsg(){ return S.date > todayStr() ? "لا يمكن التسجيل لأيام قادمة. اختر تاريخ اليوم." : PAST_MSG_OLD; }
 async function takenWrite(date, patch){
   const ref=S.db.doc("team/taken").collection("d").doc(date); const s=await ref.get();
   const w={...((s.exists && s.data().w)||{})};
@@ -1268,7 +1270,7 @@ function render(){
   try{ notifBadge(); }catch(e){}
 }
 
-function dateControl(){ return `<label class="f">التاريخ<input type="date" id="dateIn" value="${esc(S.date)}"></label>`; }
+function dateControl(){ return `<label class="f">التاريخ<input type="date" id="dateIn" value="${esc(S.date)}" max="${esc(todayStr())}"></label>`; }
 
 function renderRecord(m){
   const ws=recordWorkers(), ss=allowedSites();
@@ -1296,7 +1298,7 @@ function renderRecord(m){
   <button type="button" class="chipbtn" id="onlyUn" aria-pressed="${S.onlyUnmarked}">غير المسجّلين (${unmarkedCount})</button>
   <button type="button" class="chipbtn" id="allMonthly">الظاهرون: شهري</button>${canManage()?'<button type="button" class="chipbtn" id="leaveStart">بدء إجازة</button>':""}</div>
   ${canManage()?`<div class="row-tools"><button type="button" class="btn${S.showAll?" solid":""}" id="showAll" aria-pressed="${!!S.showAll}">${S.showAll?"إخفاء المسجّلين":"عرض القائمة كاملة للتعديل"}</button></div>`:""}`;
-  if(pastLocked()) html += `<div class="banner">${PAST_MSG}</div>`;
+  if(pastLocked()) html += `<div class="banner">${lockMsg()}</div>`;
   if(S.readOnly) html += `<div class="banner err">لا تملك صلاحية التسجيل. اطلب من صاحب التطبيق أن يشاركه معك بصلاحية «مساهم».</div>`;
   for(const [job,title] of groups){
     const g=rows.filter(r=>(r.w.job||"عامل")===job);
@@ -2461,7 +2463,7 @@ document.addEventListener("click", async ev=>{
   if(t.dataset.w && t.dataset.s){
     if(S.readOnly){ toast("لا تملك صلاحية التسجيل."); return; }
     const wid=t.dataset.w, s=t.dataset.s;
-    if(pastLocked()){ toast(PAST_MSG); return; }
+    if(pastLocked()){ toast(lockMsg()); return; }
     if(!canManage() && takenByOther(wid) && !(ownDoc(S.date)&&ownDoc(S.date).entries&&ownDoc(S.date).entries[wid])){ const t=takenByOther(wid); toast(`هذا العامل سُجّل اليوم في ${t.site||"موقع آخر"}. لتغييره تواصل مع صاحب الصلاحيات الكاملة.`); return; }
     { const g=merged(S.date)[wid]; if(g && g.by==="gps"){ toast("دوام هذا المهندس يُحسب من حضوره بالموقع. للتصحيح اضغط «معذور» في تقرير اليوم (لصاحب الشركة)."); return; } }
     if(isLocked(wid)){ toast("هذا التسجيل محفوظ ولا يمكن تعديله. لتصحيحه تواصل مع صاحب الصلاحيات الكاملة."); return; }
@@ -2480,7 +2482,7 @@ document.addEventListener("click", async ev=>{
     render(); return;
   }
   if(t.id==="onlyUn"){ S.onlyUnmarked=!S.onlyUnmarked; render(); return; }
-  if(t.id==="allMonthly" && pastLocked()){ toast(PAST_MSG); return; }
+  if(t.id==="allMonthly" && pastLocked()){ toast(lockMsg()); return; }
   if(t.id==="allMonthly"){
     if(S.readOnly){ toast("لا تملك صلاحية التسجيل."); return; }
     const mg=merged(S.date); const q=S.search.trim(); let n=0;
@@ -2598,7 +2600,7 @@ function closeConfirm(){ $("confirm").hidden=true; }
 document.addEventListener("keydown",e=>{ if(e.key!=="Escape") return; if(!$("confirm").hidden) closeConfirm(); if(!$("leaveDlg").hidden) closeLeave(); if(!$("scDlg").hidden) closeSc(); if(S.gFull && !document.fullscreenElement) closeGFull(); $("viewer").hidden=true; $("delConfirm").hidden=true; });
 
 async function save(){
-  if(pastLocked()){ toast(PAST_MSG); S.pending={}; render(); return; }
+  if(pastLocked()){ toast(lockMsg()); S.pending={}; render(); return; }
   if(!canManage()){
     try{ const s=await S.db.doc("team/taken").collection("d").doc(S.date).get(); const w=(s.exists&&s.data().w)||{}; const clean={}; for(const [k,v] of Object.entries(w)) if(v) clean[k]=v; S.taken[S.date]=clean; }catch(e){}
     const clash=Object.keys(S.pending).filter(wid=>S.pending[wid] && takenByOther(wid));
