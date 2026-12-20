@@ -1998,7 +1998,7 @@ function renderAcctBox(){
   <tr class="muted"><td colspan="6">الرصيد ${R.from?"قبل "+esc(R.from):"السابق"}</td><td class="n">${money(R.open)}</td></tr>
   ${R.rows.map(m=>`<tr><td>${esc(m.date)}</td><td>${esc(m.no)}</td><td>${raw(m.who||"")}</td><td>${raw(m.text||"")}</td><td class="n" style="color:var(--s1)">${m.inc?money(m.amount):""}</td><td class="n">${m.inc?"":money(m.amount)}</td><td class="n">${money(m.bal)}</td></tr>`).join("")}
   <tr style="font-weight:700"><td colspan="4">المجموع والرصيد</td><td class="n">${money(R.inc)}</td><td class="n">${money(R.out)}</td><td class="n">${money(R.close)}</td></tr></tbody></table></div>
-  <div class="muted" style="margin-top:6px">يظهر هنا ما سُجّل بسندات الصرف والقبض. الأرصدة الافتتاحية (01-12-2026) تأتي في المرحلة الثالثة.</div></div>`;
+  <div class="muted" style="margin-top:6px">يظهر هنا ما سُجّل بسندات الصرف والقبض. الأرصدة الافتتاحية (01-01-2027) تأتي في المرحلة الثالثة.</div></div>`;
 }
 function reportBox(){
   const co=entryCo(); const C=coById(co); const R=boxRows(co);
