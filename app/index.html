@@ -1106,8 +1106,8 @@ function notifAll(){
 function notifGo(go){
   if(go==="att"){ S.tab="today"; S.date=todayStr(); }
   else if(go==="docs"){ S.tab="settings"; render(); setTimeout(()=>{ const c=$("docsCard"); if(c) c.scrollIntoView({behavior:"smooth"}); },50); return; }
-  else if(go==="clients"){ S.tab="acct"; S.acctSel=null; S.acView="proj"; S.acCo=""; }
-  else if(go.startsWith("vat:")){ const [,co,per]=go.split(":"); S.tab="acct"; S.acctSel=null; S.acView="vat"; S.acCo=co; S.vatPer=per; }
+  else if(go==="clients"){ S.tab="acct"; acPickSet("all"); S.acView="proj"; }
+  else if(go.startsWith("vat:")){ const [,co,per]=go.split(":"); S.tab="acct"; acPickSet(co); S.acView="vat"; S.vatPer=per; }
   else if(go==="equip"){ S.tab="equip"; S.eqSel=null; }
   else S.tab=go;
   render(); window.scrollTo(0,0);
@@ -1175,7 +1175,7 @@ function openDrawer(){
   const rest=keys.filter(k=>!bar.includes(k));
   let h="";
   const exAll=extraTabs(); const ex=exAll.filter(k=>k!=="acct" && k!=="notif" && k!=="leave");
-  if(rest.length || exAll.includes("acct")) h+=`<div class="dw-sec">الأقسام</div>`+(exAll.includes("acct")?item("acct","حسابات المشاريع",DW_ICONS.acct,'data-tab="acct"'):"")+rest.map(k=>item(k,TAB_LABELS[k],ICONS[k],`data-tab="${k}"`)).join("");
+  if(rest.length || exAll.includes("acct")) h+=`<div class="dw-sec">الأقسام</div>`+(exAll.includes("acct")?companies().map(c=>item("acct_"+c.id,"حسابات "+esc(c.name),DW_ICONS.acct,`data-tab="acct" data-acpick="${c.id}"`)).join("")+item("acct_all","الشركتان معاً (مشاهدة)",DW_ICONS.acct,'data-tab="acct" data-acpick="all"'):"")+rest.map(k=>item(k,TAB_LABELS[k],ICONS[k],`data-tab="${k}"`)).join("");
   if(ex.length) h+=`<div class="dw-sec">الإعدادات</div>`+ex.map(k=>item(k,k==="hours"?"أوقات الدوام":k==="vatset"?"الشركات والضريبة":k==="chart"?"شجرة الحسابات":k==="payees"?"الجهات":"النسخ الاحتياطي",DW_ICONS[k]||DW_ICONS.acct,`data-tab="${k}"`)).join("");
   if(exAll.includes("leave")){ const pn=canManage()?lrqList().filter(r=>r.status==="pending").length:0; h=item("leave", "طلبات الإجازة"+(pn?` <b style="background:var(--s3);color:#fff;border-radius:10px;padding:0 8px;font-size:13px">${pn}</b>`:""), DW_ICONS.leave, 'data-tab="leave"')+h; }
   if(exAll.includes("notif")){ const n=notifList().length; h=item("notif", "🔔 الإشعارات"+(n?` <b style="background:var(--s3);color:#fff;border-radius:10px;padding:0 8px;font-size:13px">${n}</b>`:""), DW_ICONS.bell, 'data-tab="notif"')+h; }
@@ -1219,7 +1219,7 @@ document.addEventListener("change", ev=>{
 document.addEventListener("input", ev=>{ if(ev.target && ev.target.id==="vAmt") vatLive(); });
 document.addEventListener("keydown", ev=>{ if(ev.key==="Escape") closeDrawer(); if(ev.key==="Enter" && ev.target && ev.target.id==="lgQ"){ ev.preventDefault(); const b=$("lgGo"); if(b) b.click(); } });
 
-const LAST_KEYS=["tab","acView","acCo","acctSel","payCo","month","date","jobFilter","eqSel","vatPer"];
+const LAST_KEYS=["tab","acView","acCo","acPick","acctSel","payCo","month","date","jobFilter","eqSel","vatPer"];
 function render(){
   renderTabs();
   const m=$("main");
@@ -2075,6 +2075,8 @@ function carList(){ return eqData().items.filter(it=>!isRent(it)); }
 function expOnTxt(x){ if(x.car){ const it=eqById(x.car); return it ? eqIcon(it)+it.name : "معدة محذوفة"; } return x.site ? locName(x.site) : "مصروفات عامة"; }
 /* مصروف عام للشركة = ليس على مشروع (عام، أو المكتب ومواقع غير المشاريع، أو سيارة) */
 function isGenExp(x){ if(x.car || !x.site) return true; const s=siteById(x.site); return !!(s && s.project===false); }
+/* اختيار الشركة قبل الحسابات: S.acPick = معرّف الشركة أو "all" (الشركتان معاً، المشاريع والموردون للمشاهدة) أو null (نافذة الاختيار) */
+function acPickSet(pk, keepView){ S.acPick=pk||null; S.acCo = pk && pk!=="all" ? pk : ""; S.acctSel=null; S.acEdit=null; S.vD=null; S.clSel=null; S.ptSel=null; S.vatPer=""; S.lg={...(S.lg||{}), acc:"", cc:"__all"}; if(pk && pk!=="all" && !keepView && S.acView!=="vat") S.acView="entry"; }
 function entryCo(){ const cs=companies(); return (cs.find(c=>c.id===S.acCo)||cs[0]).id; }
 function expForm(fixedSite, co){
   co = co || (fixedSite ? coOfSite(fixedSite) : entryCo()); const C=coById(co);
@@ -2261,12 +2263,19 @@ function renderAcct(m){
   let h=`<div id="acctPage">`;
   if(S.acctErr) h+=`<div class="banner err">قاعدة البيانات لا تسمح بفتح الحسابات بعد. على صاحب الشركة نشر القاعدة الجديدة في Firebase.</div>`;
   const s=S.acctSel && siteById(S.acctSel);
+  const pk=S.acPick==="all" || companies().some(c=>c.id===S.acPick) ? S.acPick : null;
+  if(!pk && !s){
+    m.innerHTML=h+`<div class="card"><h2>الحسابات</h2><div class="muted" style="margin-bottom:10px">اختر الشركة:</div><div class="home-grid">${companies().map(c=>`<button type="button" class="home-tile" id="acPick_${c.id}" style="border-color:var(--accent)"><span class="hi" style="font-size:28px">🏢</span><b style="font-size:17px">${esc(c.name)}</b><small>${c.trn?"الرقم الضريبي "+esc(c.trn):"حسابات الشركة"}</small></button>`).join("")}<button type="button" class="home-tile" id="acPick_all"><span class="hi" style="font-size:22px">👁</span><b>الشركتان معاً</b><small>مشاهدة فقط: المشاريع والموردون</small></button></div></div></div>`; return;
+  }
+  if(pk && pk!=="all") S.acCo=pk;
+  if(pk==="all") h+=`<div class="card" style="border-color:var(--accent)"><div class="row-tools" style="align-items:center;justify-content:space-between"><b style="font-size:19px">👁 الشركتان معاً <span class="muted" style="font-size:14px;font-weight:400">(مشاهدة فقط)</span></b><button type="button" class="btn" id="acPickBack">تغيير الشركة</button></div></div>`;
+  else if(pk){ const C=coById(pk); h+=`<div class="card" style="border-color:var(--accent)"><div class="row-tools" style="align-items:center;justify-content:space-between"><div><b style="font-size:20px">🏢 ${esc(C.name)}</b>${C.trn?`<div class="muted">الرقم الضريبي ${esc(C.trn)}</div>`:""}</div><button type="button" class="btn" id="acPickBack">تغيير الشركة</button></div></div>`; }
   if(s) h+=renderAcctOne(s, prof);
   else {
-    const v=S.acView||"entry"; const allowAll = v==="proj"||v==="parties"; const cur = allowAll ? (S.acCo||"") : entryCo();
-    const chip=(id,label,on,extra)=>`<button type="button" class="chipbtn" id="${id}" ${extra||""} aria-pressed="${on}" style="${on?"background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700":""}">${label}</button>`;
-    h+=`<div class="row-tools">${(allowAll?[["","الشركتان"]]:[]).concat(companies().map(c=>[c.id,c.name])).map(([k,t])=>chip("acCo_"+(k||"all"), esc(t), cur===k, `data-co="${k}"`)).join("")}</div>`;
-    h+=`<div class="row-tools">${[["entry","✎ تسجيل"],["box","الصناديق"],["clients","العملاء"],["parties","الموردون والمقاولون"],["ledger","كشف الحسابات"],["proj","المشاريع"]].concat(vatCfg()?[["vat","الضريبة"]]:[]).map(([k,t])=>`<button type="button" class="chipbtn" id="acView_${k}" aria-pressed="${v===k}" style="${v===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t}</button>`).join("")}</div>`;
+    if(pk==="all" && S.acView!=="proj" && S.acView!=="parties") S.acView="proj";
+    const v=S.acView||"entry";
+    const views = pk==="all" ? [["proj","المشاريع"],["parties","الموردون والمقاولون"]] : [["entry","✎ تسجيل"],["box","الصناديق"],["clients","العملاء"],["parties","الموردون والمقاولون"],["ledger","كشف الحسابات"],["proj","المشاريع"]].concat(vatCfg(pk)?[["vat","الضريبة"]]:[]);
+    h+=`<div class="row-tools">${views.map(([k,t])=>`<button type="button" class="chipbtn" id="acView_${k}" aria-pressed="${v===k}" style="${v===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t}</button>`).join("")}</div>`;
     if(v==="entry") h+=renderAcctEntry();
     else if(v==="ledger") h+=renderAcctLedger();
     else if(v==="box") h+=renderAcctBox();
@@ -2284,10 +2293,12 @@ function renderAcct(m){
   m.innerHTML=h+`</div>`;
 }
 async function acctClick(t){
-  if(t.dataset.acsel){ S.acctSel=t.dataset.acsel; render(); window.scrollTo(0,0); return true; }
+  if(t.dataset.acsel){ if(S.acPick==="all") acPickSet(coOfSite(t.dataset.acsel), true); S.acctSel=t.dataset.acsel; render(); window.scrollTo(0,0); return true; }
   if(t.id==="acBack"){ S.acctSel=null; render(); window.scrollTo(0,0); return true; }
   if(t.id==="lgGo"){ S.lg={from:$("lgFrom").value, to:$("lgTo").value, acc:$("lgAcc").value, cc:$("lgCc").value, q:$("lgQ").value}; render(); return true; }
   if(t.id==="acClear"){ S.acctQ={}; render(); return true; }
+  if(/^acPick_/.test(t.id||"")){ acPickSet(t.id.slice(7)); render(); window.scrollTo(0,0); return true; }
+  if(t.id==="acPickBack"){ acPickSet(null); render(); window.scrollTo(0,0); return true; }
   if(/^acCo_/.test(t.id||"")){ S.acEdit=null; S.vD=null; S.clSel=null; S.acCo=t.dataset.co||""; S.vatPer=""; S.lg={...(S.lg||{}), acc:"", cc:"__all"}; render(); return true; }
   if(/^acView_/.test(t.id)){ S.acView=t.id.slice(7); S.clSel=null; S.ptSel=null; render(); return true; }
   if(t.id==="acEnt_pv"||t.id==="acEnt_rv"){ S.acEntry=t.id.slice(6); S.acEdit=null; S.vD=null; render(); return true; }
@@ -2310,10 +2321,10 @@ async function acctClick(t){
   if(t.id==="acSavePv"){ await saveVoucher("pv"); return true; }
   if(t.id==="acSaveRv"){ await saveVoucher("rv"); return true; }
   if(/^acEdit_/.test(t.id||"")){ const D=vFromRec(t.dataset.vid); if(!D) return true;
-    S.vD=D; S.acEdit={vid:D.vid}; S.acCo=D.co; S.acView="entry"; S.acEntry=D.kind; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
+    S.vD=D; S.acEdit={vid:D.vid}; S.acCo=D.co; S.acPick=D.co; S.acView="entry"; S.acEntry=D.kind; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
   if(t.id==="acEditCancel"){ S.acEdit=null; S.vD=null; render(); return true; }
   if(/^acPrint_/.test(t.id||"")){ S.vchPrint={vid:t.dataset.vid}; exportPdf("voucher"); return true; }
-  if(t.id==="acPreExp"||t.id==="acPreRv"){ const id=S.acctSel; S.acCo=coOfSite(id); S.acPre={cc:"s:"+id, acc:t.id==="acPreRv"?"inc_pay":""}; S.vD=null; S.acEdit=null; S.acView="entry"; S.acEntry=t.id==="acPreRv"?"rv":"pv"; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
+  if(t.id==="acPreExp"||t.id==="acPreRv"){ const id=S.acctSel; S.acCo=coOfSite(id); S.acPick=S.acCo; S.acPre={cc:"s:"+id, acc:t.id==="acPreRv"?"inc_pay":""}; S.vD=null; S.acEdit=null; S.acView="entry"; S.acEntry=t.id==="acPreRv"?"rv":"pv"; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
   if(t.id==="acAddPay"){ await acctAddPay(); return true; }
   if(t.id==="vatFiled"){ const co=t.dataset.co, key=t.dataset.per; const was=vatFiledRec(co,key); await acctMutate(D=>{ const v={...(D.vat||{})}; const f={...(v.filed||{})}; if(was){ delete f[co+":"+key]; if(co==="shj") delete f[key]; } else f[co+":"+key]={at:Date.now(), by:S.me}; v.filed=f; D.vat=v; }); toast(was?"أُلغيت العلامة":"سُجّل تقديم الإقرار"); return true; }
   if(t.id==="acAddExp"){ await acctAddExp(t.dataset.fixed||""); return true; }
@@ -2477,7 +2488,7 @@ document.addEventListener("click", async ev=>{
   const t=ev.target.closest("button"); if(!t) return;
   if(t.id==="langBtn" || t.id==="langBtn2"){ LANG = LANG==="en" ? "ar" : "en"; try{ localStorage.setItem("fayha-lang",LANG); }catch(e){} applyLang(); render(); return; }
   if(t.dataset.pdf){ exportPdf(t.dataset.pdf); return; }
-  if(t.dataset.tab){ if(S.gFull) closeGFull(); S.supSel=null; S.scSel=null; S.eqSel=null; S.eqView=null; S.stSite=null; S.stDraft=null; S.tab=t.dataset.tab; S.siteSel=null; S.edit=null; S.pv="list"; S.setupSel=null; if(S.tab==="people") S.rolesDraft=null; render(); window.scrollTo(0,0); return; }
+  if(t.dataset.tab){ if(S.gFull) closeGFull(); S.supSel=null; S.scSel=null; S.eqSel=null; S.eqView=null; S.stSite=null; S.stDraft=null; S.tab=t.dataset.tab; if(S.tab==="acct") acPickSet(t.dataset.acpick||null); S.siteSel=null; S.edit=null; S.pv="list"; S.setupSel=null; if(S.tab==="people") S.rolesDraft=null; render(); window.scrollTo(0,0); return; }
   if(progressClick(t)) return;
   if(t.dataset.w && t.dataset.s){
     if(S.readOnly){ toast("لا تملك صلاحية التسجيل."); return; }
@@ -4885,7 +4896,7 @@ document.addEventListener("click", ev=>{
   if(S.tab==="leave" && (t.id==="lrqSend"||t.dataset.lrqok||t.dataset.lrqno||t.dataset.lrqdel)){ lrqClick(t); return; }
   if(S.tab==="payees" && /^py(Add|Ed_|Del_)/.test(t.id||"")){ payeesClick(t); return; }
   if(S.tab==="chart" && (/^chCo_/.test(t.id||"")||t.dataset.chadd||t.dataset.chren||t.dataset.chdel||t.id==="ccAdd"||t.dataset.ccren||t.dataset.ccdel)){ chartClick(t); return; }
-  if(/^goVat_/.test(t.id||"")){ S.tab="acct"; S.acctSel=null; S.acView="vat"; S.acCo=t.dataset.co; S.vatPer=t.dataset.per; render(); window.scrollTo(0,0); return; }
+  if(/^goVat_/.test(t.id||"")){ S.tab="acct"; acPickSet(t.dataset.co); S.acView="vat"; S.vatPer=t.dataset.per; render(); window.scrollTo(0,0); return; }
   if(t.id==="hideVatHome"){ S.vatHomeHidden=true; render(); return; }
   if(t.id==="gpsBtn"){ if(!S.gpsBusy) gpsCheckIn(); return; }
   if(t.id==="gpsVisitBtn"){ if(!S.gpsBusy) gpsVisit(); return; }
