@@ -2484,7 +2484,7 @@ document.addEventListener("click", async ev=>{
   if(t.id==="allMonthly"){
     if(S.readOnly){ toast("لا تملك صلاحية التسجيل."); return; }
     const mg=merged(S.date); const q=S.search.trim(); let n=0;
-    for(const w of recordWorkers()){ if(q && !w.name.includes(q)) continue; if(!canManage() && takenByOther(w.id)) continue; if(!mg[w.id] && S.pending[w.id]===undefined){ S.pending[w.id]={status:"شهري",site:S.site}; n++; } }
+    for(const w of recordWorkers()){ if(w.job==="سائق") continue; if(q && !w.name.includes(q)) continue; if(!canManage() && takenByOther(w.id)) continue; if(!mg[w.id] && S.pending[w.id]===undefined){ S.pending[w.id]={status:"شهري",site:S.site}; n++; } }
     toast(n? `حُدِّد ${n} غير مسجّل: شهري` : "كل الظاهرين مسجّلون"); render(); return;
   }
   if(t.id==="saveBtn"){ if(canManage()) save(); else openConfirm(); return; }
