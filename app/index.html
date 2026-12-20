@@ -1756,7 +1756,8 @@ function vLineHtml(co, kind, l, i, n, pl, vOn){
   let body, hint="";
   if(kind==="rv"){
     const cls=clientsOf(co); const cs=l.client?clientSites(l.client):null;
-    const ccSel = cs ? `<option value="">عام (بدون مشروع)</option>${cs.map(s=>`<option value="s:${esc(s.id)}" ${l.cc==="s:"+s.id?"selected":""}>${esc(s.name)}</option>`).join("")}` : ccOptions(co, l.cc||"", {});
+    const rvPs = cs || siteList().filter(s=>coOfSite(s.id)===co && s.project!==false);
+    const ccSel = `<option value="">اختر المشروع…</option>${rvPs.map(s=>`<option value="s:${esc(s.id)}" ${l.cc==="s:"+s.id?"selected":""}>${esc(s.name)}</option>`).join("")}${l.cc && !rvPs.some(s=>"s:"+s.id===l.cc)?`<option value="${esc(l.cc)}" selected>${esc(ccName(co,l.cc))} (قديم)</option>`:""}`;
     body=`<label class="f" style="flex:1;min-width:160px">العميل<select ${F("client")} data-raw><option value="">${l.from&&!l.client?esc(l.from)+" (غير مسجّل)":"— بدون —"}</option>${cls.map(c=>`<option value="${esc(c.id)}" ${l.client===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>
       <label class="f" style="flex:1;min-width:180px">الحساب<select ${F("acc")} data-raw>${accOptions(co,"inc",l.acc||"inc_pay")}</select></label>
       <label class="f" style="flex:1;min-width:180px">المشروع (مركز الكلفة)<select ${F("cc")} data-raw>${ccSel}</select></label>${amt}${note}`;
@@ -1848,7 +1849,7 @@ async function saveVoucher(kind){
   if(!L.length){ toast("اكتب سطراً واحداً على الأقل."); return; }
   for(const l of L){ const n="السطر "+(D.lines.indexOf(l)+1)+": "; const s=(l.cc||"").startsWith("s:")&&siteById(l.cc.slice(2)); const proj=!!(s&&s.project!==false);
     if(!(+l.amount>0)){ toast(n+"اكتب المبلغ."); return; }
-    if(kind==="rv"){ if(!l.acc){ toast(n+"اختر الحساب."); return; } if(l.acc==="inc_pay" && !proj){ toast(n+"دفعة العميل تحتاج مشروعاً."); return; } }
+    if(kind==="rv"){ if(!l.acc){ toast(n+"اختر الحساب."); return; } if(!proj){ toast(n+"اختر المشروع."); return; } }
     else if(l.t==="sup"){ if(!l.vendor || !supVendor(l.vendor)){ toast(n+"اختر المورد."); return; } }
     else if(l.t==="sub"){ if(!l.kid || !kById(l.kid)){ toast(n+"اختر عقد المقاول."); return; } }
     else { if(!l.acc){ toast(n+"اختر الحساب."); return; } if(accUnder(co,l.acc,"exp_proj") && !proj){ toast(n+"هذا الحساب يحتاج مشروعاً في «مركز الكلفة»."); return; } }
