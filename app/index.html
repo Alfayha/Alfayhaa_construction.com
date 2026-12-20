@@ -2474,7 +2474,7 @@ document.addEventListener("click", async ev=>{
       // tap the chosen status again: undo an unsaved choice, or remove your own saved one
       const own=ownDoc(S.date); const mine = own && own.entries && own.entries[wid];
       if(p) delete S.pending[wid];
-      else if(mine) S.pending[wid]=null;
+      else if(mine || (S.isOwner && rec && rec.by && rec.by!=="gps" && rec.by!=="leave")) S.pending[wid]=null;
     } else {
       if(rec && rec.status===s && rec.site===S.site) delete S.pending[wid];
       else S.pending[wid]={status:s, site:S.site};
@@ -2614,7 +2614,21 @@ async function save(){
   for(const [wid,p] of Object.entries(S.pending)){ if(p===null) delete entries[wid]; else entries[wid]={status:p.status, site:p.site, at:now}; }
   S.saving=true; render();
   const ref=daysCol(S.me).doc(date);
-  const attempt = () => Object.keys(entries).length ? ref.set({date, entries, updatedAt:now}) : ref.delete();
+  // صاحب الشركة: الحذف يمسح تسجيل العامل من حسابات الآخرين أيضاً
+  const others=[];
+  if(S.isOwner){
+    const dels=Object.keys(S.pending).filter(wid=>S.pending[wid]===null);
+    for(const d of docsFor(date)){
+      if(d.by===S.me || !d.entries) continue;
+      const hit=dels.filter(wid=>d.entries[wid]); if(!hit.length) continue;
+      const e2=JSON.parse(JSON.stringify(d.entries)); hit.forEach(wid=>delete e2[wid]);
+      others.push({ref:daysCol(d.by).doc(date), entries:e2});
+    }
+  }
+  const attempt = async () => {
+    for(const o of others) await (Object.keys(o.entries).length ? o.ref.set({date, entries:o.entries, updatedAt:now}) : o.ref.delete());
+    return Object.keys(entries).length ? ref.set({date, entries, updatedAt:now}) : (own ? ref.delete() : null);
+  };
   try{
     if(!S.registered){
       const reg=S.db.doc("att/"+S.me); const r=await reg.get();
