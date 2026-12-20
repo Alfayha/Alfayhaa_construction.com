@@ -1092,6 +1092,7 @@ function notifList(){
   if(canManage() && S.acctLoaded) for(const s of acctProjects()){ const a=acctSite(s.id); if(!a.contract) continue; const o=Math.round(overall(s)), pp=acPct(a.got,a.contract); if(o-pp>=15) add("clients",1,`${s.name}: الإنجاز ${o}% والمدفوع ${pp}%`,"clients"); }
   if(lrqCanRequest()){ if(canManage()){ const n=lrqList().filter(r=>r.status==="pending").length; if(n) add("leave",1,`${n} طلب إجازة بانتظار موافقتك`,"leave"); }
     for(const r of lrqList().filter(r=>r.by===S.me && r.status!=="pending" && Date.now()-(r.dAt||0)<3*864e5)) add("leave",r.status==="approved"?1:2,`إجازة ${wName(r.wid)} (${r.from} إلى ${r.to}): ${r.status==="approved"?"تمت الموافقة":"رُفضت"}${r.dNote?" – "+r.dNote:""}`,"leave"); }
+  if(S.isOwner){ const b=bkAutoNotif(); if(b) add("backup", b.lvl, b.text, "backup"); }
   if(S.isOwner && S.bkLast!==undefined && Date.now()-(S.bkLast||0) >= 7*864e5) add("backup",1, S.bkLast?"مرّ أكثر من 7 أيام على آخر نسخة احتياطية":"لم تؤخذ نسخة احتياطية بعد","backup");
   return out;
 }
@@ -1108,7 +1109,7 @@ function renderNotif(){
   const l=notifList(); const types=NOTIF_TYPES.filter(x=>notifAllowed(x.k));
   const groups=types.map(x=>({...x, items:l.filter(i=>i.k===x.k)})).filter(g=>g.items.length);
   return `<div class="card"><h2>🔔 الإشعارات ${l.length?`(${l.length})`:""}</h2>${groups.length?groups.map(g=>`<div style="margin-top:10px"><b>${esc(g.t)}</b>${notifOn(g.k)?"":' <span class="muted" style="font-size:12px">(مخفي من الرئيسية)</span>'}
-    ${g.items.map(i=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="color:${i.lvl===2?"var(--s3)":"var(--ink)"}">${i.lvl===2?"⛔":"⚠"} ${raw(i.text)}</span><button type="button" class="btn" data-ngo="${esc(i.go)}" style="padding:4px 12px">فتح</button></div>`).join("")}</div>`).join(""):'<div class="muted" style="margin-top:6px">✓ لا توجد تنبيهات الآن.</div>'}</div>
+    ${g.items.map(i=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="color:${i.lvl===2?"var(--s3)":"var(--ink)"}">${i.lvl===2?"⛔ ":i.lvl===0?"":"⚠ "}${raw(i.text)}</span><button type="button" class="btn" data-ngo="${esc(i.go)}" style="padding:4px 12px">فتح</button></div>`).join("")}</div>`).join(""):'<div class="muted" style="margin-top:6px">✓ لا توجد تنبيهات الآن.</div>'}</div>
   <div class="card"><h2>اختيار التنبيهات في الرئيسية</h2><p class="muted">ما تطفئه هنا يختفي من الرئيسية على هذا الجهاز لحسابك فقط، ويبقى ظاهراً في هذه الصفحة وفي رقم ☰.</p>
   ${types.map(x=>`<label class="pill" style="display:flex;gap:8px;align-items:center;margin:6px 0;padding:8px 10px"><input type="checkbox" data-notif="${x.k}" ${notifOn(x.k)?"checked":""}> ${esc(x.t)}</label>`).join("")}</div>`;
 }
@@ -1122,7 +1123,7 @@ function notifHomeCard(){
   return `<div class="card" role="status" style="border-color:${bad?"var(--s3)":"var(--s4)"}"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="color:${bad?"var(--s3)":"var(--s4)"}">🔔 تنبيهات (${l.length})</b><button type="button" class="btn" data-tab="notif" style="padding:4px 12px">الكل</button></div>
   <div class="list" style="margin-top:6px">${l.slice(0,5).map(i=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:14px;color:${i.lvl===2?"var(--s3)":"var(--ink)"}">${raw(i.text)}</span><button type="button" class="ic" data-ngo="${esc(i.go)}" aria-label="فتح">›</button></div>`).join("")}${l.length>5?`<div class="muted">و${l.length-5} أخرى…</div>`:""}</div></div>`;
 }
-function notifBadge(){ const n=notifList().length; document.querySelectorAll(".menuBtn").forEach(b=>{ if(n) b.dataset.n=n>99?"99+":String(n); else delete b.dataset.n; }); }
+function notifBadge(){ const n=notifList().filter(i=>i.lvl>0).length; document.querySelectorAll(".menuBtn").forEach(b=>{ if(n) b.dataset.n=n>99?"99+":String(n); else delete b.dataset.n; }); }
 
 /* ---------- القائمة الجانبية ☰ ---------- */
 const BAR_ORDER=["home","record","today","progress","sup","extra"];
@@ -1348,7 +1349,8 @@ function renderHome(m){
     sum=`<div class="card" style="display:flex;flex-direction:column;gap:8px"><div style="display:flex;justify-content:space-between;align-items:center"><b>ملخص اليوم</b><span class="muted" style="font-size:12px">${loaded?"يتحدث تلقائياً":"جارٍ التحميل…"}</span></div>
     <div class="home-sum"><div><b style="color:var(--s1)">${c["شهري"]+c["مقطوعية"]}</b><span>حاضر</span></div><div><b style="color:var(--s3)">${c["غائب"]}</b><span>غائب</span></div><div><b style="color:var(--s2)">${c["إجازة"]}</b><span>إجازة</span></div><div><b style="color:var(--s4)">${un}</b><span>لم يُسجَّل</span></div></div></div>`;
   }
-  const keys=myTabs().filter(k=>k!=="home");
+  let keys=myTabs().filter(k=>k!=="home");
+  if(S.roleKnown && canManage()){ const li=keys.indexOf("log"); if(li>=0) keys.splice(li,1,"acct"); else keys.push("acct"); }
   m.innerHTML=`<section class="hero"><div class="hero-top"><span class="hero-logo"><i>${ICONS.progress}</i>الدوام وتقدم العمل</span><button type="button" class="menuBtn" id="menuBtn2" aria-label="القائمة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
   <h2><bdi data-raw>شركة الفيحاء لمقاولات البناء ذ م م</bdi></h2>
   <div class="hero-row"><span>مرحباً${name?`، <bdi data-raw>${esc(name)}</bdi>`:""}</span><span style="opacity:.9">${esc(dl)}</span></div></section>
@@ -1360,7 +1362,7 @@ function renderHome(m){
   ${notifOn("eqpend")?stockReminder()+pendCard(true):""}${notifOn("sup")?supHome():""}
   ${sum}
   ${myRole()==="driver"?"":`<div class="group-title">الأقسام</div>`}
-  <div class="home-grid">${keys.map(k=>`<button type="button" class="home-tile" data-tab="${k}"><span class="hi">${ICONS[k]||""}</span><b>${TAB_LABELS[k]}</b><small>${HOME_SUB[k]||""}</small></button>`).join("")}</div>
+  <div class="home-grid">${keys.map(k=>`<button type="button" class="home-tile" data-tab="${k}"><span class="hi">${ICONS[k]||DW_ICONS[k]||""}</span><b>${k==="acct"?"الحسابات":TAB_LABELS[k]}</b><small>${k==="acct"?"السندات والصناديق":(HOME_SUB[k]||"")}</small></button>`).join("")}</div>
   <p class="muted" style="text-align:center;font-size:11px;margin:14px 0 0">يظهر لكل شخص الأقسام المسموحة له فقط</p>`;
 }
 function renderToday(m){
@@ -4782,10 +4784,19 @@ async function bkSaveLocal(file,n){
     bkDlgShow("✓ نُزّلت النسخة في مجلد التنزيلات. ارفعها إلى جوجل درايف من هناك.",[{t:"تمام", f:()=>{ bkDlgClose(); if(S.tab==="settings") render(); }}]); }
   catch(e){ bkDlgShow("تعذّر حفظ الملف: "+((e&&e.message)||e),[{t:"إغلاق", sec:true, f:bkDlgClose}]); }
 }
+/* النسخة التلقائية الليلية (GitHub) تكتب autoAt وautoDocs وautoKb في config/backup بعد كل نسخة (20-12-2026) */
+function bkAutoRead(sn){ const d=sn&&sn.exists?sn.data():{}; S.bkAuto = d.autoAt ? {at:+d.autoAt, docs:+d.autoDocs||0, kb:+d.autoKb||0, blobs:!!d.autoBlobs} : null; softRender(); }
+function bkAutoNotif(){
+  const A=S.bkAuto; if(!A) return null; const ms=A.at; const dm=dubaiMin(ms); const hm=min2hm(dm);
+  const day=new Date(ms+4*3600e3).toISOString().slice(0,10); const t=todayStr();
+  const when = day===t ? "اليوم الساعة "+hm : "يوم "+day+" الساعة "+hm;
+  if(Date.now()-ms > 30*3600e3) return {lvl:2, text:`لم تُحفظ نسخة احتياطية تلقائية منذ ${when}. تأكد من GitHub.`};
+  return {lvl:0, text:`✅ حُفظت نسخة احتياطية تلقائية ${when}${A.docs?` (${A.docs} سجلاً${A.blobs?"، مع الصور":""})`:""}`};
+}
 async function bkRemind(){
   if(!S.isOwner || !S.db) return;
-  if(!notifOn("backup")){ try{ const sn=await S.db.doc("config/backup").get(); S.bkLast = sn.exists ? (sn.data().at||0) : 0; }catch(e){} return; }
-  try{ const sn=await S.db.doc("config/backup").get(); S.bkLast = sn.exists ? (sn.data().at||0) : 0; }catch(e){ return; }
+  if(!notifOn("backup")){ try{ const sn=await S.db.doc("config/backup").get(); S.bkLast = sn.exists ? (sn.data().at||0) : 0; bkAutoRead(sn); }catch(e){} return; }
+  try{ const sn=await S.db.doc("config/backup").get(); S.bkLast = sn.exists ? (sn.data().at||0) : 0; bkAutoRead(sn); }catch(e){ return; }
   let asked=""; try{ asked=localStorage.getItem("bkAsk")||""; }catch(e){}
   if(asked===todayStr()) return;
   if(Date.now()-(S.bkLast||0) < BK_DAYS*864e5) return;
