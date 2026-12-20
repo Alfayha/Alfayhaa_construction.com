@@ -1519,8 +1519,6 @@ function vatSection(){
   if(own) h+=`<div class="row-tools"><button type="button" class="btn solid" id="vtSave">حفظ إعداد الشركتين</button></div>`;
   const cs=companies(); const sel=(attr,cur)=>`<select ${attr} ${own?"":"disabled"}>${cs.map(c=>`<option value="${c.id}" ${cur===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select>`;
   h+=`<div class="card"><h2>كل موقع يتبع أي شركة؟</h2><p class="muted">يُحفظ فور الاختيار. الافتراضي «${esc(cs[0].name)}».</p>${S.acctLoaded?`<div class="tbl-wrap"><table><tbody>${siteList().map(s=>`<tr><td>${raw(s.name)}${s.project===false?' <span class="muted">(ليس مشروعاً)</span>':""}</td><td>${sel(`data-cosite="${esc(s.id)}"`, coOfSite(s.id))}</td></tr>`).join("")}</tbody></table></div>`:'<div class="muted">جارٍ التحميل…</div>'}</div>`;
-  const cars=carList();
-  if(cars.length) h+=`<div class="card"><h2>السيارات والمعدات المملوكة تتبع أي شركة؟</h2><p class="muted">لمصروفات البترول والصيانة المسجّلة على السيارة.</p>${S.acctLoaded?`<div class="tbl-wrap"><table><tbody>${cars.map(it=>`<tr><td>${raw(it.name)}</td><td>${sel(`data-cocar="${esc(it.id)}"`, coOfCar(it.id))}</td></tr>`).join("")}</tbody></table></div>`:""}</div>`;
   return h;
 }
 async function vatSaveCfg(){
@@ -1589,17 +1587,21 @@ function reportVat(){
    (لا تُحفظ حتى أول تعديل؛ الافتراضي CHART_DEF بمعرّفات ثابتة). مركز الكلفة: "s:<موقع>" أو "c:<سيارة>" أو "k:<مركز يدوي>" أو "" (عام).
    السندات: المصروف acct/main.exp و القبض acct/main.pays مع {no, acc, cc}؛ الترقيم في acct/main.seq = {"<co>:pv": n, "<co>:rv": n}. ---------- */
 const CHART_DEF=[
-  ["inc","الإيرادات",null],["inc_pay","دفعات العملاء (العقود)","inc"],["inc_other","إيرادات أخرى","inc"],
-  ["exp","المصروفات",null],
-  ["exp_proj","مصروفات المشاريع","exp"],["exp_proj_mat","مواد","exp_proj"],["exp_proj_sub","مقاولون","exp_proj"],["exp_proj_rent","إيجار معدات","exp_proj"],["exp_proj_fuel","بترول وديزل","exp_proj"],["exp_proj_trans","نقل","exp_proj"],["exp_proj_fees","رسوم وتصاريح","exp_proj"],["exp_proj_tools","أدوات صغيرة","exp_proj"],["exp_proj_other","مصروفات مشاريع أخرى","exp_proj"],
-  ["exp_gen","المصروفات العامة","exp"],["exp_gen_sal","رواتب إدارية وسائق","exp_gen"],["exp_gen_visa","إقامات وتأشيرات","exp_gen"],["exp_gen_rent","إيجار مكتب وسكن","exp_gen"],["exp_gen_util","كهرباء وماء","exp_gen"],["exp_gen_tel","اتصالات وإنترنت","exp_gen"],["exp_gen_ins","تأمين","exp_gen"],["exp_gen_trans","نقل ومواصلات","exp_gen"],["exp_gen_other","مصروفات عامة أخرى","exp_gen"],
-  ["exp_car","مصروفات السيارات","exp"],["exp_car_fuel","بترول","exp_car"],["exp_car_maint","صيانة","exp_car"],["exp_car_reg","تسجيل وتأمين","exp_car"],["exp_car_other","أخرى","exp_car"]
-].map(([id,name,parent])=>({id,name,parent}));
+  ["inc","الإيرادات",null,0],["inc_pay","دفعات العملاء (العقود)","inc",301],
+  ["exp","المصروفات",null,0],
+  ["exp_proj","مصروفات المشاريع","exp",0],["exp_proj_mat","مواد","exp_proj",101],["exp_proj_sub","مقاولون","exp_proj",102],["exp_proj_rent","إيجار معدات","exp_proj",103],
+  ["exp_gen","المصروفات العامة","exp",0]
+].map(([id,name,parent,no])=>({id,name,parent,no}));
+/* 20-12-2026: الحسابات يكتبها صاحب الشركة، ولكل حساب رقم مرجعي: المشاريع 1xx، العامة 2xx، الإيرادات 3xx. الشجرة القديمة (قبل v2) تُهمل. */
+const ACC_BASE={exp_proj:100, exp_gen:200, inc:300};
+function accGroup(co,id){ return accUnder(co,id,"exp_proj")?"exp_proj":accUnder(co,id,"exp_gen")?"exp_gen":accUnder(co,id,"inc")?"inc":""; }
+function accNextNo(co,g){ const ns=chartOf(co).accts.filter(a=>a.parent===g && +a.no>0).map(a=>+a.no); return ns.length?Math.max(...ns)+1:ACC_BASE[g]+1; }
+function accTxt(a){ return (+a.no>0?a.no+" · ":"")+a.name; }
 const CHART_LOCK=new Set(["inc","exp","inc_pay","exp_proj_mat","exp_proj_sub","exp_proj_rent"]);
-function chartOf(co){ const c=((S.acct&&S.acct.chart)||{})[co]; return {accts:(c&&Array.isArray(c.accts))?c.accts:CHART_DEF, ccs:(c&&Array.isArray(c.ccs))?c.ccs:[{id:"cc_home", name:"السكن"}]}; }
+function chartOf(co){ const c=((S.acct&&S.acct.chart)||{})[co]; return {accts:(c&&c.v===2&&Array.isArray(c.accts))?c.accts:CHART_DEF, ccs:[]}; }
 function accById(co,id){ return chartOf(co).accts.find(a=>a.id===id); }
 function accPath(co,id){ const out=[]; let a=accById(co,id); for(let i=0;a&&i<5;i++){ out.unshift(a.name); a=a.parent?accById(co,a.parent):null; } return out; }
-function accLabel(co,id){ const p=accPath(co,id); return p.length ? p.slice(1).join(" › ") || p[0] : "حساب محذوف"; }
+function accLabel(co,id){ const a=accById(co,id); return a ? accTxt(a) : "حساب محذوف"; }
 function accUnder(co,id,anc){ let a=accById(co,id); for(let i=0;a&&i<5;i++){ if(a.id===anc) return true; a=a.parent?accById(co,a.parent):null; } return false; }
 function accDepth(co,id){ return accPath(co,id).length; }
 function accChildren(co,id){ return chartOf(co).accts.filter(a=>a.parent===id); }
@@ -1624,54 +1626,53 @@ function expCc(x){ return x.cc!=null ? x.cc : x.car ? "c:"+x.car : x.site ? "s:"
 function payAcc(x){ return x.acc || "inc_pay"; }
 function payCc(x){ return x.cc!=null ? x.cc : x.site ? "s:"+x.site : ""; }
 function eqIcon(it){ return it && String(it.cat||"").trim()==="آليات" ? "🚗 " : "🛠️ "; }
-function ccName(co,key){ if(!key) return "عام (بدون مركز)"; const t=key.slice(0,1), id=key.slice(2);
+function ccName(co,key){ if(!key) return "المصروفات العامة"; const t=key.slice(0,1), id=key.slice(2);
   if(t==="s") return locName(id); if(t==="c"){ const it=eqById(id); return it ? eqIcon(it)+it.name : "معدة محذوفة"; }
   const c=chartOf(co).ccs.find(x=>x.id===id); return c?c.name:"مركز محذوف"; }
 function ccOptions(co, sel, opts){
-  opts=opts||{}; const ps=siteList().filter(s=>coOfSite(s.id)===co); const cars=carList().filter(it=>coOfCar(it.id)===co); const cc=chartOf(co).ccs;
+  opts=opts||{}; const prj=siteList().filter(s=>coOfSite(s.id)===co && s.project!==false);
   const o=(v,t)=>`<option value="${esc(v)}" ${sel===v?"selected":""}>${esc(t)}</option>`;
-  const prj=ps.filter(s=>s.project!==false), off=ps.filter(s=>s.project===false);
-  const gen=(opts.noGen?"":o("","عام (بدون مركز)"))+(opts.projOnly?"":off.map(s=>o("s:"+s.id,"🏢 "+s.name)).join("")+cc.map(c=>o("k:"+c.id,c.name)).join("")+cars.map(it=>o("c:"+it.id,eqIcon(it)+it.name)).join(""));
-  return (opts.all?o("__all","كل مراكز الكلفة"):"")
-    +(prj.length?`<optgroup label="المشاريع">${prj.map(s=>o("s:"+s.id,s.name)).join("")}</optgroup>`:"")
-    +(gen?`<optgroup label="المصروفات العامة (المكتب والسيارات والمعدات)">${gen}</optgroup>`:"");
+  const old = sel && sel!=="__all" && !prj.some(s=>"s:"+s.id===sel) ? `<option value="${esc(sel)}" selected>${esc(ccName(co,sel))} (قديم)</option>` : "";
+  return (opts.all?o("__all","كل مراكز الكلفة"):"")+(opts.noGen?"":o("","المصروفات العامة"))
+    +(prj.length?`<optgroup label="المشاريع">${prj.map(s=>o("s:"+s.id,s.name)).join("")}</optgroup>`:"")+old;
 }
 function accOptions(co, root, sel){
-  const groups=accChildren(co,root); let h="";
-  for(const g of groups){ const lv=accLeaves(co,g.id); if(!accChildren(co,g.id).length){ h+=`<option value="${esc(g.id)}" ${sel===g.id?"selected":""}>${esc(g.name)}</option>`; continue; }
-    h+=`<optgroup label="${esc(g.name)}">${lv.map(a=>`<option value="${esc(a.id)}" ${sel===a.id?"selected":""}>${esc(accPath(co,a.id).slice(2).join(" › "))}</option>`).join("")}</optgroup>`; }
-  return h;
+  const ls=accLeaves(co,root).slice().sort((a,b)=>(+a.no||999)-(+b.no||999));
+  const old = sel && sel!=="__new" && !ls.some(a=>a.id===sel) ? `<option value="${esc(sel)}" selected>${esc(accLabel(co,sel))}</option>` : "";
+  return ls.map(a=>`<option value="${esc(a.id)}" ${sel===a.id?"selected":""}>${esc(accTxt(a))}</option>`).join("")+old+`<option value="__new">+ حساب جديد…</option>`;
+}
+/* حساب جديد من السند: يُحفظ برقمه تحت مجموعته (g) */
+async function accNewFrom(co, g, l){
+  const nm=(prompt("اسم الحساب الجديد في «"+(accById(co,g)||{}).name+"»:")||"").trim();
+  if(!nm){ l.acc=""; render(); return; }
+  const ex=accLeaves(co,g).find(a=>a.name===nm); if(ex){ l.acc=ex.id; render(); return; }
+  const id=newId("a"); const no=accNextNo(co,g);
+  if(await chartMut(co, ch=>{ ch.accts.push({id, name:nm, parent:g, no}); })){ l.acc=id; toast("أُضيف الحساب "+no+" · "+nm); } else l.acc="";
+  render();
 }
 /* ☰ ← الإعدادات ← «شجرة الحسابات» */
 function renderChart(){
   acctSub(); if(!S.acctLoaded) return '<div class="empty">جارٍ التحميل…</div>';
-  const co=entryCo(); const C=coById(co); const ch=chartOf(co); const used=chartUsed(co);
-  const row=(a)=>{ const d=accDepth(co,a.id); const kids=accChildren(co,a.id); const lock=CHART_LOCK.has(a.id);
-    return `<div style="display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid var(--line);padding-inline-start:${(d-1)*22}px">
-      <span style="flex:1;${d===1?"font-weight:700;font-size:16px":d===2?"font-weight:600":""}">${d>1?"└ ":""}${raw(a.name)}${used.acc.has(a.id)?' <span class="muted" style="font-size:12px">(مستعمل)</span>':""}</span>
-      ${d<3?`<button type="button" class="btn" data-chadd="${esc(a.id)}" style="padding:4px 10px">+ ${d===1?"مجموعة":"حساب"}</button>`:""}
-      ${d>1?`<button type="button" class="ic" data-chren="${esc(a.id)}" aria-label="تعديل الاسم">✎</button>`:""}
-      ${d>1 && !lock && !kids.length && !used.acc.has(a.id)?`<button type="button" class="ic" data-chdel="${esc(a.id)}" aria-label="حذف">✕</button>`:""}</div>`+kids.map(row).join(""); };
-  const ps=siteList().filter(s=>coOfSite(s.id)===co); const cars=carList().filter(it=>coOfCar(it.id)===co);
+  const co=entryCo(); const C=coById(co); const used=chartUsed(co);
+  const grp=(g,t)=>{ const ls=accLeaves(co,g).slice().sort((a,b)=>(+a.no||999)-(+b.no||999));
+    return `<div class="card"><h2>${t}</h2>${ls.map(a=>`<div style="display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="flex:1"><b>${esc(a.no||"")}</b> ${raw(a.name)}${used.acc.has(a.id)?' <span class="muted" style="font-size:12px">(مستعمل)</span>':""}</span><button type="button" class="ic" data-chren="${esc(a.id)}" aria-label="تعديل الاسم">✎</button>${!CHART_LOCK.has(a.id) && !used.acc.has(a.id)?`<button type="button" class="ic" data-chdel="${esc(a.id)}" aria-label="حذف">✕</button>`:""}</div>`).join("")||'<div class="muted">لا توجد حسابات بعد.</div>'}
+    <button type="button" class="btn" data-chadd="${g}" style="margin-top:8px">+ حساب</button></div>`; };
   return `<div class="row-tools">${companies().map(c=>`<button type="button" class="chipbtn" id="chCo_${c.id}" data-co="${c.id}" aria-pressed="${co===c.id}" style="${co===c.id?"background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700":""}">${esc(c.name)}</button>`).join("")}</div>
-  <div class="card"><h2>شجرة حسابات «${raw(C.name)}»</h2><p class="muted">أضف مجموعة أو حساباً متى احتجت، مثل حساب جديد تحت «المصروفات العامة» أو «مصروفات المشاريع». الحساب المستعمل في سندات لا يُحذف، لكن يمكن تعديل اسمه.</p>
-  ${ch.accts.filter(a=>!a.parent).map(row).join("")}</div>
-  <div class="card"><h2>مراكز الكلفة – «${raw(C.name)}»</h2>
-  <div class="muted" style="margin-bottom:6px">تلقائية: المشاريع والمواقع (${ps.length})${cars.length?` والسيارات (${cars.length})`:""} التي تتبع هذه الشركة. تُغيَّر من «الشركات والضريبة».</div>
-  ${ch.ccs.map(c=>`<div style="display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="flex:1">${raw(c.name)}${used.cc.has("k:"+c.id)?' <span class="muted" style="font-size:12px">(مستعمل)</span>':""}</span><button type="button" class="ic" data-ccren="${esc(c.id)}" aria-label="تعديل الاسم">✎</button>${used.cc.has("k:"+c.id)?"":`<button type="button" class="ic" data-ccdel="${esc(c.id)}" aria-label="حذف">✕</button>`}</div>`).join("")||'<div class="muted">لا توجد مراكز يدوية.</div>'}
-  <button type="button" class="btn" id="ccAdd" style="margin-top:8px">+ مركز كلفة (مثل: السكن، المستودع)</button></div>`;
+  <div class="card"><h2>حسابات «${raw(C.name)}»</h2><p class="muted">اكتب الحسابات التي تحتاجها، ويعطي البرنامج كل حساب رقماً: حسابات المشاريع 101 وما بعده، والحسابات العامة 201 وما بعده، والإيرادات 301 وما بعده. يمكن أيضاً إضافة حساب من السند نفسه («+ حساب جديد»). الحساب المستعمل في سندات لا يُحذف، ويمكن تعديل اسمه.</p>
+  <div class="muted">مركز الكلفة: المشاريع، أو «المصروفات العامة». حسابات المشاريع تظهر مع المشاريع، والحسابات العامة مع «المصروفات العامة».</div></div>
+  ${grp("exp_proj","حسابات المشاريع (1xx)")}${grp("exp_gen","الحسابات العامة (2xx)")}${grp("inc","الإيرادات (3xx)")}`;
 }
 function chartUsed(co){ const acc=new Set(), cc=new Set(); const d=acctData();
   for(const x of d.exp) if(coOfExp(x)===co){ acc.add(expAcc(x)); cc.add(expCc(x)); }
   for(const x of d.pays) if((x.co||coOfSite(x.site))===co){ acc.add(payAcc(x)); cc.add(payCc(x)); }
   return {acc, cc}; }
-async function chartMut(co, fn){ return acctMutate(D=>{ const all={...(D.chart||{})}; const cur=all[co]||{}; const ch={accts:[...((cur.accts)||CHART_DEF)].map(a=>({...a})), ccs:[...((cur.ccs)||[{id:"cc_home", name:"السكن"}])].map(c=>({...c}))}; if(fn(ch)===false) return false; all[co]=ch; D.chart=all; }); }
+async function chartMut(co, fn){ return acctMutate(D=>{ const all={...(D.chart||{})}; const cur=all[co]||{}; const ch={v:2, accts:[...((cur.v===2&&cur.accts)||CHART_DEF)].map(a=>({...a})), ccs:[]}; if(fn(ch)===false) return false; all[co]=ch; D.chart=all; }); }
 async function chartClick(t){
   const co=entryCo();
   if(/^chCo_/.test(t.id||"")){ S.acCo=t.dataset.co; render(); return; }
-  if(t.dataset.chadd){ const p=t.dataset.chadd; const d=accDepth(co,p); const nm=(prompt(d===1?"اسم المجموعة الجديدة تحت «"+accById(co,p).name+"»:":"اسم الحساب الجديد تحت «"+accById(co,p).name+"»:")||"").trim(); if(!nm) return;
-    if(accChildren(co,p).some(a=>a.name===nm)){ toast("هذا الاسم موجود."); return; }
-    if(await chartMut(co, ch=>{ ch.accts.push({id:newId("a"), name:nm, parent:p}); })) toast("أُضيف «"+nm+"»"); return; }
+  if(t.dataset.chadd){ const g=t.dataset.chadd; const nm=(prompt("اسم الحساب الجديد في «"+accById(co,g).name+"»:")||"").trim(); if(!nm) return;
+    if(accLeaves(co,g).some(a=>a.name===nm)){ toast("هذا الاسم موجود."); return; }
+    const no=accNextNo(co,g); if(await chartMut(co, ch=>{ ch.accts.push({id:newId("a"), name:nm, parent:g, no}); })) toast("أُضيف "+no+" · "+nm); return; }
   if(t.dataset.chren){ const id=t.dataset.chren; const a=accById(co,id); const nm=(prompt("الاسم الجديد:", a.name)||"").trim(); if(!nm || nm===a.name) return;
     if(await chartMut(co, ch=>{ ch.accts=ch.accts.map(x=>x.id===id?{...x, name:nm}:x); })) toast("حُفظ"); return; }
   if(t.dataset.chdel){ const id=t.dataset.chdel; const a=accById(co,id); if(!confirm("حذف الحساب «"+a.name+"»؟")) return;
@@ -1778,8 +1779,8 @@ function vLineHtml(co, kind, l, i, n, pl, vOn){
       hint=c?`قيمة العقد ${money(c.value)} · المدفوع ${money(c.paid)} · الباقي ${money(c.remain)}${c.due!=null?` · المستحق حسب الإنجاز ${money(c.due)}`:""}. تظهر الدفعة أيضاً في قسم المقاولين.`:"تظهر الدفعة أيضاً في قسم المقاولين، وتدخل تكلفة المشروع مرة واحدة.";
     } else {
       body=type+`<label class="f" style="flex:1;min-width:170px">الجهة<select ${F("payee")} data-raw><option value="">— بدون —</option>${pl.map(p=>`<option value="${esc(p.key)}" ${l.payee===p.key?"selected":""}>${esc(p.name)}${p.type==="station"?" ⛽":""}</option>`).join("")}<option value="__new">+ جهة جديدة…</option></select></label>
-        <label class="f" style="flex:1;min-width:200px">الحساب<select ${F("acc")} data-raw><option value="">اختر…</option>${accOptions(co,"exp",l.acc||"")}</select></label>
-        <label class="f" style="flex:1;min-width:180px">مركز الكلفة<select ${F("cc")} data-raw>${ccOptions(co, l.cc||"", {})}</select></label>${inv}${amt}${vat}${note}`;
+        <label class="f" style="flex:1;min-width:180px">مركز الكلفة<select ${F("cc")} data-raw>${ccOptions(co, l.cc||"", {})}</select></label>
+        <label class="f" style="flex:1;min-width:200px">الحساب<select ${F("acc")} data-raw><option value="">اختر…</option>${accOptions(co,(l.cc||"").startsWith("s:")?"exp_proj":"exp_gen",l.acc||"")}</select></label>${inv}${amt}${vat}${note}`;
     }
   }
   const tx=vlTax(l,co,kind);
@@ -1816,6 +1817,8 @@ document.addEventListener("change", ev=>{
   if(f==="payee"){ if(t.value==="__new"){ vNewPayee(l); return; } l.vat=!!vatFlags().payees[t.value]; render(); return; }
   if(f==="kid"){ const k=kById(l.kid); l.vat=!!(k && vatFlags().subc[k.cid]); render(); return; }
   if(f==="t"||f==="vendor"){ render(); return; }
+  if(f==="acc" && t.value==="__new"){ const co=D.co; accNewFrom(co, D.kind==="rv"?"inc":((l.cc||"").startsWith("s:")?"exp_proj":"exp_gen"), l); return; }
+  if(D.kind==="pv" && f==="cc"){ const g=(l.cc||"").startsWith("s:")?"exp_proj":"exp_gen"; if(l.acc && accGroup(D.co,l.acc)!==g) l.acc=""; render(); return; }
   if(D.kind==="rv" && f==="client"){ const cs=l.client?clientSites(l.client):[]; if(l.client && !cs.some(s=>l.cc==="s:"+s.id)) l.cc=cs.length===1?"s:"+cs[0].id:""; render(); return; }
   if(D.kind==="rv" && f==="cc"){ const c=(l.cc||"").startsWith("s:")?clientOfSite(l.cc.slice(2)):""; if(c && c!==l.client){ l.client=c; render(); return; } }
   vLiveTot();
@@ -1853,7 +1856,7 @@ async function saveVoucher(kind){
     if(kind==="rv"){ if(!l.acc){ toast(n+"اختر الحساب."); return; } if(!proj){ toast(n+"اختر المشروع."); return; } }
     else if(l.t==="sup"){ if(!l.vendor || !supVendor(l.vendor)){ toast(n+"اختر المورد."); return; } }
     else if(l.t==="sub"){ if(!l.kid || !kById(l.kid)){ toast(n+"اختر عقد المقاول."); return; } }
-    else { if(!l.acc){ toast(n+"اختر الحساب."); return; } if(accUnder(co,l.acc,"exp_proj") && !proj){ toast(n+"هذا الحساب يحتاج مشروعاً في «مركز الكلفة»."); return; } }
+    else { if(!l.acc){ toast(n+"اختر الحساب."); return; } if(l.acc==="__new"){ toast(n+"اختر الحساب."); return; } if(accGroup(co,l.acc)!==(proj?"exp_proj":"exp_gen")){ toast(n+(proj?"اختر حساباً من حسابات المشاريع.":"اختر حساباً من الحسابات العامة.")); return; } }
   }
   const ed=!!D.vid; const vid=D.vid||newId("v"); const total=L.reduce((a,l)=>a+(+l.amount||0),0);
   const res=await vchWrite(ed?vid:"", kind, co, (A,Sx,K)=>{
