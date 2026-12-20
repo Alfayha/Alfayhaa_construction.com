@@ -709,7 +709,7 @@ function canSeeProg(){ if(S.isOwner) return true; const r=roleOf(S.me); if(!r) r
 function myTabs(){ if(myRole()==="driver") return ["home"]; const t=tabsFor(myRole()).filter(k=>(k!=="progress" && k!=="moves") || (canSeeProg() && (k!=="moves" || projects().length))); if(canSeeLog() && !t.includes("log")) t.push("log"); return t.length ? ["home"].concat(t) : t; }
 function seeAll(){ return ["owner","full","supervisor","manager"].includes(myRole()); }
 /* لا تسجيل لأيام قادمة لأي أحد (20-12-2026)، والأيام الماضية لأصحاب الصلاحيات الكاملة فقط */
-function pastLocked(){ return S.date > todayStr() || (!canManage() && S.date < todayStr()); }
+function pastLocked(){ return (S.date > todayStr() && !S.isOwner) || (!canManage() && S.date < todayStr()); }
 const PAST_MSG_OLD="لا يمكن تعديل الأيام الماضية. التعديل لأصحاب الصلاحيات الكاملة فقط.";
 function lockMsg(){ return S.date > todayStr() ? "لا يمكن التسجيل لأيام قادمة. اختر تاريخ اليوم." : PAST_MSG_OLD; }
 async function takenWrite(date, patch){
@@ -1270,7 +1270,7 @@ function render(){
   try{ notifBadge(); }catch(e){}
 }
 
-function dateControl(){ return `<label class="f">التاريخ<input type="date" id="dateIn" value="${esc(S.date)}" max="${esc(todayStr())}"></label>`; }
+function dateControl(){ return `<label class="f">التاريخ<input type="date" id="dateIn" value="${esc(S.date)}" ${S.isOwner?"":`max="${esc(todayStr())}"`}></label>`; }
 
 function renderRecord(m){
   const ws=recordWorkers(), ss=allowedSites();
