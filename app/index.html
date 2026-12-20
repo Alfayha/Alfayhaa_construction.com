@@ -1623,17 +1623,18 @@ function expAcc(x){ return x.acc || kindToAcc(x); }
 function expCc(x){ return x.cc!=null ? x.cc : x.car ? "c:"+x.car : x.site ? "s:"+x.site : ""; }
 function payAcc(x){ return x.acc || "inc_pay"; }
 function payCc(x){ return x.cc!=null ? x.cc : x.site ? "s:"+x.site : ""; }
+function eqIcon(it){ return it && String(it.cat||"").trim()==="آليات" ? "🚗 " : "🛠️ "; }
 function ccName(co,key){ if(!key) return "عام (بدون مركز)"; const t=key.slice(0,1), id=key.slice(2);
-  if(t==="s") return locName(id); if(t==="c"){ const it=eqById(id); return "🚗 "+(it?it.name:"معدة محذوفة"); }
+  if(t==="s") return locName(id); if(t==="c"){ const it=eqById(id); return it ? eqIcon(it)+it.name : "معدة محذوفة"; }
   const c=chartOf(co).ccs.find(x=>x.id===id); return c?c.name:"مركز محذوف"; }
 function ccOptions(co, sel, opts){
   opts=opts||{}; const ps=siteList().filter(s=>coOfSite(s.id)===co); const cars=carList().filter(it=>coOfCar(it.id)===co); const cc=chartOf(co).ccs;
   const o=(v,t)=>`<option value="${esc(v)}" ${sel===v?"selected":""}>${esc(t)}</option>`;
-  return (opts.all?o("__all","كل مراكز الكلفة"):"")+(opts.noGen?"":o("","عام (بدون مركز)"))
-    +(ps.some(s=>s.project!==false)?`<optgroup label="المشاريع">${ps.filter(s=>s.project!==false).map(s=>o("s:"+s.id,s.name)).join("")}</optgroup>`:"")
-    +(opts.projOnly?"":(ps.some(s=>s.project===false)?`<optgroup label="المكتب ومواقع أخرى">${ps.filter(s=>s.project===false).map(s=>o("s:"+s.id,s.name)).join("")}</optgroup>`:"")
-    +(cc.length?`<optgroup label="مراكز أخرى">${cc.map(c=>o("k:"+c.id,c.name)).join("")}</optgroup>`:"")
-    +(cars.length?`<optgroup label="السيارات والمعدات">${cars.map(it=>o("c:"+it.id,"🚗 "+it.name)).join("")}</optgroup>`:""));
+  const prj=ps.filter(s=>s.project!==false), off=ps.filter(s=>s.project===false);
+  const gen=(opts.noGen?"":o("","عام (بدون مركز)"))+(opts.projOnly?"":off.map(s=>o("s:"+s.id,"🏢 "+s.name)).join("")+cc.map(c=>o("k:"+c.id,c.name)).join("")+cars.map(it=>o("c:"+it.id,eqIcon(it)+it.name)).join(""));
+  return (opts.all?o("__all","كل مراكز الكلفة"):"")
+    +(prj.length?`<optgroup label="المشاريع">${prj.map(s=>o("s:"+s.id,s.name)).join("")}</optgroup>`:"")
+    +(gen?`<optgroup label="المصروفات العامة (المكتب والسيارات والمعدات)">${gen}</optgroup>`:"");
 }
 function accOptions(co, root, sel){
   const groups=accChildren(co,root); let h="";
@@ -2057,7 +2058,7 @@ async function payeesClick(t){
 function payeeList(){ const out=supData().vendors.map(v=>({key:"sv:"+v.id, name:v.name, type:"vendor"})); for(const p of acctData().payees) out.push({key:"p:"+p.id, name:p.name, type:p.type||"other"}); return out.sort((a,b)=>a.name.localeCompare(b.name,"ar")); }
 function payeeName(k){ if(!k) return ""; const p=payeeList().find(x=>x.key===k); return p?p.name:"جهة محذوفة"; }
 function carList(){ return eqData().items.filter(it=>!isRent(it)); }
-function expOnTxt(x){ if(x.car){ const it=eqById(x.car); return "🚗 "+(it?it.name:"معدة محذوفة"); } return x.site ? locName(x.site) : "مصروفات عامة"; }
+function expOnTxt(x){ if(x.car){ const it=eqById(x.car); return it ? eqIcon(it)+it.name : "معدة محذوفة"; } return x.site ? locName(x.site) : "مصروفات عامة"; }
 /* مصروف عام للشركة = ليس على مشروع (عام، أو المكتب ومواقع غير المشاريع، أو سيارة) */
 function isGenExp(x){ if(x.car || !x.site) return true; const s=siteById(x.site); return !!(s && s.project===false); }
 function entryCo(){ const cs=companies(); return (cs.find(c=>c.id===S.acCo)||cs[0]).id; }
@@ -2065,7 +2066,7 @@ function expForm(fixedSite, co){
   co = co || (fixedSite ? coOfSite(fixedSite) : entryCo()); const C=coById(co);
   const ps=siteList().filter(s=>coOfSite(s.id)===co); const cars=carList().filter(it=>coOfCar(it.id)===co); const pl=payeeList();
   const on = fixedSite ? `<input type="hidden" id="exOn" value="s:${esc(fixedSite)}">` :
-    `<label class="f" style="flex:1;min-width:190px">على<select id="exOn" data-raw><option value="g:">مصروفات عامة – ${esc(C.name)}</option>${ps.some(s=>s.project!==false)?`<optgroup label="المشاريع">${ps.filter(s=>s.project!==false).map(s=>`<option value="s:${esc(s.id)}">${esc(s.name)}</option>`).join("")}</optgroup>`:""}${ps.some(s=>s.project===false)?`<optgroup label="المكتب ومواقع أخرى">${ps.filter(s=>s.project===false).map(s=>`<option value="s:${esc(s.id)}">${esc(s.name)}</option>`).join("")}</optgroup>`:""}${cars.length?`<optgroup label="السيارات والمعدات">${cars.map(it=>`<option value="c:${esc(it.id)}">🚗 ${esc(it.name)}</option>`).join("")}</optgroup>`:""}</select></label>`;
+    `<label class="f" style="flex:1;min-width:190px">على<select id="exOn" data-raw>${ps.some(s=>s.project!==false)?`<optgroup label="المشاريع">${ps.filter(s=>s.project!==false).map(s=>`<option value="s:${esc(s.id)}">${esc(s.name)}</option>`).join("")}</optgroup>`:""}<optgroup label="المصروفات العامة (المكتب والسيارات والمعدات)"><option value="g:" selected>عام – ${esc(C.name)}</option>${ps.filter(s=>s.project===false).map(s=>`<option value="s:${esc(s.id)}">🏢 ${esc(s.name)}</option>`).join("")}${cars.map(it=>`<option value="c:${esc(it.id)}">${eqIcon(it)}${esc(it.name)}</option>`).join("")}</optgroup></select></label>`;
   return `<div class="row-tools" style="align-items:flex-end;margin-top:8px">
     <label class="f" style="min-width:140px">التاريخ<input type="date" id="exDate" value="${todayStr()}"></label>
     <label class="f" style="min-width:120px">المبلغ (درهم)<input type="number" id="exAmt" min="0" step="any" inputmode="decimal"></label>
