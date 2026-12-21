@@ -1293,7 +1293,8 @@ function renderRecord(m){
   let done=[];
   // owner / full access: same, unless they open the full list with the written command
   if(!(canManage() && S.showAll)){ const isDone=r=>r.p===undefined && (r.rec || takenByOther(r.w.id)); done=rows.filter(isDone); rows=rows.filter(r=>!isDone(r)); }
-  const groups=[["مهندس","المهندسون"],["عامل","العمال"]];
+  done=done.filter(r=>r.w.job!=="سائق");
+  const groups=[["مهندس","المهندسون"],["سائق","السواق"],["عامل","العمال"]];
   const unmarkedCount = ws.filter(w=>w.job!=="سائق" && !mg[w.id] && !S.pending[w.id] && !takenByOther(w.id)).length;
   let html = `<div class="controls">${dateControl()}<label class="f">الموقع<select id="siteIn" data-raw>${ss.map(s=>`<option value="${esc(s)}" ${s===S.site?"selected":""}>${esc(s)}</option>`).join("")}</select></label></div>
   <div class="row-tools"><input type="search" id="searchIn" placeholder="ابحث بالاسم" value="${esc(S.search)}" aria-label="ابحث بالاسم">
@@ -1303,6 +1304,7 @@ function renderRecord(m){
   if(pastLocked()) html += `<div class="banner">${lockMsg()}</div>`;
   if(S.readOnly) html += `<div class="banner err">لا تملك صلاحية التسجيل. اطلب من صاحب التطبيق أن يشاركه معك بصلاحية «مساهم».</div>`;
   for(const [job,title] of groups){
+    if(job==="سائق"){ if(canManage()) html+=drvRecordGroup(S.date, q); continue; }
     const g=rows.filter(r=>(r.w.job||"عامل")===job);
     if(!g.length) continue;
     html += `<div class="group-title">${title} (${g.length})</div><div class="list">`+ g.map(({w,cur,p,rec})=>{
@@ -1320,7 +1322,7 @@ function renderRecord(m){
       <div class="seg" role="group" aria-label="${esc(w.name)}">${STATUSES.map(s=>`<button type="button" data-w="${esc(w.id)}" data-s="${s}" class="${cur===s?"on":""}" aria-pressed="${cur===s}" ${locked?'aria-disabled="true"':""}>${s}</button>`).join("")}</div></div>`;
     }).join("")+`</div>`;
   }
-  if(!rows.length) html += (done.length && !q) ? `<div class="card"><div class="empty" style="color:var(--s1);font-weight:700">✓ تم تسجيل كل العمال لهذا اليوم</div></div>` : `<div class="card"><div class="empty">لا توجد أسماء مطابقة.</div></div>`;
+  if(!rows.filter(r=>r.w.job!=="سائق").length) html += (done.length && !q) ? `<div class="card"><div class="empty" style="color:var(--s1);font-weight:700">✓ تم تسجيل كل العمال لهذا اليوم</div></div>` : `<div class="card"><div class="empty">لا توجد أسماء مطابقة.</div></div>`;
   if(done.length){
     // grouped by the site each worker was recorded at
     const bySite={};
@@ -4587,6 +4589,24 @@ function drvStatus(uid, date, list){
     return {...b, status:"شهري", kind:why, lateN:n};
   }
   return {...b, status:"شهري", kind:"ok"};
+}
+/* مجموعة «السواق» في التسجيل (لصاحب الشركة والصلاحيات الكاملة): للعرض فقط، الحالة من الحضور بالموقع */
+function drvRecordGroup(date, q){
+  const ds=workers().filter(w=>w.job==="سائق" && activeOn(w.id,date) && !onLeave(w.id,date) && (!q || w.name.includes(q))); if(!ds.length) return "";
+  const m=date.slice(0,7); gpsEnsureMonth(m); const list=S.gpsMonth[m]||[]; const H=hoursCfg();
+  const link=new Map(linkedDrivers().map(x=>[x.wid,x.uid]));
+  const rows=ds.map(w=>{
+    const uid=link.get(w.id); let st=null, l=[], pill="", c="var(--muted)";
+    if(lrqAt(w.id,date)){ pill="إجازة"; c="var(--s2)"; }
+    else if(!uid) pill="غير مربوط بحساب";
+    else { l=drvDayList(uid,date,list); st=H?drvStatus(uid,date,list):null;
+      if(st){ pill=GPS_KIND[st.kind]||st.status; c = st.status==="غائب" ? "var(--s3)" : st.kind==="ok"||st.kind==="excused" ? "var(--s1)" : "var(--s4)"; }
+      else if(date>todayStr()) pill="—"; else if(H && isOffDay(date,H)) pill=l.length?"يوم عطلة":"عطلة"; else pill=l.length?"حاضر":"لم يسجّل بعد"; }
+    const hrs=drvHours(l);
+    return `<div class="w locked"><div class="w-head"><span class="w-name">${raw(w.name)}</span><span class="pill" style="color:${c};border-color:currentColor">${esc(pill)}</span></div>
+      <div class="muted" style="line-height:1.8;font-size:14px">${l.length?drvTimeline(l):"لا توجد تسجيلات"}${hrs?`<br>ساعات العمل: ${esc(hrs)}`:""}</div></div>`;
+  });
+  return `<div class="group-title">السواق (${ds.length}) <span class="muted" style="font-weight:400;font-size:13px">· من الحضور بالموقع على هواتفهم، للعرض فقط</span></div><div class="list">${rows.join("")}</div>`;
 }
 function drvDayList(uid, date, list){ return list.filter(r=>r.uid===uid && r.date===date && !r.noCheckin && !r.visit).sort((a,b)=>atMs(a.at)-atMs(b.at)); }
 function drvTimeline(l){ return l.map(r=>`${r.out?"🏁 انصراف":r.arr?"➜ وصول":"✅ حضور"} ${esc(gpsTime(r.at))} «${raw(r.siteName||"")}»${r.reason?` <span class="muted" style="font-size:12px">(السبب: ${esc(r.reason)})</span>`:""}`).join("<br>"); }
