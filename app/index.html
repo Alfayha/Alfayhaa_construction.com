@@ -1839,7 +1839,8 @@ function vNavBar(co, kind){
   const A=(id,lab,on,back,dbl)=>`<button type="button" class="btn" id="${id}" ${on?"":"disabled"} title="${lab}" aria-label="${lab}" style="padding:7px 10px;min-width:42px;display:inline-flex;justify-content:center${on?"":";opacity:.4"}">${ch(back?rtl:!rtl, dbl)}</button>`;
   return `<div class="vnav" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${A("acNav_first","أول سند",hasPrev,true,true)}${A("acNav_prev","السند السابق",hasPrev,true,false)}
   <label style="display:inline-flex;align-items:center;gap:6px;font-weight:700">رقم <input type="text" id="vNavNo" inputmode="numeric" value="${vchNo(isNew?vchNext(co,kind):cur)}" style="width:86px;text-align:center;font-weight:700" aria-label="رقم السند، اكتب الرقم ثم Enter"></label>
-  ${A("acNav_next","السند التالي",hasNext,false,false)}${A("acNav_last","آخر سند",l.length>0 && (isNew || cur!==l[l.length-1].no),false,true)}<span style="flex:1"></span>${B("acNav_new","+ جديد",!isNew,true)}<span class="muted" style="font-size:13px">${l.length} سند</span></div>`;
+  ${A("acNav_next","السند التالي",hasNext,false,false)}${A("acNav_last","آخر سند",l.length>0 && (isNew || cur!==l[l.length-1].no),false,true)}
+  ${(()=>{ if(isNew) return '<span class="pill" style="margin-inline-start:6px">سند جديد</span>'; const x=l.find(y=>y.no===cur); const h=x&&vchHead(x.vid); return h?`<span class="muted" style="margin-inline-start:8px;font-size:14px">${esc(h.date)} · <b style="color:var(--ink)">${money(h.total)}</b> درهم · ${h.lines.length} سطر${S.acEdit?" · <b>تعديل</b>":""}</span>`:""; })()}<span style="flex:1"></span>${B("acNav_new","+ جديد",!isNew,true)}<span class="muted" style="font-size:13px">${l.length} سند</span></div>`;
 }
 function vNavGo(to){
   const co=entryCo(), kind=(S.acEntry==="pay"||S.acEntry==="rv")?"rv":"pv"; const l=vchList(co,kind), cur=vNavCur(co,kind); let x=null;
@@ -1862,6 +1863,9 @@ function voucherView(h){
 document.addEventListener("keydown", ev=>{
   const t=ev.target;
   if(ev.key==="Enter" && t && t.id==="vNavNo"){ ev.preventDefault(); vNavGo(t.value); return; }
+  /* PageUp = السند السابق، PageDown = التالي (في صفحة التسجيل، وبلا نافذة مفتوحة) */
+  if((ev.key==="PageUp"||ev.key==="PageDown") && !ev.ctrlKey && !ev.altKey && $("vNavNo") && S.tab==="acct" && ![...document.querySelectorAll("#bkDlg,#scanDlg,#scDlg,#viewer,#fbPwDlg")].some(d=>!d.hidden && d.style.display!=="none")){
+    const b=$(ev.key==="PageUp"?"acNav_prev":"acNav_next"); ev.preventDefault(); if(b && !b.disabled){ if(t && t.blur) t.blur(); vNavGo(ev.key==="PageUp"?"prev":"next"); } return; }
   if((ev.ctrlKey||ev.metaKey) && (ev.key==="s"||ev.key==="S"||ev.key==="س") && $("vForm")){ const b=$("acSavePv")||$("acSaveRv"); if(b){ ev.preventDefault(); if(t && t.blur) t.blur(); b.click(); } return; }
   /* Enter ينقل إلى الخانة التالية داخل السند */
   if(ev.key==="Enter" && !ev.shiftKey && !ev.ctrlKey && t && t.closest && t.closest("#vForm") && /INPUT|SELECT/.test(t.tagName)){
