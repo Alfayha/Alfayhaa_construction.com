@@ -1849,11 +1849,12 @@ document.addEventListener("change", ev=>{
   vLiveTot();
 });
 const arrOf = v => Array.isArray(v) ? v.map(x=>({...x})) : [];
-/* يكتب السند (أو يحذفه إذا lines = null) في acct/main وteam/supply وteam/subc دفعة واحدة */
+/* يكتب السند (أو يحذفه إذا lines = null) في acct/main وacct/sup وacct/subc دفعة واحدة */
 async function vchWrite(vid, kind, co, build, ev){
   if(S.vSaving) return false; S.vSaving=true;
   try{
-    const rA=S.db.doc("acct/main"), rS=S.db.doc("team/supply"), rK=S.db.doc("team/subc");
+    await privMigrate();
+    const rA=S.db.doc("acct/main"), rS=S.db.doc("acct/sup"), rK=S.db.doc("acct/subc");
     const [sA,sS,sK]=await Promise.all([rA.get(), rS.get(), rK.get()]);
     const a=sA.exists?sA.data():{}, s=sS.exists?sS.data():{}, k=sK.exists?sK.data():{};
     const A={...a, pays:arrOf(a.pays), exp:arrOf(a.exp), payees:arrOf(a.payees), vat:{...((a.vat&&typeof a.vat==="object")?a.vat:{})}, seq:{...(a.seq||{})}};
@@ -1866,7 +1867,7 @@ async function vchWrite(vid, kind, co, build, ev){
     b.set(rA, {...A, updatedAt:now});
     if(hadS || Sx.pays.some(r=>r.vid===(res.vid||vid))) b.set(rS, {...Sx, updatedAt:now});
     if(hadK || K.pays.some(r=>r.vid===(res.vid||vid))) b.set(rK, {...K, updatedAt:now});
-    await b.commit(); S.acct=A; S.supply=Sx; S.subc=K; if(ev) logEvent({...ev, no:res.no||ev.no});
+    await b.commit(); S.acct=A; S.supPriv=Sx; S.subc=K; if(ev) logEvent({...ev, no:res.no||ev.no});
     return res;
   }catch(e){ toast(e&&e.code==="permission_denied" ? "قاعدة البيانات رفضت الحفظ. أخبر Claude بهذه الرسالة." : "لم يُحفظ. تحقق من الإنترنت وحاول مرة أخرى."); return false; }
   finally{ S.vSaving=false; }
@@ -3426,7 +3427,7 @@ async function saveSc(){
   } else return;
   S.scSaving=true; $("scYes").disabled=true;
   try{
-    const ref=S.db.doc("team/subc"); const s=await ref.get(); const d=s.exists?s.data():{};
+    await privMigrate(); const ref=S.db.doc("acct/subc"); const s=await ref.get(); const d=s.exists?s.data():{};
     const D={list:(Array.isArray(d.list)?d.list:[]).map(x=>({...x})), contracts:(Array.isArray(d.contracts)?d.contracts:[]).map(x=>({...x})), pays:(Array.isArray(d.pays)?d.pays:[]).map(x=>({...x}))};
     if(fn(D)===false){ toast("تغيّرت البيانات. أعد المحاولة."); }
     else {
@@ -4114,15 +4115,37 @@ function xLogText(e){
 const SUP_MATS0=['رمل أسود','رمل أبيض','رودبيس','نقل مخلفات','حصى','تراب ردم'];
 const SUP_UNITS=['سيارة','م³','طن','عدد'];
 const SUP_DUE=30;
-function supData(){ const d=S.supply||{}; return {vendors:Array.isArray(d.vendors)?d.vendors:[], orders:Array.isArray(d.orders)?d.orders:[], pays:Array.isArray(d.pays)?d.pays:[]}; }
+/* الأسعار والدفعات في acct/sup = {prices:{orderId:{price,invNo,pBy,pAt}}, pays:[...]} (لا يقرؤه إلا صاحب الشركة والصلاحيات الكاملة)؛
+   team/supply يبقى للطلب والاعتماد والاستلام، والطلب المسعّر يحمل priced:true فقط. */
+const SUP_PF=['price','invNo','pBy','pAt'];
+function supJoin(t, p){ t=t||{}; p=p||{}; const P=(p.prices&&typeof p.prices==='object')?p.prices:{}; const A=x=>Array.isArray(x)?x:[];
+  const pays=A(p.pays).slice(); const have=new Set(pays.map(x=>x.id)); for(const x of A(t.pays)) if(!have.has(x.id)) pays.push(x);
+  return {vendors:A(t.vendors), orders:A(t.orders).map(o=>P[o.id]?{...o, ...P[o.id]}:o), pays}; }
+function supSplit(D, t, p){ const prices={}; const orders=D.orders.map(o=>{ const y={...o}; const pr={}; for(const k of SUP_PF){ if(y[k]!==undefined && y[k]!==null && y[k]!=='') pr[k]=y[k]; delete y[k]; } if(+pr.price>0){ prices[o.id]=pr; y.priced=true; } else delete y.priced; return y; });
+  const T={...(t||{}), vendors:D.vendors, orders}; delete T.pays; return {T, P:{...(p||{}), prices, pays:D.pays}}; }
+function supLegacy(t){ t=t||{}; return (Array.isArray(t.pays)&&t.pays.length>0) || (Array.isArray(t.orders)&&t.orders.some(o=>o && SUP_PF.some(k=>o[k]!==undefined))); }
+function supData(){ if(S._sdT===S.supply && S._sdP===S.supPriv && S._sd) return S._sd; S._sdT=S.supply; S._sdP=S.supPriv; return S._sd=supJoin(S.supply, S.supPriv); }
+/* نقل البيانات الحساسة من team/ إلى acct/ (مرة عند فتح صاحب الصلاحية، ويُعاد إن كتب جهاز بنسخة قديمة) */
+function privMigrate(){
+  if(!canManage() || !S.db) return Promise.resolve(); if(S._pmRun) return S._pmRun;
+  return S._pmRun=(async()=>{ try{
+    const A=x=>Array.isArray(x)?x:[]; const rTK=S.db.doc("team/subc"), rAK=S.db.doc("acct/subc"), rTS=S.db.doc("team/supply"), rAS=S.db.doc("acct/sup");
+    const [tk,ak,ts,as]=await Promise.all([rTK.get(), rAK.get(), rTS.get(), rAS.get()]); const b=S.db.doc("acct/main").firestore.batch(); let n=0; const now=Date.now();
+    if(tk.exists){ const o=tk.data()||{}, c=ak.exists?(ak.data()||{}):{}; const mg=k=>{ const l=A(c[k]).slice(); const have=new Set(l.map(x=>x.id)); for(const x of A(o[k])) if(!have.has(x.id)) l.push(x); return l; };
+      b.set(rAK, {...c, list:mg("list"), contracts:mg("contracts"), pays:mg("pays"), updatedAt:now}); b.delete(rTK); n++; }
+    if(ts.exists && supLegacy(ts.data())){ const t=ts.data(), p=as.exists?(as.data()||{}):{}; const {T,P}=supSplit(supJoin(t,p), t, p); b.set(rAS, {...P, updatedAt:now}); b.set(rTS, {...T, updatedAt:now}); n++; }
+    if(n) await b.commit();
+    S.privOk=true;
+  }catch(e){ S.privErr=true; } finally{ S._pmRun=null; softRender(); } })();
+}
 function supVendor(id){ return supData().vendors.find(v=>v.id===id); }
 function supVName(id){ return (supVendor(id)||{}).name||'مورد محذوف'; }
 function canSupReq(){ return canManage() || ['engineer','site','supervisor'].includes(myRole()); }
-function canSupPrice(){ return canManage() || myRole()==='manager'; }
+function canSupPrice(){ return canManage(); }
 function supQty(o){ const q=o.rec&&o.rec.qty; return +(q!=null&&q!==''?q:o.qty)||0; }
 function supDate(o){ return (o.rec&&o.rec.date)||o.date||''; }
-function supPriced(o){ return o.status==='received' && +o.price>0; }
-function supTotal(o){ return supPriced(o) ? supQty(o)*(+o.price) : 0; }
+function supPriced(o){ return o.status==='received' && (+o.price>0 || o.priced===true); }
+function supTotal(o){ return supPriced(o) && +o.price>0 ? supQty(o)*(+o.price) : 0; }
 /* payment is due on the first day of the month after the delivery month */
 function supDueDate(o){ const d=o.rec&&o.rec.date; if(!d || d.length<10) return ''; const y=+d.slice(0,4), m=+d.slice(5,7); return (m===12?`${y+1}-01`:`${y}-${String(m+1).padStart(2,'0')}`)+'-01'; }
 function supState(o){
@@ -4285,9 +4308,13 @@ function openSup(kind, id){
   const f=$('scBody').querySelector('select,input:not([hidden])'); if(f && f.type!=='file') f.focus();
 }
 async function supWrite(fn){
-  const ref=S.db.doc('team/supply'); const s=await ref.get(); const d=s.exists?s.data():{};
-  const D={vendors:(Array.isArray(d.vendors)?d.vendors:[]).map(x=>({...x})), orders:(Array.isArray(d.orders)?d.orders:[]).map(x=>JSON.parse(JSON.stringify(x))), pays:(Array.isArray(d.pays)?d.pays:[]).map(x=>({...x}))};
-  const r=fn(D); if(r===false) return false; await ref.set({...D, updatedAt:Date.now()}); S.supply=D; return true;
+  const adm=canManage(); if(adm) await privMigrate();
+  const ref=S.db.doc('team/supply'), rP=S.db.doc('acct/sup'); const [s,sp]=await Promise.all([ref.get(), adm?rP.get():Promise.resolve(null)]); const d=s.exists?s.data():{}; const p=(sp&&sp.exists)?sp.data():{};
+  const J=supJoin(d, adm?p:{});
+  const D={vendors:J.vendors.map(x=>({...x})), orders:J.orders.map(x=>JSON.parse(JSON.stringify(x))), pays:J.pays.map(x=>({...x}))};
+  const r=fn(D); if(r===false) return false; const now=Date.now();
+  if(!adm){ const T={...d, vendors:D.vendors, orders:D.orders, updatedAt:now}; if(Array.isArray(d.pays)) T.pays=D.pays; await ref.set(T); S.supply=T; return true; }
+  const {T,P}=supSplit(D, d, p); const b=ref.firestore.batch(); b.set(ref, {...T, updatedAt:now}); b.set(rP, {...P, updatedAt:now}); await b.commit(); S.supply=T; S.supPriv=P; return true;
 }
 async function saveSup(){
   const F=S.supForm; if(!F || S.scSaving) return; const V=scVal, now=Date.now(); let fn, ev=null, msg='تم الحفظ';
@@ -4985,7 +5012,7 @@ render();
     err=>{ lists.old=null; pick(); });
   S.db.doc("team/extra").onSnapshot(snap=>{ S.extra=snap.exists?snap.data():{}; S.extraLoaded=true; if(!S.xForm) softRender(); }, ()=>{ S.extraLoaded=true; });
   S.db.doc("team/stock").onSnapshot(snap=>{ S.stock=snap.exists?snap.data():{}; softRender(); }, ()=>{});
-  S.db.doc("team/supply").onSnapshot(snap=>{ S.supply=snap.exists?snap.data():{}; S.supLoaded=true; loadProfiles(); softRender(); }, ()=>{ S.supLoaded=true; });
+  S.db.doc("team/supply").onSnapshot(snap=>{ S.supply=snap.exists?snap.data():{}; S.supLoaded=true; if(S.rolesLoaded && canManage() && supLegacy(S.supply)) privMigrate(); loadProfiles(); softRender(); }, ()=>{ S.supLoaded=true; });
   S.db.doc("team/equip").onSnapshot(snap=>{ S.equip=snap.exists?snap.data():{}; S.equipLoaded=true; loadProfiles(); if(!S.eqForm) softRender(); }, ()=>{ S.equipLoaded=true; });
   S.db.doc("team/docs").onSnapshot(snap=>{ S.docs=snap.exists?snap.data():{w:{}}; softRender(); }, ()=>{});
   S.db.doc("team/ended").onSnapshot(snap=>{ S.ended=snap.exists?snap.data():{w:{}}; softRender(); }, ()=>{});
@@ -4997,7 +5024,9 @@ render();
     if(!snap.metadata.fromCache || snap.exists) S.rolesLoaded=true;
     if(canManage() && !S.subs.pay){
       S.subs.pay=S.db.doc("box/pay").onSnapshot(snap=>{ S.pay=snap.exists?snap.data():{rates:{}}; if(!snap.metadata.fromCache) S.payLoaded=true; maybeFreeze(); if(!S.payEdit) render(); }, ()=>{ delete S.subs.pay; });
-      S.subs.subc=S.db.doc("team/subc").onSnapshot(snap=>{ S.subc=snap.exists?snap.data():{}; S.subcLoaded=true; if(!S.scForm) softRender(); }, ()=>{ S.subcLoaded=true; delete S.subs.subc; });
+      privMigrate();
+      S.subs.subc=S.db.doc("acct/subc").onSnapshot(snap=>{ S.subc=snap.exists?snap.data():{}; S.subcLoaded=true; if(!S.scForm) softRender(); }, ()=>{ S.subcLoaded=true; delete S.subs.subc; });
+      S.subs.supPriv=S.db.doc("acct/sup").onSnapshot(snap=>{ S.supPriv=snap.exists?snap.data():{}; softRender(); }, ()=>{ delete S.subs.supPriv; });
       S.subs.payHist=S.db.doc("box/payhist").onSnapshot(snap=>{ S.payHist=snap.exists?snap.data():{m:{}}; if(!snap.metadata.fromCache) S.payHistLoaded=true; maybeFreeze(); if(!S.payEdit) softRender(); }, ()=>{ delete S.subs.payHist; });
     }
     if((canManage() || canSeeLog()) && !S.subs.people){
