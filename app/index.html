@@ -1877,8 +1877,8 @@ function vAttHtml(l, i){
   return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
     ${a.map((id,j)=>`<span style="position:relative;display:inline-block"><button type="button" class="thumb" data-vph="${esc(id)}" aria-label="عرض الفاتورة" style="width:56px;height:56px"><img src="${photoUrl(id)}" alt=""></button><button type="button" class="ic" id="acVAttDel_${i}_${j}" data-i="${i}" data-j="${j}" aria-label="إزالة الصورة" style="position:absolute;top:-8px;inset-inline-end:-8px;background:var(--surface,#fff);border:1px solid var(--line);border-radius:50%;width:22px;height:22px;font-size:11px;line-height:1">✕</button></span>`).join("")}
     ${busy?'<span class="muted">جارٍ رفع الصورة…</span>':""}
-    ${room?`<button type="button" class="btn" id="acVAtt_${i}" data-i="${i}" style="padding:6px 12px" ${busy?"disabled":""}>📎 ${IS_DESK?"إرفاق فاتورة":"صورة الفاتورة"}</button>${scan?`<button type="button" class="btn" id="acVScan_${i}" data-i="${i}" style="padding:6px 12px" ${busy?"disabled":""}>📠 من السكنر</button>`:""}`:""}
-    ${i===0&&!a.length&&IS_DESK?'<span class="muted" style="font-size:12px">اختياري · يمكن سحب الصورة وإفلاتها هنا</span>':""}</div>${i===0?'<input type="file" id="vAttFile" accept="image/*" multiple hidden>':""}`;
+    ${room?`${IS_DESK?"":`<button type="button" class="btn solid" id="acVCam_${i}" data-i="${i}" style="padding:6px 12px" ${busy?"disabled":""}>📷 تصوير الفاتورة</button>`}<button type="button" class="btn" id="acVAtt_${i}" data-i="${i}" style="padding:6px 12px" ${busy?"disabled":""}>📎 ${IS_DESK?"إرفاق فاتورة":"من الصور"}</button>${scan?`<button type="button" class="btn" id="acVScan_${i}" data-i="${i}" style="padding:6px 12px" ${busy?"disabled":""}>📠 من السكنر</button>`:""}`:""}
+    ${i===0&&!a.length&&IS_DESK?'<span class="muted" style="font-size:12px">اختياري · يمكن سحب الصورة وإفلاتها هنا</span>':""}</div>${i===0?'<input type="file" id="vAttFile" accept="image/*" multiple hidden><input type="file" id="vAttCam" accept="image/*" capture="environment" hidden>':""}`;
 }
 async function vAttAdd(i, files){
   const D=S.vD; const l=D&&D.lines[i]; if(!l || !S.assets) return; l.atts=vAtts(l);
@@ -1891,7 +1891,7 @@ async function vAttAdd(i, files){
   }
   S.vAttBusy=null; render();
 }
-document.addEventListener("change", ev=>{ const t=ev.target; if(t && t.id==="vAttFile" && t.files && t.files.length){ const i=S.vAttLine||0; vAttAdd(i, [...t.files]); } });
+document.addEventListener("change", ev=>{ const t=ev.target; if(t && (t.id==="vAttFile"||t.id==="vAttCam") && t.files && t.files.length){ const i=S.vAttLine||0; vAttAdd(i, [...t.files]); } });
 document.addEventListener("dragover", ev=>{ const z=ev.target.closest && ev.target.closest("[data-vdrop]"); if(z && ev.dataTransfer && [...ev.dataTransfer.types].includes("Files")){ ev.preventDefault(); z.style.outline="2px dashed var(--accent)"; } });
 document.addEventListener("dragleave", ev=>{ const z=ev.target.closest && ev.target.closest("[data-vdrop]"); if(z && !z.contains(ev.relatedTarget)) z.style.outline=""; });
 document.addEventListener("drop", ev=>{ const z=ev.target.closest && ev.target.closest("[data-vdrop]"); if(!z || !ev.dataTransfer || !ev.dataTransfer.files.length) return; ev.preventDefault(); z.style.outline=""; vAttAdd(+z.dataset.vdrop, [...ev.dataTransfer.files]); });
@@ -2475,6 +2475,7 @@ async function acctClick(t){
     S.vchPrint={vid:t.dataset.vid, atts:true}; exportPdf("voucher"); return true; }
   if(/^acPrint_/.test(t.id||"")){ S.vchPrint={vid:t.dataset.vid}; exportPdf("voucher"); return true; }
   if(/^acVAttDel_/.test(t.id||"")){ const D=S.vD; const l=D&&D.lines[+t.dataset.i]; if(!l) return true; const id=vAtts(l)[+t.dataset.j]; l.atts=vAtts(l).filter((x,j)=>j!==+t.dataset.j); if(id && !D.vid){ try{ S.assets.delete(id); }catch(e){} } render(); return true; }
+  if(/^acVCam_/.test(t.id||"")){ S.vAttLine=+t.dataset.i; const f=$("vAttCam"); if(f){ f.value=""; f.click(); } return true; }
   if(/^acVAtt_/.test(t.id||"")){ S.vAttLine=+t.dataset.i; const f=$("vAttFile"); if(f){ f.value=""; f.click(); } return true; }
   if(/^acVScan_/.test(t.id||"")){ scOpen(+t.dataset.i, false); return true; }
   if(t.id==="acPreExp"||t.id==="acPreRv"){ const id=S.acctSel; S.acCo=coOfSite(id); S.acPick=S.acCo; S.acPre={cc:"s:"+id, acc:t.id==="acPreRv"?"inc_pay":""}; S.vD=null; S.acEdit=null; S.acView="entry"; S.acEntry=t.id==="acPreRv"?"rv":"pv"; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
