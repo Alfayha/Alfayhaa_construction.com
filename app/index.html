@@ -324,7 +324,7 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
 #bkDlg{position:fixed;inset:0;z-index:9997;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
 #bkDlg .card{width:100%;max-width:400px;background:var(--surface,#fff);color:var(--ink,#222);border-radius:14px;padding:22px 20px}
 #bkDlg p{font-size:18px;line-height:1.7;margin:0 0 14px}
-#bkDlg .acts{display:flex;gap:10px;justify-content:flex-start}
+#bkDlg .acts{display:flex;gap:10px;justify-content:flex-start;flex-wrap:wrap}
 #bkDlg button{flex:1;padding:12px;font-size:16px;border:0;border-radius:8px;background:#1F3A6B;color:#fff;font-family:inherit;cursor:pointer}
 #bkDlg button.sec{background:#eee;color:#333}
 #bkDlg button:disabled{opacity:.6}
@@ -1137,7 +1137,7 @@ function notifBadge(){ const n=notifList().filter(i=>i.lvl>0).length; document.q
 /* ---------- القائمة الجانبية ☰ ---------- */
 const BAR_ORDER=["home","record","today","progress","sup","extra"];
 function barTabs(keys){ return BAR_ORDER.filter(k=>keys.includes(k)).slice(0,5); }
-function extraTabs(){ const l=[]; if(S.roleKnown && myRole()!=="pending") l.push("notif"); if(lrqCanRequest()) l.push("leave"); if(S.roleKnown && canManage()) l.push("acct","chart","payees","vatset","hours"); if(S.isOwner) l.push("backup"); return l; }
+function extraTabs(){ const l=[]; if(S.roleKnown && myRole()!=="pending") l.push("notif"); if(lrqCanRequest()) l.push("leave"); if(S.roleKnown && canManage()) l.push("acct","chart","payees","vatset","hours"); if(S.isOwner || hdCan()) l.push("backup"); return l; }
 const DW_ICONS={
   hours:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
   backup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v4h16v-4"/></svg>',
@@ -1256,7 +1256,7 @@ function render(){
   else if(S.tab==="payees") m.innerHTML=renderPayees();
   else if(S.tab==="notif") m.innerHTML=renderNotif();
   else if(S.tab==="leave") m.innerHTML=renderLeaveReq();
-  else if(S.tab==="backup") m.innerHTML=backupSection();
+  else if(S.tab==="backup") m.innerHTML=hdSection()+backupSection();
   else renderSettings(m);
   // previous / next section buttons at the bottom of every page
   const keys=myTabs(); const k=keys.indexOf(S.tab);
@@ -2442,6 +2442,8 @@ function describe(e){
   if(e.k==="site") return `${e.action==="delete"?"حذف الموقع":e.action==="add"?"أضاف الموقع":e.action==="done"?"سجّل تسليم المشروع":e.action==="reopen"?"أعاد فتح المشروع":"عدّل الموقع"} ${raw(e.site||"")}${e.date?` · ${esc(e.date)}`:""}`;
   if(e.k==="acct"){ const L={pv:"سجّل سند صرف","edit-pv":"عدّل سند صرف","del-pv":"حذف سند صرف",rv:"سجّل سند قبض","edit-rv":"عدّل سند قبض","del-rv":"حذف سند قبض",exp:"سجّل مصروفاً",pay:"سجّل دفعة عميل",contract:"حفظ قيمة عقد",open:"عدّل الأرصدة الافتتاحية"};
     return `${L[e.a]||"عدّل الحسابات"}${e.no?` رقم ${esc(vchNo(e.no))}`:""}${e.co?` · ${raw(e.co)}`:""}${e.site?` · ${raw(e.site)}`:""}${e.amount?` · ${money(e.amount)} درهم`:""}${e.acc?` · ${esc(e.acc)}`:""}${e.note?`<div class="muted" style="margin-top:4px">${esc(e.note)}</div>`:""}`; }
+  if(e.k==="backup") return `أخذ نسخة احتياطية${e.hd?` على الهارد (${esc(e.hd)})`:""}${e.n?` · ${esc(e.n)} سجلاً`:""}`;
+  if(e.k==="restore") return `استعاد نسخة احتياطية${e.n?` · ${esc(e.n)} سجلاً`:""}`;
   if(e.k==="subc") return scLogText(e);
   if(e.k==="equip") return eqLogText(e);
   if(e.k==="sup") return supLogText(e);
@@ -4875,6 +4877,71 @@ document.addEventListener("click", async ev=>{
     S.bkBusy=false; t.disabled=false; return;
   }
 });
+
+/* ---------- النسخ على الهارد (الكمبيوتر فقط: Chrome / Edge) ----------
+   صاحب الشركة وصاحب الصلاحيات الكاملة: عند فتح البرنامج وعند «خروج» سؤال «تريد الحفظ؟»؛ المجلد يُختار مرة ويُحفظ في IndexedDB لهذا المتصفح.
+   الملف alfayha-hd-التاريخ_الوقت[-full].json بنفس صيغة النسخة الاحتياطية (يُستعاد من «استعادة»). مرة في الأسبوع مع الصور (-full). يُبقي 60 عادية و8 كاملة. */
+const HD_KEEP=60, HD_KEEP_FULL=8;
+function hdCan(){ return !!window.showDirectoryPicker && !!window.indexedDB && !/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent||"") && !!S.db && S.roleKnown && (S.isOwner || myRole()==="full"); }
+function hdIdb(mode, fn){ return new Promise((res,rej)=>{ const o=indexedDB.open("alfHd",1); o.onupgradeneeded=()=>o.result.createObjectStore("kv"); o.onerror=()=>rej(o.error);
+  o.onsuccess=()=>{ const tx=o.result.transaction("kv",mode); const r=fn(tx.objectStore("kv")); tx.oncomplete=()=>{ o.result.close(); res(r&&r.result); }; tx.onerror=()=>rej(tx.error); }; }); }
+function hdInfo(){ try{ return JSON.parse(localStorage.getItem("hdInfo")||"{}")||{}; }catch(e){ return {}; } }
+async function hdDir(pick){
+  let h=null; if(!pick){ try{ h=await hdIdb("readonly", st=>st.get("dir")); }catch(e){} }
+  if(!h){ h=await window.showDirectoryPicker({id:"alfayha-bk", mode:"readwrite"}); try{ await hdIdb("readwrite", st=>st.put(h,"dir")); }catch(e){} }
+  const q={mode:"readwrite"}; let pm=h.queryPermission?await h.queryPermission(q):"granted"; if(pm!=="granted" && h.requestPermission) pm=await h.requestPermission(q);
+  if(pm!=="granted"){ const e=new Error("perm"); e.name="NotAllowedError"; throw e; }
+  return h;
+}
+async function hdSave(pick, say){
+  const h=await hdDir(pick); const files=[]; for await (const [n,e] of h.entries()){ if(e.kind==="file" && /^alfayha-hd-\d{4}-\d\d-\d\d_\d{4}(-full)?\.json$/.test(n)) files.push(n); }
+  const today=todayStr(); const wk=new Date(Date.now()-7*864e5).toLocaleDateString("en-CA",{timeZone:TZ});
+  const full=!files.some(n=>/-full\.json$/.test(n) && n.slice(11,21)>wk);
+  const data=await window.__backup(full, say); const n=Object.keys(data.docs).length; const txt=JSON.stringify(data);
+  const hm=new Date().toLocaleTimeString("en-GB",{timeZone:TZ,hour:"2-digit",minute:"2-digit"}).replace(":","");
+  const name="alfayha-hd-"+today+"_"+hm+(full?"-full":"")+".json";
+  const fh=await h.getFileHandle(name,{create:true}); const w=await fh.createWritable(); await w.write(txt); await w.close();
+  files.push(name); files.sort(); const fu=files.filter(x=>/-full\.json$/.test(x)), no=files.filter(x=>!/-full\.json$/.test(x));
+  for(const x of no.slice(0,Math.max(0,no.length-HD_KEEP)).concat(fu.slice(0,Math.max(0,fu.length-HD_KEEP_FULL)))){ try{ await h.removeEntry(x); }catch(e){} }
+  const kb=Math.max(1,Math.round(new Blob([txt]).size/1024)); try{ localStorage.setItem("hdInfo", JSON.stringify({at:Date.now(), dir:h.name, name, n, kb})); }catch(e){}
+  if(S.isOwner) bkMark(); logEvent({k:"backup", n, hd:h.name});
+  return {n, kb, name, dir:h.name, full};
+}
+/* after: يُنفَّذ بعد الحفظ أو عند «بلا حفظ» (للخروج) */
+function hdRun(pick, after){
+  if(S.hdBusy) return; S.hdBusy=true;
+  const say=m=>{ const e=$("bkDlgTxt"); if(e) e.textContent="جارٍ حفظ النسخة على الهارد… "+m; };
+  bkDlgShow("جارٍ حفظ النسخة على الهارد… لا تغلق الصفحة.",[{t:"انتظر…", off:true, f:()=>{}}]);
+  hdSave(pick, say).then(r=>{ S.hdBusy=false;
+    if(after){ bkDlgClose(); toast("✓ حُفظت النسخة على الهارد"); after(); return; }
+    bkDlgShow("✓ حُفظت النسخة في المجلد «"+r.dir+"»: "+r.n+" سجلاً، "+r.kb+" كيلوبايت"+(r.full?" (مع الصور)":"")+".",[{t:"تم", f:()=>{ bkDlgClose(); if(S.tab==="backup") render(); }}]);
+  }).catch(e=>{ S.hdBusy=false; const nm=(e&&e.name)||"";
+    if(nm==="AbortError"){ bkDlgClose(); if(after) hdOutAsk(after); return; }
+    const msg = nm==="NotFoundError" ? "لم أجد مجلد النسخ. هل الهارد موصول بالكمبيوتر؟" : nm==="NotAllowedError"||nm==="SecurityError" ? "المتصفح لم يسمح بالكتابة في المجلد. اضغط «حاول مرة أخرى» ثم «سماح» (Allow)." : "تعذّر الحفظ على الهارد: "+((e&&e.message)||e);
+    bkDlgShow(msg,[{t:"حاول مرة أخرى", f:()=>hdRun(false, after)},{t:"اختيار مجلد آخر", sec:true, f:()=>hdRun(true, after)},{t:after?"خروج بلا حفظ":"إلغاء", sec:true, f:()=>{ bkDlgClose(); if(after) after(); }}]);
+  });
+}
+function hdAskOpen(){
+  if(!hdCan() || S.hdBusy) return; try{ if(sessionStorage.getItem("hdAsked")) return; sessionStorage.setItem("hdAsked","1"); }catch(e){}
+  const d=$("bkDlg"); if(d && !d.hidden) return; const I=hdInfo();
+  bkDlgShow(I.dir ? "هل تريد حفظ نسخة احتياطية على الهارد؟ (المجلد: "+I.dir+")" : "هل تريد حفظ نسخة احتياطية على الهارد؟ في أول مرة تختار المجلد على الهارد، ثم تضغط «سماح» (Allow).",
+    [{t:"نعم", f:()=>hdRun(false)},{t:"لا", sec:true, f:bkDlgClose}]);
+}
+function hdOutAsk(out){
+  bkDlgShow("هل تريد حفظ نسخة احتياطية على الهارد قبل الخروج؟",[{t:"نعم، احفظ ثم اخرج", f:()=>hdRun(false, out)},{t:"خروج بلا حفظ", sec:true, f:()=>{ bkDlgClose(); out(); }},{t:"إلغاء", sec:true, f:bkDlgClose}]);
+}
+document.addEventListener("click", ev=>{
+  const b=ev.target.closest && ev.target.closest("#fbOut2,#fbOut"); if(!b || S.hdOut || !hdCan()) return;
+  ev.preventDefault(); ev.stopPropagation(); hdOutAsk(()=>{ S.hdOut=true; try{ sessionStorage.removeItem("hdAsked"); }catch(e){} try{ firebase.auth().signOut(); }catch(e){ b.click(); } });
+}, true);
+function hdSection(){
+  if(!hdCan()) return ""; const I=hdInfo();
+  return `<div class="card" style="margin-top:8px"><h2>النسخ على الهارد (هذا الكمبيوتر)</h2>
+  <p class="muted">عند فتح البرنامج وعند «خروج» يسألك البرنامج: تريد الحفظ؟ الملف يُحفظ في المجلد الذي اخترته على الهارد، ويُستعاد من «استعادة من نسخة احتياطية». فيه الرواتب والحسابات وغير مشفّر، فاحفظ الهارد في مكان مقفل.</p>
+  <div class="muted">المجلد: <b>${I.dir?esc(I.dir):"لم يُختر بعد"}</b>${I.at?` · آخر حفظ: ${esc(new Date(I.at).toLocaleString("ar-AE-u-nu-latn",{timeZone:TZ,dateStyle:"medium",timeStyle:"short"}))} (${esc(I.n)} سجلاً، ${esc(I.kb)} كيلوبايت)`:""}</div>
+  <div class="row-tools" style="margin-top:8px"><button type="button" class="btn solid" id="hdNow">حفظ على الهارد الآن</button><button type="button" class="btn" id="hdPick">${I.dir?"تغيير المجلد":"اختيار المجلد"}</button></div></div>`;
+}
+document.addEventListener("click", ev=>{ const t=ev.target.closest && ev.target.closest("#hdNow,#hdPick"); if(!t || !hdCan()) return; hdRun(t.id==="hdPick"); });
 /* ---------- تذكير النسخ الاحتياطي + الحفظ على جوجل درايف ---------- */
 const BK_DAYS=7;
 function bkMark(){ S.bkLast=Date.now(); try{ S.db.doc("config/backup").set({at:S.bkLast, by:S.me||""},{merge:true}); }catch(e){} }
@@ -4940,6 +5007,7 @@ async function bkRemind(){
   try{ const sn=await S.db.doc("config/backup").get(); S.bkLast = sn.exists ? (sn.data().at||0) : 0; bkAutoRead(sn); }catch(e){ return; }
   let asked=""; try{ asked=localStorage.getItem("bkAsk")||""; }catch(e){}
   if(asked===todayStr()) return;
+  if(hdCan()) return; /* على الكمبيوتر: سؤال النسخ على الهارد يكفي */
   if(Date.now()-(S.bkLast||0) < BK_DAYS*864e5) return;
   setTimeout(()=>bkDlgOpen(false), 2500);
 }
@@ -5013,6 +5081,7 @@ render();
   S.roleKnown=true;
   if(!S.db){ render(); return; }
   bkRemind();
+  { let k=0; const iv=setInterval(()=>{ k++; if(S.rolesLoaded || k>8){ clearInterval(iv); hdAskOpen(); } }, 1500); }
   const timer=setTimeout(()=>{ if(!S.configLoaded) setBanner("تعذّر تحميل القوائم حتى الآن. تأكد من الاتصال بالإنترنت.",true); },10000);
   // Lists live in team/main (editable by full-access users); config/main is the original copy, used until team/main exists.
   const lists={team:undefined, old:undefined};
