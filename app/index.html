@@ -1834,9 +1834,12 @@ function vNavCur(co, kind){
 function vNavBar(co, kind){
   const l=vchList(co,kind), cur=vNavCur(co,kind), isNew=!cur; const hasPrev=isNew?l.length>0:l.some(x=>x.no<cur), hasNext=!isNew;
   const B=(id,t,on,solid)=>`<button type="button" class="btn${solid?" solid":""}" id="${id}" ${on?"":"disabled"} style="padding:6px 12px">${t}</button>`;
-  return `<div class="vnav" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${B("acNav_first","الأول",hasPrev)}${B("acNav_prev","السابق",hasPrev)}
+  /* أسهم مرسومة (لا تنقلب مع اتجاه الكتابة): في الصفحة العربية الأول والسابق إلى اليمين، التالي والأخير إلى اليسار */
+  const rtl=LANG!=="en"; const ch=(right,dbl)=>{ const p=right?(dbl?"M6 5l7 7-7 7M13 5l7 7-7 7":"M9 5l7 7-7 7"):(dbl?"M18 5l-7 7 7 7M11 5l-7 7 7 7":"M15 5l-7 7 7 7"); return `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;pointer-events:none"><path d="${p}"/></svg>`; };
+  const A=(id,lab,on,back,dbl)=>`<button type="button" class="btn" id="${id}" ${on?"":"disabled"} title="${lab}" aria-label="${lab}" style="padding:7px 10px;min-width:42px;display:inline-flex;justify-content:center${on?"":";opacity:.4"}">${ch(back?rtl:!rtl, dbl)}</button>`;
+  return `<div class="vnav" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${A("acNav_first","أول سند",hasPrev,true,true)}${A("acNav_prev","السند السابق",hasPrev,true,false)}
   <label style="display:inline-flex;align-items:center;gap:6px;font-weight:700">رقم <input type="text" id="vNavNo" inputmode="numeric" value="${vchNo(isNew?vchNext(co,kind):cur)}" style="width:86px;text-align:center;font-weight:700" aria-label="رقم السند، اكتب الرقم ثم Enter"></label>
-  ${B("acNav_next","التالي",hasNext)}${B("acNav_last","الأخير",l.length>0 && (isNew || cur!==l[l.length-1].no))}<span style="flex:1"></span>${B("acNav_new","+ جديد",!isNew,true)}<span class="muted" style="font-size:13px">${l.length} سند</span></div>`;
+  ${A("acNav_next","السند التالي",hasNext,false,false)}${A("acNav_last","آخر سند",l.length>0 && (isNew || cur!==l[l.length-1].no),false,true)}<span style="flex:1"></span>${B("acNav_new","+ جديد",!isNew,true)}<span class="muted" style="font-size:13px">${l.length} سند</span></div>`;
 }
 function vNavGo(to){
   const co=entryCo(), kind=(S.acEntry==="pay"||S.acEntry==="rv")?"rv":"pv"; const l=vchList(co,kind), cur=vNavCur(co,kind); let x=null;
