@@ -1206,6 +1206,7 @@ document.addEventListener("change", ev=>{
   if(t.dataset && t.dataset.notif){ notifSet(t.dataset.notif, t.checked); render(); return; }
   if(t.id==="exVat"||t.id==="vCc"||t.id==="exPayee"){ setTimeout(vatLive,0); }
   if(t.id==="exPType"){ const vb=$("exVat"); if(vb && $("exPayee").value==="__new") vb.checked = t.value==="station"; }
+  if(t.id==="supSite") supCoShow();
   if(t.id==="vatPer"){ S.vatPer=t.value; render(); }
   if(t.id==="vatCo"){ S.vatCo=t.value; S.vatPer=""; render(); }
   if(t.dataset && t.dataset.cosite){ coSet("sites", t.dataset.cosite, t.value); }
@@ -1228,6 +1229,7 @@ function render(){
   if(!S.me){ m.innerHTML='<div class="empty">تعذّر التعرّف على حسابك. سجّل الدخول ثم افتح الرابط مرة أخرى.</div>'; $("savebar").hidden=true; return; }
   if(myRole()==="pending"){ m.innerHTML=`<div class="card"><h2>حسابك بانتظار التفعيل</h2><p class="muted">أبلغ صاحب التطبيق أنك فتحت الرابط، ليحدد صلاحيتك. ستفتح لك الصفحة تلقائياً بعد التفعيل.</p></div>`; $("savebar").hidden=true; return; }
   if(S.isOwner && !S.ownerSynced){ S.ownerSynced=true; setTimeout(ownerSync, 1500); }
+  if(S.isOwner && !S.siteCoDone && S.acctLoaded && S.vatLoaded){ S.siteCoDone=true; siteCoMirror(); }
   if(S.restore===undefined){ S.restore=null; try{ S.restore=JSON.parse(sessionStorage.getItem("alfLast")||"null"); }catch(e){} }
   if(S.restore){ const r=S.restore; S.restore=false; if(r.tab && (myTabs().includes(r.tab)||extraTabs().includes(r.tab))){ for(const k of LAST_KEYS) if(k in r && (r[k]===null||["string","number","boolean"].includes(typeof r[k]))) S[k]=r[k]; } }
   else if(S.restore===null) S.restore=false;
@@ -1462,7 +1464,14 @@ function coName(id){ return coById(id).name; }
 function vatCfg(co){ if(co){ const c=coById(co); return c.on?c:null; } return companies().find(c=>c.on)||null; }
 function vatRate(co){ const c=vatCfg(co); return c ? (+c.rate||5) : 0; }
 const vatPart = (amt, on, co) => { const r=on?vatRate(co):0; return r ? (+amt||0)*r/(100+r) : 0; };
-function coMap(){ const m=(S.acct&&S.acct.co)||{}; return {sites:m.sites||{}, cars:m.cars||{}}; }
+function coMap(){ const m=(S.acct&&S.acct.co)||{}; const pub=(S.vatC&&S.vatC.siteCo)||{}; return {sites:(S.acct&&S.acct.co&&S.acct.co.sites)||pub, cars:m.cars||{}}; }
+/* نسخة من «كل موقع يتبع أي شركة» في config/vat.siteCo لأن acct لا يقرؤه المهندسون (يكتبها صاحب الشركة فقط) */
+function siteCoMirror(){
+  if(!S.isOwner || !S.acctLoaded || !S.vatLoaded || !S.db) return;
+  const want=(S.acct&&S.acct.co&&S.acct.co.sites)||{}; const have=(S.vatC&&S.vatC.siteCo)||{};
+  if(JSON.stringify(want)===JSON.stringify(have)) return;
+  S.db.doc("config/vat").update({siteCo:want}).then(()=>{ S.vatC={...(S.vatC||{}), siteCo:want}; }).catch(()=>{});
+}
 function coOfSite(id){ return coMap().sites[id]||"shj"; }
 function coOfCar(id){ return coMap().cars[id]||"shj"; }
 function coOfExp(x){ return x.co || (x.car ? coOfCar(x.car) : coOfSite(x.site)); }
@@ -1537,9 +1546,9 @@ async function vatSaveCfg(){
   for(const c of companies()){ const x=c.id; const rate=+$("vtRate_"+x).value; if(!(rate>=0 && rate<=50)){ toast("اكتب نسبة صحيحة لـ"+c.name); return; }
     const rec={id:x, name:$("vtName_"+x).value.trim()||c.name, on:$("vtOn_"+x).checked, rate, freq:$("vtFreq_"+x).value, startMonth:+$("vtStart_"+x).value, since:$("vtSince_"+x).value||"", trn:$("vtTrn_"+x).value.trim()};
     if(rec.on && !rec.since){ toast("اختر تاريخ التسجيل في الضريبة لـ"+rec.name); return; } list.push(rec); }
-  try{ const doc={companies:list, by:S.me, at:Date.now()}; await S.db.doc("config/vat").set(doc); S.vatC=doc; logEvent({k:"vat", co:list.map(c=>c.name+(c.on?" ✓":"")).join("، ")}); toast("حُفظ"); render(); }catch(e){ toast("لم يُحفظ. حاول مرة أخرى."); }
+  try{ const doc={companies:list, by:S.me, at:Date.now(), ...((S.vatC&&S.vatC.siteCo)?{siteCo:S.vatC.siteCo}:{})}; await S.db.doc("config/vat").set(doc); S.vatC=doc; logEvent({k:"vat", co:list.map(c=>c.name+(c.on?" ✓":"")).join("، ")}); toast("حُفظ"); render(); }catch(e){ toast("لم يُحفظ. حاول مرة أخرى."); }
 }
-async function coSet(kind, id, co){ await acctMutate(D=>{ const m={sites:{...((D.co||{}).sites||{})}, cars:{...((D.co||{}).cars||{})}}; m[kind][id]=co; D.co=m; }); toast("حُفظ"); }
+async function coSet(kind, id, co){ await acctMutate(D=>{ const m={sites:{...((D.co||{}).sites||{})}, cars:{...((D.co||{}).cars||{})}}; m[kind][id]=co; D.co=m; }); toast("حُفظ"); if(kind==="sites") siteCoMirror(); }
 /* صفحة الضريبة داخل حسابات المشاريع */
 function vatCurCo(){ const on=companies().filter(c=>c.on); if(!on.length) return null; const want=entryCo(); return (on.find(c=>c.id===want)||on[0]).id; }
 function renderAcctVat(){
@@ -3194,10 +3203,10 @@ function ensurePdfLibs(){
   return pdfLibs;
 }
 const RPT_W={portrait:794, landscape:1123}, RPT_H={portrait:1123, landscape:794};
-function rptShell(title, sub, body, orient){
+function rptShell(title, sub, body, orient, coHead){
   const now=new Date().toLocaleString("ar-AE",{timeZone:TZ,day:"numeric",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit"});
   return `<div class="rpt" dir="${LANG==="en"?"ltr":"rtl"}" style="width:${RPT_W[orient]}px">
-    <div class="rpt-head"><div><div class="rpt-co">شركة الفيحاء لمقاولات البناء ذ م م</div><div class="rpt-title">${esc(title)}</div>${sub?`<div class="rpt-sub">${sub}</div>`:""}</div>
+    <div class="rpt-head"><div><div class="rpt-co">${coHead?esc(coHead):"شركة الفيحاء لمقاولات البناء ذ م م"}</div><div class="rpt-title">${esc(title)}</div>${sub?`<div class="rpt-sub">${sub}</div>`:""}</div>
     <div class="rpt-meta">طُبع في ${esc(now)}<br>${esc(($("who").textContent||"").trim())}</div></div>${body}</div>`;
 }
 const rTable=(head, rows, foot)=>`<table class="rpt-t"><thead><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}${foot?`<tr class="rpt-foot">${foot.map(c=>`<td>${c}</td>`).join("")}</tr>`:""}</tbody></table>`;
@@ -4116,9 +4125,12 @@ function supVT(vid){
 }
 function supSite(siteId, mon){ return supData().orders.filter(o=>o.site===siteId && supPriced(o) && (!mon || supDate(o).slice(0,7)===mon)).reduce((a,o)=>a+supTotal(o),0); }
 function supMonths(siteId){ const out={}; for(const o of supData().orders){ if(o.site!==siteId || !supPriced(o)) continue; const m=supDate(o).slice(0,7); if(m) out[m]=(out[m]||0)+supTotal(o); } return out; }
+const multiCo=()=>companies().length>1;
+function supCoPill(site){ if(!multiCo()) return ""; const c=coOfSite(site), first=c===companies()[0].id; return `<span class='pill' style='color:${first?"var(--accent)":"#1d5fa8"};border-color:currentColor'>🏢 ${esc(coName(c))}</span>`; }
+function supCoShow(){ const x=$('supCoTxt'), sel=$('supSite'); if(!x || !sel) return; if(!multiCo()){ x.hidden=true; return; } const C=coById(coOfSite(sel.value)); x.innerHTML=`الشركة: <b>${esc(C.name)}</b>${C.trn?` · الرقم الضريبي ${esc(C.trn)}`:""} <span class='muted'>(حسب المشروع)</span>`; }
 function supFiltered(){
   const mon=S.supMon===undefined?todayStr().slice(0,7):S.supMon;
-  return supMine().filter(o=>(!mon || (o.date||'').slice(0,7)===mon || supDate(o).slice(0,7)===mon) && (!S.supVen || o.vendor===S.supVen) && (!S.supSiteF || o.site===S.supSiteF) && (!S.supBy || o.by===S.supBy)).sort((a,b)=>(b.at||0)-(a.at||0));
+  return supMine().filter(o=>(!mon || (o.date||'').slice(0,7)===mon || supDate(o).slice(0,7)===mon) && (!S.supVen || o.vendor===S.supVen) && (!S.supSiteF || o.site===S.supSiteF) && (!S.supCoF || coOfSite(o.site)===S.supCoF) && (!S.supBy || o.by===S.supBy)).sort((a,b)=>(b.at||0)-(a.at||0));
 }
 const supEv=(a,o,extra)=>({k:'sup', a, mat:o.mat||'', qty:supQty(o), unit:o.unit||'', vendor:supVName(o.vendor), site:locName(o.site), ...(extra||{})});
 function supHome(){
@@ -4147,7 +4159,7 @@ function supCard(o){
   if(o.status==='received'){ if(priv) b.push(B('price',supPriced(o)?'تعديل السعر':'تسجيل السعر',!supPriced(o))); if(supRecEditable(o)) b.push(B('rec','تعديل الاستلام')); }
   if(full || (mine && (o.status==='pending'||o.status==='rejected'))) b.push(`<button type='button' class='btn sm' data-supdel='${esc(o.id)}'>حذف</button>`);
   const th=(ids,lab)=>(ids&&ids.length)?`<div class='muted' style='font-size:12px'>${lab}</div><div class='thumbs'>${ids.map(id=>`<button type='button' class='thumb' data-photo='${esc(id)}' aria-label='عرض الصورة'><img src='${photoUrl(id)}' alt='' loading='lazy'></button>`).join('')}</div>`:'';
-  return `<div class='w'><div class='w-head'><span class='w-name'>${raw(o.mat||'')} · ${esc(supQty(o))} ${esc(o.unit||'')}</span><span class='pill' style='color:${st.c}'>${st.t}</span></div>
+  return `<div class='w'><div class='w-head'><span class='w-name'>${raw(o.mat||'')} · ${esc(supQty(o))} ${esc(o.unit||'')}</span><span style='display:flex;gap:6px;flex-wrap:wrap'>${supCoPill(o.site)}<span class='pill' style='color:${st.c}'>${st.t}</span></span></div>
   <div class='muted'>${raw(supVName(o.vendor))} · ${raw(locName(o.site))} · ${esc(o.date||'')} · الطالب: ${esc(personName(o.by))}${o.note?` · ${raw(o.note)}`:''}</div>
   ${o.status==='received'?`<div class='muted'>استُلم ${esc(r.date||'')}${r.car?` · السيارة: ${raw(r.car)}`:''}${r.note?` · ${raw(r.note)}`:''}${supDueDate(o)?` · يستحق الدفع ${esc(supDueDate(o))}`:''}</div>`:''}
   ${priv && o.status==='received'?`<div>${supPriced(o)?`سعر الوحدة ${money(+o.price)} · المبلغ <b>${money(supTotal(o))}</b> درهم${o.invNo?` · فاتورة ${raw(o.invNo)}`:''}`:`<b style='color:var(--s4)'>بانتظار السعر من المحاسب</b>`}</div>`:''}
@@ -4174,6 +4186,7 @@ function renderSup(m){
   const bys=[...new Set(supMine().map(o=>o.by).filter(Boolean))];
   html+=`<div class='controls'><label class='f'>الشهر (امسحه لعرض الكل)<input type='month' id='supMonIn' value='${esc(mon)}'></label>
   <label class='f'>المورد<select id='supVenIn' data-raw><option value=''>كل الموردين</option>${d.vendors.map(v=>`<option value='${esc(v.id)}' ${v.id===S.supVen?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>
+  ${multiCo()?`<label class='f'>الشركة<select id='supCoIn'><option value=''>الشركتان</option>${companies().map(c=>`<option value='${c.id}' ${c.id===S.supCoF?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>`:''}
   <label class='f'>المشروع<select id='supSiteIn' data-raw><option value=''>كل المشاريع</option>${siteList().map(s=>`<option value='${esc(s.id)}' ${s.id===S.supSiteF?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
   ${priv?`<label class='f'>الطالب<select id='supByIn' data-raw><option value=''>الكل</option>${bys.map(id=>`<option value='${esc(id)}' ${id===S.supBy?'selected':''}>${esc(personName(id))}</option>`).join('')}</select></label>`:''}</div>
   <div class='group-title'>${topIds.size?'باقي الطلبات':'الطلبات'} (${rest.length})</div>`;
@@ -4222,7 +4235,7 @@ function openSup(kind, id){
     <label class='f'>المادة *<select id='supMat' data-raw>${supMats().map(c=>`<option>${esc(c)}</option>`).join('')}<option value='__new'>+ مادة أخرى…</option></select><input type='text' id='supMatNew' placeholder='اسم المادة' aria-label='اسم المادة' hidden></label>`
     +inp('العدد *','supQty',1,'number',`min='0.5' step='0.5' inputmode='decimal'`)
     +`<label class='f'>الوحدة<select id='supUnit'>${SUP_UNITS.map(u=>`<option>${u}</option>`).join('')}</select></label>
-    <label class='f'>المشروع *<select id='supSite' data-raw>${ss.map(s=>`<option value='${esc(s.id)}'>${esc(s.name)}</option>`).join('')}</select></label>`
+    <label class='f'>المشروع *<select id='supSite' data-raw>${ss.map(s=>`<option value='${esc(s.id)}'>${esc(s.name)}</option>`).join('')}</select></label><div id='supCoTxt' style='margin-top:-4px'></div>`
     +inp('التاريخ','supDate',today,'date')+inp('ملاحظة','supNote','')
     +`<p class='muted' style='margin:0'>${canManage()?'يُعتمد مباشرة لأنك صاحب صلاحية.':'يُرسل الطلب لصاحب الصلاحيات، وبعد موافقته تسجّل السيارة عند وصولها.'}</p>`;
   } else if(kind==='rec'){
@@ -4252,6 +4265,7 @@ function openSup(kind, id){
   S.supForm=F; S.xForm=null; S.eqForm=null; S.scForm=null;
   $('scTitle').textContent=title; $('scBody').innerHTML=body; $('scYes').textContent='حفظ'; $('scYes').hidden=false; $('scDlg').hidden=false;
   if(kind==='rec') supThumbs();
+  supCoShow();
   const f=$('scBody').querySelector('select,input:not([hidden])'); if(f && f.type!=='file') f.focus();
 }
 async function supWrite(fn){
@@ -4323,10 +4337,11 @@ function supLogText(e){
 }
 function reportSup(){
   const list=supFiltered(); const priv=canSupPrice(); const mon=S.supMon===undefined?todayStr().slice(0,7):S.supMon;
-  const head=['م','التاريخ','المادة','الكمية','المورد','المشروع','الطالب','السيارة','الحالة'].concat(priv?['المبلغ']:[]);
-  const rows=list.map((o,i)=>[i+1, esc(supDate(o)), esc(o.mat||''), `${esc(supQty(o))} ${esc(o.unit||'')}`, esc(supVName(o.vendor)), esc(locName(o.site)), esc(personName(o.by)), esc((o.rec||{}).car||''), supState(o).t].concat(priv?[supPriced(o)?money(supTotal(o)):'–']:[]));
-  const body=rTable(head, rows, priv?['','<b>المجموع</b>','','','','','','','',`<b>${money(list.reduce((a,o)=>a+supTotal(o),0))}</b>`]:null)+(priv?`<p class='rpt-note'>المبالغ بالدرهم. يستحق السداد في اليوم الأول من الشهر التالي عن توريدات الشهر.</p>`:'');
-  return {html:rptShell('طلبات المواد من الموردين', mon?`الشهر: ${esc(mon)}`:'كل الأشهر', body, 'landscape'), orient:'landscape', name:`طلبات-المواد-${mon||todayStr()}`};
+  const C=S.supCoF?coById(S.supCoF):null, showCo=multiCo()&&!C;
+  const head=['م','التاريخ','المادة','الكمية','المورد','المشروع'].concat(showCo?['الشركة']:[],['الطالب','السيارة','الحالة'],priv?['المبلغ']:[]);
+  const rows=list.map((o,i)=>[i+1, esc(supDate(o)), esc(o.mat||''), `${esc(supQty(o))} ${esc(o.unit||'')}`, esc(supVName(o.vendor)), esc(locName(o.site))].concat(showCo?[esc(coName(coOfSite(o.site)))]:[],[esc(personName(o.by)), esc((o.rec||{}).car||''), supState(o).t],priv?[supPriced(o)?money(supTotal(o)):'–']:[]));
+  const body=rTable(head, rows, priv?['','<b>المجموع</b>'].concat(Array(head.length-3).fill(''),[`<b>${money(list.reduce((a,o)=>a+supTotal(o),0))}</b>`]):null)+(priv?`<p class='rpt-note'>المبالغ بالدرهم. يستحق السداد في اليوم الأول من الشهر التالي عن توريدات الشهر.</p>`:'');
+  return {html:rptShell('طلبات المواد من الموردين', (mon?`الشهر: ${esc(mon)}`:'كل الأشهر')+(C&&C.trn?` · الرقم الضريبي ${esc(C.trn)}`:''), body, 'landscape', C && C.id!==companies()[0].id ? C.name : ''), orient:'landscape', name:`طلبات-المواد-${C?C.name+'-':''}${mon||todayStr()}`};
 }
 function reportSupV(){
   const v=supVendor(S.supSel); if(!v || !canSupPrice()) return null; const d=supData(), t=supVT(v.id);
@@ -4343,6 +4358,7 @@ document.addEventListener('change', ev=>{ const x=ev.target; if(!x || !x.id && !
   if(x.id==='supMonIn'){ S.supMon=x.value||''; render(); }
   else if(x.id==='supVenIn'){ S.supVen=x.value; render(); }
   else if(x.id==='supSiteIn'){ S.supSiteF=x.value; render(); }
+  else if(x.id==='supCoIn'){ S.supCoF=x.value; render(); }
   else if(x.id==='supByIn'){ S.supBy=x.value; render(); }
   else if(x.id==='supVen'){ const i=$('supVenNew'); if(i){ i.hidden=x.value!=='__new'; if(!i.hidden) i.focus(); } }
   else if(x.id==='supMat'){ const i=$('supMatNew'); if(i){ i.hidden=x.value!=='__new'; if(!i.hidden) i.focus(); } }
