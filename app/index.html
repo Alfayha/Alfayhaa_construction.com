@@ -1745,7 +1745,7 @@ function vatLiveTxt(co, kind, amt, on){
 }
 function vatLive(){}
 /* المسودة S.vD = {kind, co, vid, no, date, box, note, lines:[…], by, at} */
-function vNewLine(kind, pre){ pre=pre||{}; return kind==="rv" ? {id:"", from:"", client:(pre.cc||"").startsWith("s:")?clientOfSite(pre.cc.slice(2)):"", acc:pre.acc||"inc_pay", cc:pre.cc||"", amount:"", note:""} : {id:"", t:"exp", payee:"", acc:pre.acc||"", cc:pre.cc||"", amount:"", vat:false, inv:"", note:"", vendor:"", kid:""}; }
+function vNewLine(kind, pre){ pre=pre||{}; return kind==="rv" ? {id:"", from:"", client:(pre.cc||"").startsWith("s:")?clientOfSite(pre.cc.slice(2)):"", acc:pre.acc||"inc_pay", cc:pre.cc||"", amount:"", note:"", atts:[]} : {id:"", t:"exp", payee:"", acc:pre.acc||"", cc:pre.cc||"", amount:"", vat:false, inv:"", note:"", vendor:"", kid:"", atts:[]}; }
 function vDraft(co, kind){
   const D=S.vD; if(D && D.co===co && D.kind===kind) return D;
   S.vD={kind, co, vid:"", no:0, date:todayStr(), box:"cash", note:"", lines:[vNewLine(kind, S.acPre)]}; S.acPre=null; return S.vD;
@@ -1757,6 +1757,7 @@ function vFromRec(vid){
     if(L.src==="exp") return {id:r.id, t:"exp", payee:r.payee||"", acc:expAcc(r), cc:expCc(r), amount:+r.amount||0, vat:vatExp(r), inv:r.inv||"", note:r.note||""};
     if(L.src==="sup") return {id:r.id, t:"sup", vendor:r.vendor||"", amount:+r.amount||0, inv:r.inv||"", note:r.note||""};
     return {id:r.id, t:"sub", kid:r.kid||"", amount:+r.amount||0, vat:vatSPay(r), note:r.note||""}; });
+  lines.forEach((l,i)=>{ l.atts=vAtts(h.lines[i].r); });
   return {kind:h.kind, co:h.co, vid, no:h.no, date:h.date, box:h.box, note:h.note, lines, by:h.by, at:h.at};
 }
 function vlTax(l, co, kind){
@@ -1809,7 +1810,7 @@ function vLineHtml(co, kind, l, i, n, pl, vOn){
     }
   }
   const tx=vlTax(l,co,kind);
-  return `<div style="border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:8px">${top}<div class="row-tools" style="align-items:flex-end">${body}</div>${hint?`<div class="muted" style="font-size:13px;margin-top:4px">${hint}</div>`:""}<div class="muted" id="vlTax_${i}" style="font-size:13px">${tx?"الضريبة: "+money(tx):""}</div></div>`;
+  return `<div style="border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:8px" data-vdrop="${i}">${top}<div class="row-tools" style="align-items:flex-end">${body}</div>${vAttHtml(l,i)}${hint?`<div class="muted" style="font-size:13px;margin-top:4px">${hint}</div>`:""}<div class="muted" id="vlTax_${i}" style="font-size:13px">${tx?"الضريبة: "+money(tx):""}</div></div>`;
 }
 function voucherForm(co, kind){
   const C=coById(co); const D=vDraft(co,kind); const ed=!!D.vid; const vOn=!!vatCfg(co); const pl=payeeList();
@@ -1848,12 +1849,12 @@ function vNavGo(to){
 }
 function voucherView(h){
   const C=coById(h.co), pv=h.kind==="pv"; const I=(l,v)=>`<div style="min-width:130px"><div class="muted" style="font-size:13px">${l}</div><b>${v}</b></div>`;
-  const rows=h.lines.map((L,i)=>{ const d=vchLineTxt(L); return `<tr><td>${i+1}</td><td>${esc(d.who||"—")}</td><td>${esc(d.what)}</td><td>${esc(d.on||"")}</td><td>${esc(L.r.inv||"")}</td><td class="n">${money(+L.r.amount||0)}</td><td class="n">${d.tax?money(d.tax):""}</td></tr>`; }).join("");
+  const rows=h.lines.map((L,i)=>{ const d=vchLineTxt(L); return `<tr><td>${i+1}</td><td>${esc(d.who||"—")}</td><td>${esc(d.what)}</td><td>${esc(d.on||"")}</td><td>${esc(L.r.inv||"")}</td><td class="n">${money(+L.r.amount||0)}</td><td class="n">${d.tax?money(d.tax):""}</td><td>${vAtts(L.r).map((id,j)=>`<button type="button" class="ic" data-vph="${esc(id)}" title="عرض الفاتورة${vAtts(L.r).length>1?" "+(j+1):""}" aria-label="عرض الفاتورة">📎</button>`).join("")}</td></tr>`; }).join(""); const nAtt=h.lines.reduce((a,L)=>a+vAtts(L.r).length,0);
   return `<div id="vView"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:2px solid var(--accent);padding-bottom:6px;margin-bottom:8px;flex-wrap:wrap"><b style="font-size:17px">${pv?"سند صرف":"سند قبض"} رقم ${vchNo(h.no)}</b><span class="muted">${raw(C.name)}</span><span class="pill">🔒 محفوظ · للعرض فقط</span></div>
   <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px">${I("التاريخ",esc(h.date))}${I(pv?"من صندوق":"إلى صندوق",esc(boxName(h.box)||"بدون صندوق"))}${h.note?I("الوصف",esc(h.note)):""}${I("أدخله",esc(personName(h.by)))}</div>
-  <div class="tbl-wrap"><table><thead><tr><th>#</th><th>${pv?"الجهة":"العميل"}</th><th>البيان</th><th>مركز الكلفة</th><th>رقم الفاتورة</th><th class="n">المبلغ</th><th class="n">الضريبة</th></tr></thead><tbody>${rows}</tbody>
-  <tfoot><tr><td></td><td colspan="4"><b>المجموع (${h.lines.length} سطر)</b></td><td class="n"><b>${money(h.total)}</b></td><td class="n">${h.tax?`<b>${money(h.tax)}</b>`:""}</td></tr></tfoot></table></div>
-  <div class="row-tools" style="margin-top:12px"><button type="button" class="btn solid" id="acEdit_v_${esc(h.vid)}" data-vid="${esc(h.vid)}">✎ تعديل</button>${S.downloads?`<button type="button" class="btn" id="acPrint_v_${esc(h.vid)}" data-vid="${esc(h.vid)}">🖨 طباعة</button>`:""}<button type="button" class="btn" id="acVdel_${esc(h.vid)}" data-vid="${esc(h.vid)}" style="margin-inline-start:auto">✕ حذف</button></div></div>`;
+  <div class="tbl-wrap"><table><thead><tr><th>#</th><th>${pv?"الجهة":"العميل"}</th><th>البيان</th><th>مركز الكلفة</th><th>رقم الفاتورة</th><th class="n">المبلغ</th><th class="n">الضريبة</th><th>الفاتورة</th></tr></thead><tbody>${rows}</tbody>
+  <tfoot><tr><td></td><td colspan="4"><b>المجموع (${h.lines.length} سطر)</b></td><td class="n"><b>${money(h.total)}</b></td><td class="n">${h.tax?`<b>${money(h.tax)}</b>`:""}</td><td></td></tr></tfoot></table></div>
+  <div class="row-tools" style="margin-top:12px"><button type="button" class="btn solid" id="acEdit_v_${esc(h.vid)}" data-vid="${esc(h.vid)}">✎ تعديل</button>${S.downloads?`<button type="button" class="btn" id="acPrint_v_${esc(h.vid)}" data-vid="${esc(h.vid)}">🖨 طباعة</button>${nAtt?`<button type="button" class="btn" id="acPrintA_${esc(h.vid)}" data-vid="${esc(h.vid)}">🖨 طباعة مع الفواتير (${nAtt})</button>`:""}`:""}<button type="button" class="btn" id="acVdel_${esc(h.vid)}" data-vid="${esc(h.vid)}" style="margin-inline-start:auto">✕ حذف</button></div></div>`;
 }
 document.addEventListener("keydown", ev=>{
   const t=ev.target;
@@ -1867,6 +1868,73 @@ document.addEventListener("keydown", ev=>{
 });
 /* بعد إعادة الرسم بسبب تغيير قائمة: يرجع التركيز إلى الخانة نفسها */
 document.addEventListener("change", ev=>{ const t=ev.target; if(!t || !t.dataset || !t.dataset.vl || !t.closest("#vForm")) return; const k=t.dataset.vl; setTimeout(()=>{ if(!document.body.contains(t) && !vFocused()){ const e=document.querySelector(`#vForm [data-vl="${k}"]`); if(e) e.focus(); } }, 0); });
+/* ---------- مرفقات السند: صورة الفاتورة لكل سطر (اختيارية، حتى 4)، تُحفظ معرّفاتها في السجل atts:[…] والصور في blobs ----------
+   السكنر: المتصفح لا يشغّله؛ يُختار مجلد صور السكنر مرة (على الفلاش أو الكمبيوتر) وزر «من السكنر» يعرض أحدث الصور لاختيار واحدة. */
+const V_ATT_MAX=4;
+function vAtts(x){ return Array.isArray(x&&x.atts) ? x.atts.filter(Boolean).slice(0,V_ATT_MAX) : []; }
+function vAttHtml(l, i){
+  const a=vAtts(l), busy=S.vAttBusy===i, room=a.length<V_ATT_MAX; const scan=IS_DESK && !!window.showDirectoryPicker;
+  return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+    ${a.map((id,j)=>`<span style="position:relative;display:inline-block"><button type="button" class="thumb" data-vph="${esc(id)}" aria-label="عرض الفاتورة" style="width:56px;height:56px"><img src="${photoUrl(id)}" alt=""></button><button type="button" class="ic" id="acVAttDel_${i}_${j}" data-i="${i}" data-j="${j}" aria-label="إزالة الصورة" style="position:absolute;top:-8px;inset-inline-end:-8px;background:var(--surface,#fff);border:1px solid var(--line);border-radius:50%;width:22px;height:22px;font-size:11px;line-height:1">✕</button></span>`).join("")}
+    ${busy?'<span class="muted">جارٍ رفع الصورة…</span>':""}
+    ${room?`<button type="button" class="btn" id="acVAtt_${i}" data-i="${i}" style="padding:6px 12px" ${busy?"disabled":""}>📎 ${IS_DESK?"إرفاق فاتورة":"صورة الفاتورة"}</button>${scan?`<button type="button" class="btn" id="acVScan_${i}" data-i="${i}" style="padding:6px 12px" ${busy?"disabled":""}>📠 من السكنر</button>`:""}`:""}
+    ${i===0&&!a.length&&IS_DESK?'<span class="muted" style="font-size:12px">اختياري · يمكن سحب الصورة وإفلاتها هنا</span>':""}</div>${i===0?'<input type="file" id="vAttFile" accept="image/*" multiple hidden>':""}`;
+}
+async function vAttAdd(i, files){
+  const D=S.vD; const l=D&&D.lines[i]; if(!l || !S.assets) return; l.atts=vAtts(l);
+  const imgs=[...files].filter(f=>/^image\//.test(f.type||"") || /\.(jpe?g|png|webp|bmp|gif)$/i.test(f.name||""));
+  if(imgs.length<files.length) toast("الملفات غير الصور لا تُرفق. اضبط السكنر على صورة JPEG.");
+  for(const f of imgs){ if(l.atts.length>=V_ATT_MAX){ toast("الحد "+V_ATT_MAX+" صور للسطر."); break; }
+    S.vAttBusy=i; render();
+    try{ const res=await S.assets.upload(f,{type:"image/jpeg"}); if(S.vD===D && D.lines.includes(l)) l.atts.push(res.id); }
+    catch(e){ const c=e&&e.code; toast("تعذّر رفع الصورة: "+(UPLOAD_MSG[c]||(e&&e.message)||"حاول مرة أخرى")); }
+  }
+  S.vAttBusy=null; render();
+}
+document.addEventListener("change", ev=>{ const t=ev.target; if(t && t.id==="vAttFile" && t.files && t.files.length){ const i=S.vAttLine||0; vAttAdd(i, [...t.files]); } });
+document.addEventListener("dragover", ev=>{ const z=ev.target.closest && ev.target.closest("[data-vdrop]"); if(z && ev.dataTransfer && [...ev.dataTransfer.types].includes("Files")){ ev.preventDefault(); z.style.outline="2px dashed var(--accent)"; } });
+document.addEventListener("dragleave", ev=>{ const z=ev.target.closest && ev.target.closest("[data-vdrop]"); if(z && !z.contains(ev.relatedTarget)) z.style.outline=""; });
+document.addEventListener("drop", ev=>{ const z=ev.target.closest && ev.target.closest("[data-vdrop]"); if(!z || !ev.dataTransfer || !ev.dataTransfer.files.length) return; ev.preventDefault(); z.style.outline=""; vAttAdd(+z.dataset.vdrop, [...ev.dataTransfer.files]); });
+document.addEventListener("click", ev=>{ const t=ev.target.closest && ev.target.closest("[data-vph]"); if(!t) return; ev.preventDefault(); $("viewerImg").src=photoUrl(t.dataset.vph); $("viewer").hidden=false; window.__assetUrlAsync(t.dataset.vph).then(u=>{ if(!$("viewer").hidden) $("viewerImg").src=u; }).catch(()=>{}); });
+document.addEventListener("click", ev=>{ if(ev.target && ev.target.id==="viewerClose" && S.tab==="acct"){ $("viewer").hidden=true; $("viewerImg").src=""; } });
+/* مجلد السكنر */
+function scInfo(){ try{ return JSON.parse(localStorage.getItem("scInfo")||"{}")||{}; }catch(e){ return {}; } }
+async function scDir(pick){
+  let h=null; if(!pick){ try{ h=await hdIdb("readonly", st=>st.get("scan")); }catch(e){} }
+  if(!h){ h=await window.showDirectoryPicker({id:"alfayha-scan", mode:"read"}); try{ await hdIdb("readwrite", st=>st.put(h,"scan")); }catch(e){} try{ localStorage.setItem("scInfo", JSON.stringify({dir:h.name})); }catch(e){} }
+  const q={mode:"read"}; let pm=h.queryPermission?await h.queryPermission(q):"granted"; if(pm!=="granted" && h.requestPermission) pm=await h.requestPermission(q);
+  if(pm!=="granted"){ const e=new Error("perm"); e.name="NotAllowedError"; throw e; }
+  return h;
+}
+async function scFiles(h){
+  const out=[]; let other=0;
+  const walk=async (d, depth, pre)=>{ for await (const [n,e] of d.entries()){ if(out.length>400) return;
+    if(e.kind==="directory"){ if(depth<2 && !/^[.$]/.test(n)) await walk(e, depth+1, pre+n+"/"); continue; }
+    if(/\.(jpe?g|png|webp|bmp)$/i.test(n)){ try{ const f=await e.getFile(); out.push({name:pre+n, file:f, at:f.lastModified}); }catch(x){} } else if(/\.(pdf|tiff?)$/i.test(n)) other++; } };
+  await walk(h, 0, ""); out.sort((a,b)=>b.at-a.at); return {list:out.slice(0,12), total:out.length, other};
+}
+function scEl(){ let d=$("scanDlg"); if(d) return d; d=document.createElement("div"); d.id="scanDlg"; d.dir="rtl"; d.hidden=true;
+  d.style.cssText="position:fixed;inset:0;z-index:9996;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px";
+  d.innerHTML='<div class="card" style="width:100%;max-width:760px;max-height:90vh;overflow:auto;background:var(--surface,#fff)"><div id="scanBody"></div></div>'; document.body.appendChild(d);
+  d.addEventListener("click", ev=>{ ev.stopPropagation(); const b=ev.target.closest("button"); if(ev.target===d || (b&&b.id==="scanClose")){ scClose(); return; } if(!b) return;
+    if(b.id==="scanPick"){ scOpen(S.scLine, true); return; } if(b.id==="scanRef"){ scOpen(S.scLine, false); return; }
+    if(b.dataset.scimg!=null){ const x=(S.scList||[])[+b.dataset.scimg]; if(!x) return; (S.scUsed=S.scUsed||{})[x.name+"|"+x.at]=1; const i=S.scLine; scClose(); vAttAdd(i, [x.file]); } });
+  return d; }
+function scClose(){ const d=$("scanDlg"); if(d){ d.hidden=true; d.style.display="none"; } for(const u of (S.scUrls||[])){ try{ URL.revokeObjectURL(u); }catch(e){} } S.scUrls=[]; }
+function scShow(html){ const d=scEl(); $("scanBody").innerHTML=html; d.hidden=false; d.style.display="flex"; }
+async function scOpen(i, pick){
+  S.scLine=i; const foot=`<div class="row-tools" style="margin-top:12px"><button type="button" class="btn" id="scanRef">تحديث</button><button type="button" class="btn" id="scanPick">${scInfo().dir?"تغيير المجلد":"اختيار المجلد"}</button><button type="button" class="btn" id="scanClose" style="margin-inline-start:auto">إغلاق</button></div>`;
+  try{
+    const h=await scDir(pick); scShow(`<h2>صور السكنر</h2><p class="muted">جارٍ قراءة المجلد «${esc(h.name)}»…</p>`);
+    const R=await scFiles(h); S.scList=R.list; S.scUrls=R.list.map(x=>URL.createObjectURL(x.file)); const used=S.scUsed||{};
+    const when=t=>new Date(t).toLocaleString("ar-AE-u-nu-latn",{timeZone:TZ,day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+    scShow(`<h2>صور السكنر · المجلد «${esc(h.name)}»</h2><p class="muted">اضغط صورة الفاتورة لإرفاقها بالسطر ${i+1}. الأحدث أولاً${R.total>R.list.length?` (آخر ${R.list.length} من ${R.total})`:""}.</p>
+    ${R.list.length?`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">${R.list.map((x,k)=>`<button type="button" data-scimg="${k}" style="all:unset;cursor:pointer;border:2px solid ${used[x.name+"|"+x.at]?"var(--s1,#2a7)":"var(--line)"};border-radius:10px;padding:6px;text-align:center;background:var(--surface,#fff)"><img src="${S.scUrls[k]}" alt="" style="width:100%;height:170px;object-fit:contain;background:#f4f4f4;border-radius:6px;display:block"><div style="font-size:12px;margin-top:4px;direction:ltr;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.name.split("/").pop())}</div><div class="muted" style="font-size:12px">${esc(when(x.at))}${used[x.name+"|"+x.at]?" · ✓ أُرفقت":""}</div></button>`).join("")}</div>`
+      :`<div class="empty">لا توجد صور في هذا المجلد.${R.other?` فيه ${R.other} ملف PDF: اضبط السكنر على صورة JPEG بدل PDF.`:" امسح الفاتورة ثم اضغط «تحديث»."}</div>`}
+    ${R.list.length&&R.other?`<p class="muted" style="margin-top:8px">في المجلد ${R.other} ملف PDF لا يظهر هنا. اضبط السكنر على JPEG.</p>`:""}${foot}`);
+  }catch(e){ const nm=(e&&e.name)||""; if(nm==="AbortError"){ return; }
+    scShow(`<h2>صور السكنر</h2><p>${nm==="NotFoundError"?"لم أجد مجلد السكنر. هل الفلاش موصول بالكمبيوتر؟":nm==="NotAllowedError"||nm==="SecurityError"?"المتصفح لم يسمح بقراءة المجلد. اضغط «تحديث» ثم «سماح» (Allow).":"تعذّرت قراءة المجلد: "+esc((e&&e.message)||e)}</p>${foot}`); }
+}
 function vFocused(){ const a=document.activeElement; return !!(a && a.closest && a.closest("#vForm") && /INPUT|TEXTAREA|SELECT/.test(a.tagName)); }
 function vSync(t){
   const D=S.vD; if(!D || !t || !t.closest || !t.closest("#vForm")) return null;
@@ -1934,11 +2002,11 @@ async function saveVoucher(kind){
     let no=D.no; if(!ed){ no=(+A.seq[co+":"+kind]||0)+1; A.seq[co+":"+kind]=no; }
     const now=Date.now(); const H={vid, no, co, date:D.date, box:D.box, vnote:(D.note||"").trim(), by:ed?(D.by||S.me):S.me, at:ed?(D.at||now):now, ...(ed?{editBy:S.me, editAt:now}:{})};
     const spay={...(A.vat.spay||{})};
-    for(const l of L){ const amount=+l.amount, note=(l.note||"").trim();
-      if(kind==="rv"){ const cl=l.client&&clientById(l.client); A.pays.push({...H, id:l.id||newId("cp"), amount, acc:l.acc, cc:l.cc||"", client:cl?cl.id:"", from:cl?cl.name:(l.from||"").trim(), note, site:(l.cc||"").startsWith("s:")?l.cc.slice(2):""}); continue; }
-      if(l.t==="sup"){ Sx.pays.push({...H, id:l.id||newId("sp"), vendor:l.vendor, amount, inv:(l.inv||"").trim(), note}); continue; }
-      if(l.t==="sub"){ const id=l.id||newId("p"); K.pays.push({...H, id, kid:l.kid, amount, note}); if(vOn) spay[id]=!!l.vat; continue; }
-      const rec={...H, id:l.id||newId("x"), amount, acc:l.acc, cc:l.cc||"", kind:(accById(co,l.acc)||{}).name||"", payee:l.payee&&l.payee!=="__new"?l.payee:"", inv:(l.inv||"").trim(), note, ...ccToSite(l.cc||"")};
+    for(const l0 of L){ const l=l0; const amount=+l.amount, note=(l.note||"").trim(); const H0=H; { const a=vAtts(l); var H1=a.length?{...H0, atts:a}:H0; }
+      if(kind==="rv"){ const cl=l.client&&clientById(l.client); A.pays.push({...H1, id:l.id||newId("cp"), amount, acc:l.acc, cc:l.cc||"", client:cl?cl.id:"", from:cl?cl.name:(l.from||"").trim(), note, site:(l.cc||"").startsWith("s:")?l.cc.slice(2):""}); continue; }
+      if(l.t==="sup"){ Sx.pays.push({...H1, id:l.id||newId("sp"), vendor:l.vendor, amount, inv:(l.inv||"").trim(), note}); continue; }
+      if(l.t==="sub"){ const id=l.id||newId("p"); K.pays.push({...H1, id, kid:l.kid, amount, note}); if(vOn) spay[id]=!!l.vat; continue; }
+      const rec={...H1, id:l.id||newId("x"), amount, acc:l.acc, cc:l.cc||"", kind:(accById(co,l.acc)||{}).name||"", payee:l.payee&&l.payee!=="__new"?l.payee:"", inv:(l.inv||"").trim(), note, ...ccToSite(l.cc||"")};
       if(vOn) rec.vat=!!l.vat; A.exp.push(rec);
     }
     A.vat={...A.vat, spay}; return {vid, no};
@@ -1961,7 +2029,8 @@ function reportVoucher(){
   const body=`<table class="rpt-t"><tbody>${R("رقم السند", vchNo(h.no))}${R("التاريخ", esc(h.date))}${R(pv?"من صندوق":"إلى صندوق", esc(boxName(h.box)||"—"))}${h.note?R("الوصف", esc(h.note)):""}${R("المبلغ", `<b>${money(h.total)}</b> درهم`)}${h.tax?R("منها الضريبة", money(h.tax)+" درهم"):""}${R("أدخله", esc(personName(h.by)))}</tbody></table>
   <h3>التفاصيل</h3>${rTable(["#", pv?"الجهة":"العميل", "البيان", "مركز الكلفة", "رقم الفاتورة", "المبلغ", "الضريبة"], rows, ["", "<b>المجموع</b>", "", "", "", `<b>${money(h.total)}</b>`, h.tax?`<b>${money(h.tax)}</b>`:""])}
   <table style="width:100%;margin-top:40px;text-align:center"><tr><td>${pv?"المستلم":"الدافع"}<br><br>.................</td><td>المحاسب<br><br>.................</td><td>المدير<br><br>.................</td></tr></table>
-  <p class="rpt-note">${esc(C.name)}${C.trn?` · TRN ${esc(C.trn)}`:""}</p>`;
+  <p class="rpt-note">${esc(C.name)}${C.trn?` · TRN ${esc(C.trn)}`:""}</p>`
+  +(v.atts?h.lines.map((L,i)=>vAtts(L.r).map((id,j)=>`<div style="break-before:page;page-break-before:always;padding-top:8px"><h3>مرفق السطر ${i+1}${L.r.inv?` · فاتورة ${esc(L.r.inv)}`:""} · ${pv?"سند صرف":"سند قبض"} ${vchNo(h.no)}</h3><img src="${photoUrl(id)}" alt="" style="display:block;max-width:100%;max-height:940px;margin:0 auto;border:1px solid #ccc"></div>`).join("")).join(""):"");
   return {html:rptShell(`${pv?"سند صرف":"سند قبض"} رقم ${vchNo(h.no)}`, C.trn?`الرقم الضريبي ${esc(C.trn)}`:"", body, "portrait", C.id!==companies()[0].id?C.name:""), orient:"portrait", name:`${pv?"سند-صرف":"سند-قبض"}-${C.name}-${vchNo(h.no)}`};
 }
 /* العملاء: acct/main.clients = [{id, name, co}] لكل شركة؛ عميل المشروع acct/main.projects[siteId].client (عميل واحد لكل مشروع). */
@@ -2246,11 +2315,11 @@ const acPct = (a,b) => b>0 ? Math.round(a/b*100) : 0;
 /* كل السجلات لشركة: اليدوية (دفعات العملاء والمصروفات) + من الأقسام (فواتير المواد، دفعات المقاولين، الإيجار شهرياً) */
 function acctEntries(co){
   const out=[]; const d=acctData(); const t=todayStr();
-  for(const x of d.pays){ const c=x.co||coOfSite(x.site); const acc=payAcc(x), cc=payCc(x); out.push({k:"pays", id:x.id, vid:x.vid||x.id, no:x.no?"ق "+vchNo(x.no):"", manual:true, date:x.date||"", acc, cc, kind:accLabel(c,acc), inc:true, site:x.site, onTxt:ccName(c,cc), who:x.from||"", text:x.note||"", amount:+x.amount||0, tax:vatPart(x.amount, vatContract(x.site), c), co:c}); }
-  for(const x of d.exp){ const c=coOfExp(x); const acc=expAcc(x), cc=expCc(x); out.push({k:"exp", id:x.id, vid:x.vid||x.id, no:x.no?"ص "+vchNo(x.no):"", manual:true, date:x.date||"", acc, cc, kind:accLabel(c,acc), gen:isGenExp(x), site:x.site||"", car:x.car||"", onTxt:ccName(c,cc), who:payeeName(x.payee), text:[x.inv?"فاتورة "+x.inv:"", x.note].filter(Boolean).join(" · "), amount:+x.amount||0, tax:vatPart(x.amount, vatExp(x), c), co:c}); }
+  for(const x of d.pays){ const c=x.co||coOfSite(x.site); const acc=payAcc(x), cc=payCc(x); out.push({k:"pays", atts:vAtts(x), id:x.id, vid:x.vid||x.id, no:x.no?"ق "+vchNo(x.no):"", manual:true, date:x.date||"", acc, cc, kind:accLabel(c,acc), inc:true, site:x.site, onTxt:ccName(c,cc), who:x.from||"", text:x.note||"", amount:+x.amount||0, tax:vatPart(x.amount, vatContract(x.site), c), co:c}); }
+  for(const x of d.exp){ const c=coOfExp(x); const acc=expAcc(x), cc=expCc(x); out.push({k:"exp", atts:vAtts(x), id:x.id, vid:x.vid||x.id, no:x.no?"ص "+vchNo(x.no):"", manual:true, date:x.date||"", acc, cc, kind:accLabel(c,acc), gen:isGenExp(x), site:x.site||"", car:x.car||"", onTxt:ccName(c,cc), who:payeeName(x.payee), text:[x.inv?"فاتورة "+x.inv:"", x.note].filter(Boolean).join(" · "), amount:+x.amount||0, tax:vatPart(x.amount, vatExp(x), c), co:c}); }
   for(const o of supData().orders) if(supPriced(o)){ const c=coOfSite(o.site); out.push({k:"ord", id:o.id, date:supDate(o), acc:"exp_proj_mat", cc:"s:"+o.site, kind:accLabel(c,"exp_proj_mat"), site:o.site, onTxt:locName(o.site), who:supVName(o.vendor), text:[o.mat, o.note].filter(Boolean).join(" · "), amount:supTotal(o), tax:vatPart(supTotal(o), vatOrd(o), c), co:c}); }
   const sd=scData();
-  for(const p of sd.pays){ const k=sd.contracts.find(x=>x.id===p.kid); if(!k) continue; const c=coOfSite(k.site); out.push({k:"spay", id:p.id, ...(p.vid?{vid:p.vid, no:"ص "+vchNo(p.no), manual:true}:{}), date:p.date||"", acc:"exp_proj_sub", cc:"s:"+k.site, kind:accLabel(c,"exp_proj_sub"), site:k.site, onTxt:locName(k.site), who:(scById(k.cid)||{}).name||"", text:[k.scope, p.note].filter(Boolean).join(" · "), amount:+p.amount||0, tax:vatPart(p.amount, vatSPay(p), c), co:c}); }
+  for(const p of sd.pays){ const k=sd.contracts.find(x=>x.id===p.kid); if(!k) continue; const c=coOfSite(k.site); out.push({k:"spay", atts:vAtts(p), id:p.id, ...(p.vid?{vid:p.vid, no:"ص "+vchNo(p.no), manual:true}:{}), date:p.date||"", acc:"exp_proj_sub", cc:"s:"+k.site, kind:accLabel(c,"exp_proj_sub"), site:k.site, onTxt:locName(k.site), who:(scById(k.cid)||{}).name||"", text:[k.scope, p.note].filter(Boolean).join(" · "), amount:+p.amount||0, tax:vatPart(p.amount, vatSPay(p), c), co:c}); }
   for(const it of eqData().items) if(isRent(it) && it.rent && it.rent.from){ const c=coOfSite(it.rent.site); const endM=(it.rent.to||t).slice(0,7);
     for(let m=it.rent.from.slice(0,7), i=0; m<=endM && i<120; m=addMonths(m,1), i++){ const amt=rentCost(it,m); if(!(amt>0)) continue; const [y,mm]=m.split("-").map(Number); let dt=m+"-"+String(new Date(Date.UTC(y,mm,0)).getUTCDate()).padStart(2,"0"); if(dt>t) dt=t;
       out.push({k:"rent", id:it.id+"_"+m, date:dt, acc:"exp_proj_rent", cc:"s:"+it.rent.site, kind:accLabel(c,"exp_proj_rent"), site:it.rent.site, onTxt:locName(it.rent.site), who:it.rent.vendor||"", text:it.name+" · "+monthLabel(m), amount:amt, tax:vatPart(amt, vatRent(it), c), co:c}); } }
@@ -2281,7 +2350,7 @@ function renderAcctLedger(){
     <button type="button" class="btn solid" id="lgGo">عرض</button>${S.downloads?'<button type="button" class="btn" data-pdf="ledger">PDF</button>':""}
   </div><div class="muted" style="margin-top:4px">اترك «من» و«إلى» فارغين لعرض كل السجلات.</div></div>
   <div class="tiles"><div class="tile t1"><b>${money(R.inc)}</b><span>الوارد (دفعات العملاء)</span></div><div class="tile t3"><b>${money(R.out)}</b><span>الصادر (المصروفات)</span></div><div class="tile t5"><b style="color:${R.inc-R.out>=0?"var(--s1)":"var(--s3)"}">${money(R.inc-R.out)}</b><span>الفرق</span></div></div>
-  <div class="card">${R.l.length?`<div class="muted" style="margin-bottom:6px">${R.l.length} حركة</div><div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>السند</th><th>الحساب</th><th>مركز الكلفة</th><th>الجهة</th><th>الوصف</th><th class="n">وارد</th><th class="n">صادر</th>${vOn?'<th class="n">الضريبة</th>':""}<th></th></tr></thead><tbody>${R.l.slice(0,500).map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(e.no||"")}</td><td>${esc(e.kind)}</td><td>${raw(e.onTxt||"")}</td><td>${raw(e.who||"")}</td><td>${raw(e.text||"")}</td><td class="n" style="color:var(--s1)">${e.inc?money(e.amount):""}</td><td class="n">${e.inc?"":money(e.amount)}</td>${vOn?`<td class="n">${e.tax?money(e.tax):""}</td>`:""}<td>${e.manual?`<span style="display:flex;gap:2px"><button type="button" class="ic" id="acEdit_${e.k}_${esc(e.id)}" data-vid="${esc(e.vid)}" aria-label="تعديل السند">✎</button>${S.downloads?`<button type="button" class="ic" id="acPrint_${e.k}_${esc(e.id)}" data-vid="${esc(e.vid)}" aria-label="طباعة السند">🖨</button>`:""}<button type="button" class="ic" id="acVdel_${e.k}_${esc(e.id)}" data-vid="${esc(e.vid)}" aria-label="حذف السند">✕</button></span>`:""}</td></tr>`).join("")}
+  <div class="card">${R.l.length?`<div class="muted" style="margin-bottom:6px">${R.l.length} حركة</div><div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>السند</th><th>الحساب</th><th>مركز الكلفة</th><th>الجهة</th><th>الوصف</th><th class="n">وارد</th><th class="n">صادر</th>${vOn?'<th class="n">الضريبة</th>':""}<th></th></tr></thead><tbody>${R.l.slice(0,500).map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(e.no||"")}</td><td>${esc(e.kind)}</td><td>${raw(e.onTxt||"")}</td><td>${raw(e.who||"")}</td><td>${raw(e.text||"")}${(e.atts||[]).map(id=>` <button type="button" class="ic" data-vph="${esc(id)}" aria-label="عرض الفاتورة" title="عرض الفاتورة">📎</button>`).join("")}</td><td class="n" style="color:var(--s1)">${e.inc?money(e.amount):""}</td><td class="n">${e.inc?"":money(e.amount)}</td>${vOn?`<td class="n">${e.tax?money(e.tax):""}</td>`:""}<td>${e.manual?`<span style="display:flex;gap:2px"><button type="button" class="ic" id="acEdit_${e.k}_${esc(e.id)}" data-vid="${esc(e.vid)}" aria-label="تعديل السند">✎</button>${S.downloads?`<button type="button" class="ic" id="acPrint_${e.k}_${esc(e.id)}" data-vid="${esc(e.vid)}" aria-label="طباعة السند">🖨</button>`:""}<button type="button" class="ic" id="acVdel_${e.k}_${esc(e.id)}" data-vid="${esc(e.vid)}" aria-label="حذف السند">✕</button></span>`:""}</td></tr>`).join("")}
   <tr style="font-weight:700"><td colspan="6">المجموع</td><td class="n">${money(R.inc)}</td><td class="n">${money(R.out)}</td>${vOn?`<td class="n">${money(R.tIn+R.tOut)}</td>`:""}<td></td></tr></tbody></table></div>${R.l.length>500?'<div class="muted">تظهر أول 500 حركة. ضيّق الفترة.</div>':""}
   <div class="muted" style="margin-top:6px">فواتير المواد والإيجار ودفعات المقاولين المسجّلة من قسمها تُعدَّل من أقسامها. ✎ و✕ في سطر سند تفتح أو تحذف السند كله. سداد الموردين يظهر في «الصناديق» وفي قسم الموردين.</div>`:'<div class="muted">لا توجد حركات بهذه الشروط.</div>'}</div>`;
 }
@@ -2401,7 +2470,13 @@ async function acctClick(t){
     S.vView=null; S.vD=D; S.acEdit={vid:D.vid}; S.acCo=D.co; S.acPick=D.co; S.acView="entry"; S.acEntry=D.kind; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
   if(t.id==="acEditCancel"){ S.vView=S.acEdit&&S.acEdit.vid?{vid:S.acEdit.vid}:null; S.acEdit=null; S.vD=null; render(); return true; }
   if(/^acNav_/.test(t.id||"")){ vNavGo(t.id.slice(6)); return true; }
+  if(/^acPrintA_/.test(t.id||"")){ const h=vchHead(t.dataset.vid); if(!h) return true; toast("جارٍ تجهيز الفواتير…");
+    try{ await Promise.all(h.lines.flatMap(L=>vAtts(L.r)).map(id=>window.__assetUrlAsync(id))); }catch(e){ toast("تعذّر تحميل بعض الصور."); }
+    S.vchPrint={vid:t.dataset.vid, atts:true}; exportPdf("voucher"); return true; }
   if(/^acPrint_/.test(t.id||"")){ S.vchPrint={vid:t.dataset.vid}; exportPdf("voucher"); return true; }
+  if(/^acVAttDel_/.test(t.id||"")){ const D=S.vD; const l=D&&D.lines[+t.dataset.i]; if(!l) return true; const id=vAtts(l)[+t.dataset.j]; l.atts=vAtts(l).filter((x,j)=>j!==+t.dataset.j); if(id && !D.vid){ try{ S.assets.delete(id); }catch(e){} } render(); return true; }
+  if(/^acVAtt_/.test(t.id||"")){ S.vAttLine=+t.dataset.i; const f=$("vAttFile"); if(f){ f.value=""; f.click(); } return true; }
+  if(/^acVScan_/.test(t.id||"")){ scOpen(+t.dataset.i, false); return true; }
   if(t.id==="acPreExp"||t.id==="acPreRv"){ const id=S.acctSel; S.acCo=coOfSite(id); S.acPick=S.acCo; S.acPre={cc:"s:"+id, acc:t.id==="acPreRv"?"inc_pay":""}; S.vD=null; S.acEdit=null; S.acView="entry"; S.acEntry=t.id==="acPreRv"?"rv":"pv"; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
   if(t.id==="acAddPay"){ await acctAddPay(); return true; }
   if(t.id==="vatFiled"){ const co=t.dataset.co, key=t.dataset.per; const was=vatFiledRec(co,key); await acctMutate(D=>{ const v={...(D.vat||{})}; const f={...(v.filed||{})}; if(was){ delete f[co+":"+key]; if(co==="shj") delete f[key]; } else f[co+":"+key]={at:Date.now(), by:S.me}; v.filed=f; D.vat=v; }); toast(was?"أُلغيت العلامة":"سُجّل تقديم الإقرار"); return true; }
