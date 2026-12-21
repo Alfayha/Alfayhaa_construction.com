@@ -2000,9 +2000,13 @@ function reportPtStmt(){
   const body=`<div class="rpt-tiles"><div><b>${money(R.cr)}</b>${sup?"قيمة الفواتير":"قيمة العقود"}</div><div><b>${money(R.dr)}</b>المدفوع</div><div><b>${money(R.bal)}</b>الباقي له</div>${!sup&&R.due?`<div><b>${money(R.due)}</b>المستحق حسب الإنجاز</div>`:""}</div>${stmtRpt(sel.t,R)}<p class="rpt-note">${co?esc(coName(co)):"الشركتان"} · المبالغ بالدرهم · حتى ${esc(todayStr())}.</p><div class="rpt-sign"><div>المحاسب<br><br>..................</div><div>${sup?"المورد":"المقاول"}<br><br>..................</div></div>`;
   return {html:rptShell(`كشف حساب ${sup?"المورد":"المقاول"}: ${esc(P.name)}`, co?esc(coName(co)):"الشركتان", body, "landscape"), orient:"landscape", name:`كشف-${sup?"مورد":"مقاول"}-${P.name}-${todayStr()}`};
 }
+/* الأرصدة الافتتاحية للصناديق: acct/main.open = {co:{cash,bank}} بتاريخ OPEN_DATE؛ حركة في الصندوق فقط (لا مصروف ولا إيراد ولا ضريبة) */
+const OPEN_DATE="2027-01-01";
+function boxOpen(co){ const o=((S.acct&&S.acct.open)||{})[co]||{}; const r={}; for(const [b] of BOXES) r[b]=+o[b]||0; return r; }
 /* الصناديق: حركات السندات التي لها صندوق */
 function boxMoves(co){
-  const out=[];
+  const out=[]; const op=boxOpen(co);
+  for(const [b] of BOXES) if(op[b]) out.push({date:OPEN_DATE, box:b, vid:"", no:"", who:"", text:"رصيد افتتاحي", inc:op[b]>0, amount:Math.abs(op[b]), at:-1, open:true});
   for(const L of vchAll()){ if(L.co!==co || !L.r.box) continue; const d=vchLineTxt(L);
     out.push({date:L.r.date||"", box:L.r.box, vid:L.vid, no:(L.kind==="pv"?"ص ":"ق ")+vchNo(L.r.no), who:d.who, text:d.what, inc:L.kind==="rv", amount:+L.r.amount||0, at:L.r.at||0}); }
   return out.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.at||0)-(b.at||0));
@@ -2025,7 +2029,9 @@ function renderAcctBox(){
   <tr class="muted"><td colspan="6">الرصيد ${R.from?"قبل "+esc(R.from):"السابق"}</td><td class="n">${money(R.open)}</td></tr>
   ${R.rows.map(m=>`<tr><td>${esc(m.date)}</td><td>${esc(m.no)}</td><td>${raw(m.who||"")}</td><td>${raw(m.text||"")}</td><td class="n" style="color:var(--s1)">${m.inc?money(m.amount):""}</td><td class="n">${m.inc?"":money(m.amount)}</td><td class="n">${money(m.bal)}</td></tr>`).join("")}
   <tr style="font-weight:700"><td colspan="4">المجموع والرصيد</td><td class="n">${money(R.inc)}</td><td class="n">${money(R.out)}</td><td class="n">${money(R.close)}</td></tr></tbody></table></div>
-  <div class="muted" style="margin-top:6px">يظهر هنا ما سُجّل بسندات الصرف والقبض. الأرصدة الافتتاحية (01-01-2027) تأتي في المرحلة الثالثة.</div></div>`;
+  <div class="muted" style="margin-top:6px">يظهر هنا ما سُجّل بسندات الصرف والقبض، والرصيد الافتتاحي بتاريخ ${OPEN_DATE}.</div></div>
+  <div class="card"><h2>الأرصدة الافتتاحية – ${raw(C.name)}</h2><p class="muted">المبلغ الموجود فعلاً في الصندوق وفي البنك أول يوم ${OPEN_DATE}. يظهر أول سطر في الكشف، ولا يدخل في المصروفات ولا الإيرادات ولا الضريبة.</p>
+  <div class="row-tools" style="align-items:flex-end">${BOXES.map(([b,t])=>`<label class="f" style="min-width:170px">${t} (درهم)<input type="number" id="opIn_${b}" step="any" inputmode="decimal" value="${boxOpen(co)[b]||""}"></label>`).join("")}<button type="button" class="btn solid" id="acOpenSave">حفظ الأرصدة الافتتاحية</button></div></div>`;
 }
 function reportBox(){
   const co=entryCo(); const C=coById(co); const R=boxRows(co);
@@ -2341,6 +2347,9 @@ async function acctClick(t){
     if(await acctMutate(D=>{ D.clients=(D.clients||[]).map(x=>x.id===id?{...x, name:nm}:x); D.pays=D.pays.map(x=>x.client===id?{...x, from:nm}:x); })) toast("حُفظ"); return true; }
   if(/^acClDel_/.test(t.id)){ const id=t.dataset.id; const c=clientById(id); if(!c || clientSites(id).length) return true; if(!confirm("حذف العميل «"+c.name+"»؟")) return true;
     if(await acctMutate(D=>{ D.clients=(D.clients||[]).filter(x=>x.id!==id); })) toast("حُذف"); return true; }
+  if(t.id==="acOpenSave"){ const co=entryCo(); const v={}; for(const [b] of BOXES){ const x=$("opIn_"+b).value.trim(); const n=x===""?0:+x; if(!isFinite(n)){ toast("اكتب رقماً صحيحاً."); return true; } v[b]=Math.round(n*100)/100; }
+    const old=boxOpen(co); if(BOXES.every(([b])=>old[b]===v[b])){ toast("لا تغيير."); return true; }
+    if(await acctMutate(D=>{ D.open={...((D.open&&typeof D.open==="object")?D.open:{}), [co]:v}; }, {k:"acct", a:"open", co:coName(co), note:BOXES.map(([b,t])=>t+" "+money(old[b])+" ← "+money(v[b])).join(" · ")})) toast("حُفظت الأرصدة الافتتاحية"); return true; }
   if(t.id==="acBxGo"){ S.bx={...(S.bx||{}), from:$("bxFrom").value, to:$("bxTo").value}; render(); return true; }
   if(t.id==="acSavePv"){ await saveVoucher("pv"); return true; }
   if(t.id==="acSaveRv"){ await saveVoucher("rv"); return true; }
@@ -2431,6 +2440,8 @@ function describe(e){
   if(e.k==="lists"){ const parts=[]; if(e.addW&&e.addW.length) parts.push("أضاف: "+e.addW.map(raw).join("، ")); if(e.delW&&e.delW.length) parts.push("حذف: "+e.delW.map(raw).join("، ")); if(e.addS&&e.addS.length) parts.push("أضاف موقع: "+e.addS.map(raw).join("، ")); if(e.delS&&e.delS.length) parts.push("حذف موقع: "+e.delS.map(raw).join("، ")); return "عدّل القوائم"+(parts.length?`<div class="muted" style="margin-top:4px">${parts.join("<br>")}</div>`:" (بدون تغيير في الأسماء)"); }
   if(e.k==="prog") return `حدّث تقدم ${raw(e.site||"")}: ${raw(e.stage||"")} ${pctTxt(e.from||0)} ← ${pctTxt(e.to||0)}${e.photos?` · ${e.photos} صورة`:""}`;
   if(e.k==="site") return `${e.action==="delete"?"حذف الموقع":e.action==="add"?"أضاف الموقع":e.action==="done"?"سجّل تسليم المشروع":e.action==="reopen"?"أعاد فتح المشروع":"عدّل الموقع"} ${raw(e.site||"")}${e.date?` · ${esc(e.date)}`:""}`;
+  if(e.k==="acct"){ const L={pv:"سجّل سند صرف","edit-pv":"عدّل سند صرف","del-pv":"حذف سند صرف",rv:"سجّل سند قبض","edit-rv":"عدّل سند قبض","del-rv":"حذف سند قبض",exp:"سجّل مصروفاً",pay:"سجّل دفعة عميل",contract:"حفظ قيمة عقد",open:"عدّل الأرصدة الافتتاحية"};
+    return `${L[e.a]||"عدّل الحسابات"}${e.no?` رقم ${esc(vchNo(e.no))}`:""}${e.co?` · ${raw(e.co)}`:""}${e.site?` · ${raw(e.site)}`:""}${e.amount?` · ${money(e.amount)} درهم`:""}${e.acc?` · ${esc(e.acc)}`:""}${e.note?`<div class="muted" style="margin-top:4px">${esc(e.note)}</div>`:""}`; }
   if(e.k==="subc") return scLogText(e);
   if(e.k==="equip") return eqLogText(e);
   if(e.k==="sup") return supLogText(e);
