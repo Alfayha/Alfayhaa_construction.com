@@ -1025,7 +1025,7 @@ function renderLeaveReq(){
   }
   const mine=(mgr?all:all.filter(r=>r.by===S.me)).filter(r=>r.status!=="pending" || !mgr).sort((a,b)=>(b.dAt||b.at)-(a.dAt||a.at)).slice(0,40);
   const ST={pending:"⏳ بانتظار الموافقة", approved:"✅ موافق", rejected:"✖ مرفوض"};
-  h+=`<div class="card"><h2>${mgr?"آخر الطلبات":"طلباتي"}</h2>${mine.length?`<div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th>النوع</th><th>من</th><th>إلى</th><th>الحالة</th><th>ملاحظة</th>${mgr?"<th></th>":""}</tr></thead><tbody>${mine.map(r=>`<tr><td>${raw(wName(r.wid))}</td><td>${esc(r.type)}</td><td>${esc(r.from)}</td><td>${esc(r.to)}</td><td>${ST[r.status]||""}${r.status==="approved"?(r.paid?" · براتب":" · بدون راتب"):""}</td><td>${raw(r.dNote||"")}</td>${mgr?`<td>${r.status==="approved"?`<button type="button" class="ic" data-lrqdel="${esc(r.id)}" aria-label="إلغاء الإجازة">✕</button>`:""}</td>`:""}</tr>`).join("")}</tbody></table></div>`:'<div class="muted">لا توجد طلبات.</div>'}</div>`;
+  h+=`<div class="card"><h2>${mgr?"آخر الطلبات":"طلباتي"}</h2>${mine.length?`<div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th>النوع</th><th>من</th><th>إلى</th><th>الحالة</th><th>ملاحظة</th>${mgr?"<th></th>":""}</tr></thead><tbody>${mine.map(r=>`<tr><td>${raw(wName(r.wid))}</td><td>${esc(r.type)}</td><td>${esc(r.from)}</td><td>${esc(r.to)}</td><td>${ST[r.status]||""}${r.status==="approved"?(r.paid?" · براتب":" · بدون راتب"):""}</td><td>${raw(r.dNote||"")}</td>${mgr?`<td><span style="display:flex;gap:4px">${r.status==="approved"?`<button type="button" class="ic" data-lrqdel="${esc(r.id)}" aria-label="إلغاء الإجازة" title="إلغاء الإجازة (تبقى مسجّلة كمرفوضة)">✕</button>`:""}${S.isOwner?`<button type="button" class="ic" data-lrqrm="${esc(r.id)}" aria-label="حذف نهائي" title="حذف الطلب نهائياً">🗑</button>`:""}</span></td>`:""}</tr>`).join("")}</tbody></table></div>`:'<div class="muted">لا توجد طلبات.</div>'}</div>`;
   return h;
 }
 async function lrqClick(t){
@@ -1045,6 +1045,9 @@ async function lrqClick(t){
     if(await lrqMutate(D=>{ D.list=D.list.map(x=>x.id===id?{...x, status:ok?"approved":"rejected", paid:ok?!!(pb&&pb.checked):false, dBy:S.me, dAt:Date.now(), dNote:(nb&&nb.value.trim())||""}:x); })){
       logEvent({k:"leaveReq", a:ok?"approve":"reject", w:wName(r.wid), type:r.type, from:r.from, to:r.to}); toast(ok?"تمت الموافقة":"رُفض الطلب"); render(); }
     return; }
+  if(t.dataset.lrqrm){ if(!S.isOwner) return; const id=t.dataset.lrqrm; const r=lrqList().find(x=>x.id===id); if(!r) return;
+    if(!confirm("حذف طلب إجازة "+wName(r.wid)+" ("+r.from+" إلى "+r.to+") نهائياً؟\nيختفي من القائمة ومن تنبيهات صاحب الطلب."+(r.status==="approved"?"\nالإجازة موافق عليها: بعد الحذف ترجع أيامها أيام عمل عادية.":""))) return;
+    if(await lrqMutate(D=>{ D.list=D.list.filter(x=>x.id!==id); })){ if(r.photo){ try{ S.assets.delete(r.photo); }catch(e){} } logEvent({k:"leaveReq", a:"remove", w:wName(r.wid), type:r.type, from:r.from, to:r.to}); toast("حُذف الطلب نهائياً"); render(); } return; }
   if(t.dataset.lrqdel){ const id=t.dataset.lrqdel; const r=lrqList().find(x=>x.id===id); if(!r || !confirm("إلغاء إجازة "+wName(r.wid)+" من "+r.from+" إلى "+r.to+"؟")) return;
     if(await lrqMutate(D=>{ D.list=D.list.map(x=>x.id===id?{...x, status:"rejected", dNote:"أُلغيت بعد الموافقة", dBy:S.me, dAt:Date.now()}:x); })){ logEvent({k:"leaveReq", a:"cancel", w:wName(r.wid)}); toast("أُلغيت"); render(); } return; }
 }
@@ -1098,7 +1101,7 @@ function notifAll(){
   if(canManage() && vatCfg() && S.acctLoaded) for(const c of companies().filter(c=>c.on)){ for(const p of vatPeriods(c.id).filter(p=>t>p.end && !vatFiledRec(c.id,p.key))) add("vat", t>p.due?2:1, `${c.name}: إقرار ${vatPeriodLabel(p)}، ${t>p.due?"تجاوز آخر موعد":"آخر موعد"} ${p.due}`, "vat:"+c.id+":"+p.key); }
   if(canManage() && S.acctLoaded) for(const s of acctProjects()){ const a=acctSite(s.id); if(!a.contract) continue; const o=Math.round(overall(s)), pp=acPct(a.got,a.contract); if(o-pp>=15) add("clients",1,`${s.name}: الإنجاز ${o}% والمدفوع ${pp}%`,"clients"); }
   if(lrqCanRequest()){ if(canManage()){ const n=lrqList().filter(r=>r.status==="pending").length; if(n) add("leave",1,`${n} طلب إجازة بانتظار موافقتك`,"leave"); }
-    for(const r of lrqList().filter(r=>r.by===S.me && r.status!=="pending" && Date.now()-(r.dAt||0)<3*864e5)) add("leave",r.status==="approved"?1:2,`إجازة ${wName(r.wid)} (${r.from} إلى ${r.to}): ${r.status==="approved"?"تمت الموافقة":"رُفضت"}${r.dNote?" – "+r.dNote:""}`,"leave"); }
+    for(const r of lrqList().filter(r=>r.by===S.me && r.status!=="pending" && Date.now()-(r.dAt||0)<3*864e5 && (r.to||"")>=todayStr())) add("leave",r.status==="approved"?1:2,`إجازة ${wName(r.wid)} (${r.from} إلى ${r.to}): ${r.status==="approved"?"تمت الموافقة":"رُفضت"}${r.dNote?" – "+r.dNote:""}`,"leave"); }
   if(S.isOwner){ const b=bkAutoNotif(); if(b) add("backup", b.lvl, b.text, "backup"); }
   if(S.isOwner && S.bkLast!==undefined && Date.now()-(S.bkLast||0) >= 7*864e5) add("backup",1, S.bkLast?"مرّ أكثر من 7 أيام على آخر نسخة احتياطية":"لم تؤخذ نسخة احتياطية بعد","backup");
   return out;
@@ -2570,6 +2573,7 @@ function describe(e){
   if(e.k==="site") return `${e.action==="delete"?"حذف الموقع":e.action==="add"?"أضاف الموقع":e.action==="done"?"سجّل تسليم المشروع":e.action==="reopen"?"أعاد فتح المشروع":"عدّل الموقع"} ${raw(e.site||"")}${e.date?` · ${esc(e.date)}`:""}`;
   if(e.k==="acct"){ const L={pv:"سجّل سند صرف","edit-pv":"عدّل سند صرف","del-pv":"حذف سند صرف",rv:"سجّل سند قبض","edit-rv":"عدّل سند قبض","del-rv":"حذف سند قبض",exp:"سجّل مصروفاً",pay:"سجّل دفعة عميل",contract:"حفظ قيمة عقد",open:"عدّل الأرصدة الافتتاحية"};
     return `${L[e.a]||"عدّل الحسابات"}${e.no?` رقم ${esc(vchNo(e.no))}`:""}${e.co?` · ${raw(e.co)}`:""}${e.site?` · ${raw(e.site)}`:""}${e.amount?` · ${money(e.amount)} درهم`:""}${e.acc?` · ${esc(e.acc)}`:""}${e.note?`<div class="muted" style="margin-top:4px">${esc(e.note)}</div>`:""}`; }
+  if(e.k==="leaveReq") return `${({send:"طلب إجازة",approve:"وافق على إجازة",reject:"رفض إجازة",cancel:"ألغى إجازة",remove:"حذف طلب إجازة نهائياً"})[e.a]||"طلبات الإجازة"}: ${raw(e.w||"")}${e.type?` · ${esc(e.type)}`:""}${e.from?` · ${esc(e.from)} إلى ${esc(e.to||"")}`:""}`;
   if(e.k==="backup") return `أخذ نسخة احتياطية${e.hd?` على الهارد (${esc(e.hd)})`:""}${e.n?` · ${esc(e.n)} سجلاً`:""}`;
   if(e.k==="restore") return `استعاد نسخة احتياطية${e.n?` · ${esc(e.n)} سجلاً`:""}`;
   if(e.k==="subc") return scLogText(e);
@@ -5196,7 +5200,7 @@ document.addEventListener("click", ev=>{
   if(t.dataset.nhide){ notifHidSet(t.dataset.nhide, true); toast("أُخفي الإشعار"); render(); return; }
   if(t.dataset.nshow){ notifHidSet(t.dataset.nshow, false); render(); return; }
   if(t.id==="notifHidBtn"){ S.notifShowHid=!S.notifShowHid; render(); return; }
-  if(S.tab==="leave" && (t.id==="lrqSend"||t.dataset.lrqok||t.dataset.lrqno||t.dataset.lrqdel)){ lrqClick(t); return; }
+  if(S.tab==="leave" && (t.id==="lrqSend"||t.dataset.lrqok||t.dataset.lrqno||t.dataset.lrqdel||t.dataset.lrqrm)){ lrqClick(t); return; }
   if(S.tab==="payees" && /^py(Add|Ed_|Del_)/.test(t.id||"")){ payeesClick(t); return; }
   if(S.tab==="chart" && (/^chCo_/.test(t.id||"")||t.dataset.chadd||t.dataset.chren||t.dataset.chdel||t.id==="ccAdd"||t.dataset.ccren||t.dataset.ccdel)){ chartClick(t); return; }
   if(/^goVat_/.test(t.id||"")){ S.tab="acct"; acPickSet(t.dataset.co); S.acView="vat"; S.vatPer=t.dataset.per; render(); window.scrollTo(0,0); return; }
