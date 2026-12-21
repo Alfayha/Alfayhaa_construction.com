@@ -4914,7 +4914,7 @@ function hdRun(pick, after){
   bkDlgShow("جارٍ حفظ النسخة على الهارد… لا تغلق الصفحة.",[{t:"انتظر…", off:true, f:()=>{}}]);
   hdSave(pick, say).then(r=>{ S.hdBusy=false;
     if(after){ bkDlgClose(); toast("✓ حُفظت النسخة على الهارد"); after(); return; }
-    bkDlgShow("✓ حُفظت النسخة في المجلد «"+r.dir+"»: "+r.n+" سجلاً، "+r.kb+" كيلوبايت"+(r.full?" (مع الصور)":"")+". يمكنك إغلاق البرنامج الآن.",[{t:"تم", f:()=>{ bkDlgClose(); if(S.tab==="backup") render(); }}]);
+    bkDlgShow("✓ حُفظت النسخة في المجلد «"+r.dir+"»: "+r.n+" سجلاً، "+r.kb+" كيلوبايت"+(r.full?" (مع الصور)":"")+".",[{t:"تم", f:()=>{ bkDlgClose(); if(S.tab==="backup") render(); }}]);
   }).catch(e=>{ S.hdBusy=false; const nm=(e&&e.name)||"";
     if(nm==="AbortError"){ bkDlgClose(); if(after) hdOutAsk(after); return; }
     const msg = nm==="NotFoundError" ? "لم أجد مجلد النسخ. هل الهارد موصول بالكمبيوتر؟" : nm==="NotAllowedError"||nm==="SecurityError" ? "المتصفح لم يسمح بالكتابة في المجلد. اضغط «حاول مرة أخرى» ثم «سماح» (Allow)." : "تعذّر الحفظ على الهارد: "+((e&&e.message)||e);
@@ -4934,18 +4934,10 @@ document.addEventListener("click", ev=>{
   const b=ev.target.closest && ev.target.closest("#fbOut2,#fbOut"); if(!b || S.hdOut || !hdCan()) return;
   ev.preventDefault(); ev.stopPropagation(); hdOutAsk(()=>{ S.hdOut=true; try{ sessionStorage.removeItem("hdAsked"); }catch(e){} try{ firebase.auth().signOut(); }catch(e){ b.click(); } });
 }, true);
-/* الإغلاق بـ✕ (تجربة): المتصفح يعرض رسالته العامة «مغادرة الموقع؟»؛ إن اختار «إلغاء» يظهر سؤال الحفظ. لا يُسأل إن حُفظت نسخة خلال 10 دقائق أو أجاب «لا» قبل دقيقتين. */
-window.addEventListener("beforeunload", ev=>{
-  if(!hdCan() || S.hdOut || S.hdBusy) return; const now=Date.now();
-  if(now-(hdInfo().at||0) < 10*60e3 || now-(S.hdNoAt||0) < 2*60e3) return;
-  ev.preventDefault(); ev.returnValue="";
-  setTimeout(()=>{ if(S.hdBusy) return; bkDlgShow("هل تريد حفظ نسخة احتياطية على الهارد قبل إغلاق البرنامج؟",[
-    {t:"نعم", f:()=>hdRun(false)},{t:"لا، أغلق بلا حفظ", sec:true, f:()=>{ S.hdNoAt=Date.now(); bkDlgClose(); toast("يمكنك إغلاق النافذة الآن."); }}]); }, 400);
-});
 function hdSection(){
   if(!hdCan()) return ""; const I=hdInfo();
   return `<div class="card" style="margin-top:8px"><h2>النسخ على الهارد (هذا الكمبيوتر)</h2>
-  <p class="muted">عند ضغط «خروج» يسألك البرنامج: تريد الحفظ؟ وعند إغلاق النافذة بعلامة ✕ يسألك المتصفح «مغادرة الموقع؟»: اضغط «إلغاء» ليظهر سؤال الحفظ. الملف يُحفظ في المجلد الذي اخترته على الهارد، ويُستعاد من «استعادة من نسخة احتياطية». فيه الرواتب والحسابات وغير مشفّر، فاحفظ الهارد في مكان مقفل.</p>
+  <p class="muted">عند ضغط «خروج» يسألك البرنامج: تريد الحفظ؟ الملف يُحفظ في المجلد الذي اخترته على الهارد، ويُستعاد من «استعادة من نسخة احتياطية». فيه الرواتب والحسابات وغير مشفّر، فاحفظ الهارد في مكان مقفل.</p>
   <div class="muted">المجلد: <b>${I.dir?esc(I.dir):"لم يُختر بعد"}</b>${I.at?` · آخر حفظ: ${esc(new Date(I.at).toLocaleString("ar-AE-u-nu-latn",{timeZone:TZ,dateStyle:"medium",timeStyle:"short"}))} (${esc(I.n)} سجلاً، ${esc(I.kb)} كيلوبايت)`:""}</div>
   <div class="row-tools" style="margin-top:8px"><button type="button" class="btn solid" id="hdNow">حفظ على الهارد الآن</button><button type="button" class="btn" id="hdPick">${I.dir?"تغيير المجلد":"اختيار المجلد"}</button></div></div>`;
 }
