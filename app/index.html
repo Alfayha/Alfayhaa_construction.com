@@ -1652,11 +1652,14 @@ function ccName(co,key){ if(!key) return "المصروفات العامة"; cons
   if(t==="s") return locName(id); if(t==="c"){ const it=eqById(id); return it ? eqIcon(it)+it.name : "معدة محذوفة"; }
   const c=chartOf(co).ccs.find(x=>x.id===id); return c?c.name:"مركز محذوف"; }
 function ccOptions(co, sel, opts){
-  opts=opts||{}; const prj=siteList().filter(s=>coOfSite(s.id)===co && s.project!==false);
+  /* المشروع المنجز لا يظهر في سند جديد (opts.all = كشف الحسابات: يظهر في مجموعة «المشاريع المنجزة») */
+  opts=opts||{}; const allP=siteList().filter(s=>coOfSite(s.id)===co && s.project!==false);
+  const prj=allP.filter(s=>!s.done), dn=allP.filter(s=>s.done), shown=opts.all?allP:prj;
   const o=(v,t)=>`<option value="${esc(v)}" ${sel===v?"selected":""}>${esc(t)}</option>`;
-  const old = sel && sel!=="__all" && !prj.some(s=>"s:"+s.id===sel) ? `<option value="${esc(sel)}" selected>${esc(ccName(co,sel))} (قديم)</option>` : "";
+  const old = sel && sel!=="__all" && !shown.some(s=>"s:"+s.id===sel) ? `<option value="${esc(sel)}" selected>${esc(ccName(co,sel))} (${dn.some(s=>"s:"+s.id===sel)?"منجز":"قديم"})</option>` : "";
   return (opts.all?o("__all","كل مراكز الكلفة"):"")+(opts.noGen?"":o("","المصروفات العامة"))
-    +(prj.length?`<optgroup label="المشاريع">${prj.map(s=>o("s:"+s.id,s.name)).join("")}</optgroup>`:"")+old;
+    +(prj.length?`<optgroup label="${opts.all&&dn.length?"المشاريع الحالية":"المشاريع"}">${prj.map(s=>o("s:"+s.id,s.name)).join("")}</optgroup>`:"")
+    +(opts.all&&dn.length?`<optgroup label="المشاريع المنجزة">${dn.map(s=>o("s:"+s.id,s.name)).join("")}</optgroup>`:"")+old;
 }
 function accOptions(co, root, sel){
   const ls=accLeaves(co,root).slice().sort((a,b)=>(+a.no||999)-(+b.no||999));
@@ -1780,8 +1783,8 @@ function vLineHtml(co, kind, l, i, n, pl, vOn){
   let body, hint="";
   if(kind==="rv"){
     const cls=clientsOf(co); const cs=l.client?clientSites(l.client):null;
-    const rvPs = cs || siteList().filter(s=>coOfSite(s.id)===co && s.project!==false);
-    const ccSel = `<option value="">اختر المشروع…</option>${rvPs.map(s=>`<option value="s:${esc(s.id)}" ${l.cc==="s:"+s.id?"selected":""}>${esc(s.name)}</option>`).join("")}${l.cc && !rvPs.some(s=>"s:"+s.id===l.cc)?`<option value="${esc(l.cc)}" selected>${esc(ccName(co,l.cc))} (قديم)</option>`:""}`;
+    const rvPs = (cs || siteList().filter(s=>coOfSite(s.id)===co && s.project!==false)).filter(rvOpen);
+    const ccSel = `<option value="">اختر المشروع…</option>${rvPs.map(s=>`<option value="s:${esc(s.id)}" ${l.cc==="s:"+s.id?"selected":""}>${esc(s.name)}</option>`).join("")}${l.cc && !rvPs.some(s=>"s:"+s.id===l.cc)?`<option value="${esc(l.cc)}" selected>${esc(ccName(co,l.cc))} (${(siteById(l.cc.slice(2))||{}).done?"منجز":"قديم"})</option>`:""}`;
     body=`<label class="f" style="flex:1;min-width:160px">العميل<select ${F("client")} data-raw><option value="">${l.from&&!l.client?esc(l.from)+" (غير مسجّل)":"— بدون —"}</option>${cls.map(c=>`<option value="${esc(c.id)}" ${l.client===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>
       <label class="f" style="flex:1;min-width:180px">الحساب<select ${F("acc")} data-raw>${accOptions(co,"inc",l.acc||"inc_pay")}</select></label>
       <label class="f" style="flex:1;min-width:180px">المشروع (مركز الكلفة)<select ${F("cc")} data-raw>${ccSel}</select></label>${amt}${note}`;
@@ -1875,6 +1878,7 @@ async function saveVoucher(kind){
   if(!L.length){ toast("اكتب سطراً واحداً على الأقل."); return; }
   for(const l of L){ const n="السطر "+(D.lines.indexOf(l)+1)+": "; const s=(l.cc||"").startsWith("s:")&&siteById(l.cc.slice(2)); const proj=!!(s&&s.project!==false);
     if(!(+l.amount>0)){ toast(n+"اكتب المبلغ."); return; }
+    if(kind!=="rv" && l.t!=="sup" && l.t!=="sub" && s && s.done && !S.acEdit){ toast(n+"«"+s.name+"» مشروع منجز. سجّل المصروف على «الصيانة العامة» واكتب اسم المشروع في الوصف."); return; }
     if(kind==="rv"){ if(!l.acc){ toast(n+"اختر الحساب."); return; } if(!proj){ toast(n+"اختر المشروع."); return; } }
     else if(l.t==="sup"){ if(!l.vendor || !supVendor(l.vendor)){ toast(n+"اختر المورد."); return; } }
     else if(l.t==="sub"){ if(!l.kid || !kById(l.kid)){ toast(n+"اختر عقد المقاول."); return; } }
@@ -2158,6 +2162,10 @@ async function acctMutate(fn, ev){
   }catch(e){ toast(e&&e.code==="permission_denied" ? "قاعدة البيانات رفضت الحفظ: تحتاج نشر القاعدة الجديدة في Firebase." : "لم يُحفظ. تحقق من الإنترنت وحاول مرة أخرى."); return false; }
 }
 function acctProjects(){ return siteList().filter(s=>s.project!==false); }
+/* سند القبض: المشروع المنجز يظهر فقط إن كان له عقد وبقي على العميل مبلغ */
+function rvOpen(s){ if(!s.done) return true; const a=acctSite(s.id); return a.contract>0 && a.remain>0.005; }
+/* مشروع مفتوح بلا قيمة عقد (مثل الصيانة العامة): تكلفته على الشركة، ولا يأخذ من المصروفات العامة. المنجز بلا عقد خارج الحسابات. */
+function noContractCost(co){ let v=0; for(const s of acctProjects()){ if(s.done || (co && coOfSite(s.id)!==co) || acctSite(s.id).contract>0) continue; v+=acctCost(s).total-vatInputSite(s.id); } return v; }
 function acctSite(id){ const d=acctData(); const p=d.projects[id]||{};
   const pays=d.pays.filter(x=>x.site===id), exp=d.exp.filter(x=>x.site===id);
   const got=pays.reduce((a,x)=>a+(+x.amount||0),0), other=exp.reduce((a,x)=>a+(+x.amount||0),0);
@@ -2171,7 +2179,7 @@ function genAllocMap(co){
   if(memo[co] && now-memo[co].t<800 && memo[co].a===S.acct) return memo[co].m;
   const gen={};
   for(const x of acctData().exp){ if(!isGenExp(x) || coOfExp(x)!==co) continue; const mon=(x.date||"").slice(0,7); if(!mon) continue; gen[mon]=(gen[mon]||0)+(+x.amount||0)-vatPart(x.amount, vatExp(x), co); }
-  const ps=acctProjects().filter(s=>coOfSite(s.id)===co); const m={}; let left=0;
+  const ps=acctProjects().filter(s=>coOfSite(s.id)===co && acctSite(s.id).contract>0); const m={}; let left=0;
   for(const [mon,G] of Object.entries(gen)){
     if(!(G>0)) continue;
     const b=ps.map(s=>{ let v=siteCostMonth(s,mon); for(const x of acctData().exp) if(x.site===s.id && (x.date||"").slice(0,7)===mon) v+=(+x.amount||0); return [s.id, Math.max(0,v)]; });
@@ -2246,14 +2254,16 @@ function acctMoneyRows(list, key, noForm){
 }
 function renderAcctOne(s, prof){
   const a=acctSite(s.id); const o=Math.round(overall(s)); const pp=acPct(a.got,a.contract);
-  let h=`<div class="row-tools"><button type="button" class="btn" id="acBack">› كل المشاريع</button></div>
+  const rvOk=rvOpen(s);
+  let h=`<div class="row-tools"><button type="button" class="btn" id="acBack">› كل المشاريع</button><button type="button" class="btn solid" id="acProjLg">📄 كشف حساب المشروع</button></div>
+  ${s.done?`<div class="banner">✓ مشروع منجز · سُلّم في ${esc(s.done)}. لا يظهر في سند الصرف، وكشف حسابه باقٍ هنا. مصاريف الصيانة بعد التسليم تُسجَّل على «الصيانة العامة».</div>`:""}
   <div class="card"><h2>${raw(s.name)}</h2><div class="row-tools" style="margin:4px 0"><label class="f" style="max-width:240px">الشركة<select data-cosite="${esc(s.id)}">${companies().map(c=>`<option value="${c.id}" ${coOfSite(s.id)===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label><label class="f" style="min-width:200px">العميل<select data-acclient="${esc(s.id)}" data-raw><option value="">— اختر —</option>${clientsOf(coOfSite(s.id)).concat(clientById(clientOfSite(s.id)) && clientById(clientOfSite(s.id)).co!==coOfSite(s.id)?[clientById(clientOfSite(s.id))]:[]).map(c=>`<option value="${esc(c.id)}" ${clientOfSite(s.id)===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label></div>${clientsOf(coOfSite(s.id)).length?"":'<div class="muted">لا يوجد عملاء لهذه الشركة بعد. أضفهم من «العملاء».</div>'}<div class="muted">الإنجاز ${o}%${a.contract?` · المدفوع من العقد ${pp}%`:""}</div>
   <div class="row-tools" style="align-items:flex-end;margin-top:8px"><label class="f" style="min-width:200px">قيمة العقد مع العميل (درهم)<input type="number" id="acContract" min="0" step="any" inputmode="decimal" value="${a.contract||""}"></label>${vatCfg(coOfSite(s.id))?`<label class="pill" style="display:inline-flex;gap:6px"><input type="checkbox" id="acVatC" ${vatContract(s.id)?"checked":""}> العقد عليه ضريبة ${vatRate(coOfSite(s.id))}%</label>`:""}<button type="button" class="btn solid" id="acSaveContract">حفظ قيمة العقد</button></div>
   ${vatCfg(coOfSite(s.id))&&a.contract&&vatContract(s.id)?`<div class="muted">المبلغ شامل الضريبة. بدون الضريبة: ${money(a.contract-vatPart(a.contract,true,coOfSite(s.id)))} · الضريبة: ${money(vatPart(a.contract,true,coOfSite(s.id)))}</div>`:""}
   ${a.contract?`<div class="labor" style="margin-top:8px"><span>العقد <b>${money(a.contract)}</b></span><span>المستلم <b>${money(a.got)}</b></span><span>الباقي على العميل <b>${money(a.remain)}</b></span></div>`:""}
   ${a.contract && o-pp>=15?`<div style="color:var(--s3);margin-top:6px">⚠ الإنجاز ${o}% والمدفوع ${pp}%: العميل متأخر في الدفع.</div>`:""}</div>
-  <div class="card"><h2>دفعات العميل</h2>${acctMoneyRows(a.pays,"pays",true)}<button type="button" class="btn solid" id="acPreRv" style="margin-top:8px">+ سند قبض لهذا المشروع</button></div>
-  <div class="card"><h2>المصروفات اليومية لهذا المشروع</h2><p class="muted">بترول ومولدات، ماء، نقل، رسوم وتصاريح… (ما لا يُسجَّل في طلبات المواد والمقاولين والمعدات)</p>${expTable(a.exp,false)}<button type="button" class="btn solid" id="acPreExp" style="margin-top:8px">+ سند صرف على هذا المشروع</button></div>`;
+  <div class="card"><h2>دفعات العميل</h2>${acctMoneyRows(a.pays,"pays",true)}${rvOk?'<button type="button" class="btn solid" id="acPreRv" style="margin-top:8px">+ سند قبض لهذا المشروع</button>':""}</div>
+  <div class="card"><h2>المصروفات اليومية لهذا المشروع</h2><p class="muted">بترول ومولدات، ماء، نقل، رسوم وتصاريح… (ما لا يُسجَّل في طلبات المواد والمقاولين والمعدات)</p>${expTable(a.exp,false)}${s.done?"":`<button type="button" class="btn solid" id="acPreExp" style="margin-top:8px">+ سند صرف على هذا المشروع</button>`}</div>`;
   if(prof){
     const c=acctCost(s); const co=coOfSite(s.id); const vOn=!!vatCfg(co); const cVat=vatPart(a.contract, vatContract(s.id), co), iVat=vatInputSite(s.id);
     const p=(a.contract-cVat)-(c.total-iVat), cash=a.got-c.total;
@@ -2296,14 +2306,16 @@ function renderAcct(m){
     else {
       const l=acctProjects().filter(x=>!S.acCo || coOfSite(x.id)===S.acCo); const T={c:0,g:0,p:0}; l.forEach(x=>{ const a=acctSite(x.id); T.c+=a.contract; T.g+=a.got; if(prof && a.contract) T.p+=acctProfit(x); });
       const withC=l.filter(x=>acctSite(x.id).contract);
+      const noC = prof ? noContractCost(S.acCo) : 0; const actL=l.filter(x=>!x.done), dnL=l.filter(x=>x.done).sort((a,b)=>a.done<b.done?1:-1);
       let gen=0; if(prof) for(const x of acctData().exp) if(isGenExp(x) && (!S.acCo || coOfExp(x)===S.acCo)) gen+=(+x.amount||0)-vatPart(x.amount, vatExp(x), coOfExp(x));
-      h+=`<div class="tiles"><div class="tile t5"><b>${money0(T.c)}</b><span>قيمة العقود (درهم)</span></div><div class="tile t1"><b>${money0(T.g)}</b><span>المستلم من العملاء</span></div><div class="tile t2"><b>${money0(T.c-T.g)}</b><span>الباقي على العملاء</span></div>${prof?`<div class="tile t3"><b style="color:${T.p>=0?"var(--s1)":"var(--s3)"}">${money0(T.p)}</b><span>ربح المشاريع حتى الآن 🔒 (${withC.length} مشروع)</span></div><div class="tile t2"><b>${money0(gen)}</b><span>المصروفات العامة والسيارات 🔒</span></div><div class="tile t5"><b style="color:${T.p-gen>=0?"var(--s1)":"var(--s3)"}">${money0(T.p-gen)}</b><span>صافي ${S.acCo?esc(coName(S.acCo)):"الشركتين"} 🔒</span></div>`:""}</div>`;
-      h+= l.length ? acctListRows(l, prof) : '<div class="card"><div class="empty">لا توجد مشاريع لهذه الشركة.</div></div>';
+      h+=`<div class="tiles"><div class="tile t5"><b>${money0(T.c)}</b><span>قيمة العقود (درهم)</span></div><div class="tile t1"><b>${money0(T.g)}</b><span>المستلم من العملاء</span></div><div class="tile t2"><b>${money0(T.c-T.g)}</b><span>الباقي على العملاء</span></div>${prof?`<div class="tile t3"><b style="color:${T.p>=0?"var(--s1)":"var(--s3)"}">${money0(T.p)}</b><span>ربح المشاريع حتى الآن 🔒 (${withC.length} مشروع)</span></div><div class="tile t2"><b>${money0(gen)}</b><span>المصروفات العامة 🔒</span></div>${noC>0?`<div class="tile t2"><b>${money0(noC)}</b><span>تكلفة مشاريع بلا عقد (مثل الصيانة العامة) 🔒</span></div>`:""}<div class="tile t5"><b style="color:${T.p-gen-noC>=0?"var(--s1)":"var(--s3)"}">${money0(T.p-gen-noC)}</b><span>صافي ${S.acCo?esc(coName(S.acCo)):"الشركتين"} 🔒</span></div>`:""}</div>`;
+      h+= l.length ? (actL.length?acctListRows(actL, prof):"")+(dnL.length?`<details class="card ac-done"${S.acDoneOpen?" open":""}><summary><b>المشاريع المنجزة (${dnL.length})</b></summary><div style="margin-top:10px">${acctListRows(dnL, prof)}</div></details>`:"") : '<div class="card"><div class="empty">لا توجد مشاريع لهذه الشركة.</div></div>';
     }
   }
   m.innerHTML=h+`</div>`;
 }
 async function acctClick(t){
+  if(t.id==="acProjLg"){ const id=S.acctSel; if(!id) return true; const co=coOfSite(id); acPickSet(co); S.lg={from:"", to:"", acc:"", cc:"s:"+id, q:""}; S.acView="ledger"; render(); window.scrollTo(0,0); return true; }
   if(t.dataset.acsel){ if(S.acPick==="all") acPickSet(coOfSite(t.dataset.acsel), true); S.acctSel=t.dataset.acsel; render(); window.scrollTo(0,0); return true; }
   if(t.id==="acBack"){ S.acctSel=null; render(); window.scrollTo(0,0); return true; }
   if(t.id==="lgGo"){ S.lg={from:$("lgFrom").value, to:$("lgTo").value, acc:$("lgAcc").value, cc:$("lgCc").value, q:$("lgQ").value}; render(); return true; }
@@ -2494,7 +2506,7 @@ function reportEnded(){
 }
 
 /* ---------- actions ---------- */
-document.addEventListener("toggle", ev=>{ if(ev.target.classList && ev.target.classList.contains("leave-box")) S.leaveOpen=ev.target.open; if(ev.target.classList && ev.target.classList.contains("done-box")) S.doneOpen=ev.target.open; if(ev.target.classList && ev.target.classList.contains("done-proj")) S.doneProjOpen=ev.target.open; }, true);
+document.addEventListener("toggle", ev=>{ if(ev.target.classList && ev.target.classList.contains("ac-done")) S.acDoneOpen=ev.target.open; if(ev.target.classList && ev.target.classList.contains("leave-box")) S.leaveOpen=ev.target.open; if(ev.target.classList && ev.target.classList.contains("done-box")) S.doneOpen=ev.target.open; if(ev.target.classList && ev.target.classList.contains("done-proj")) S.doneProjOpen=ev.target.open; }, true);
 document.addEventListener("click", async ev=>{
   const t=ev.target.closest("button"); if(!t) return;
   if(t.id==="langBtn" || t.id==="langBtn2"){ LANG = LANG==="en" ? "ar" : "en"; try{ localStorage.setItem("fayha-lang",LANG); }catch(e){} applyLang(); render(); return; }
