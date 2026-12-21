@@ -2441,7 +2441,7 @@ function renderLog(m){
 function renderSettings(m){
   const ws=workers().filter(w=>!endedOf(w.id));
   const eng=ws.filter(w=>w.job==="مهندس").map(w=>w.name).join("\n");
-  const wrk=ws.filter(w=>w.job!=="مهندس").map(w=>w.name).join("\n");
+  const wrk=ws.filter(w=>w.job!=="مهندس" && w.job!=="سائق").map(w=>w.name).join("\n");
   m.innerHTML = `<div class="card"><h2>المواقع</h2><p class="muted">المواقع تُضاف وتُعدّل من قسم «تقدم العمل» ← «إدارة المشاريع والمراحل» (لصاحب التطبيق فقط)، وتظهر هنا وفي التسجيل تلقائياً.</p><div class="names">${sites().map(s=>`<span class="pill">${raw(s)}</span>`).join("")}</div></div>
   <div class="lists2"><div class="card"><h2>الزوار</h2><p class="muted">اسم كل زائر في سطر. الزائر لا يدخل في الدوام ولا الرواتب ولا تكلفة العمالة، ولا يُحسب عليه تأخير أو غياب.</p><textarea id="visTa">${esc(visitors().filter(w=>!endedOf(w.id)).map(w=>w.name).join("\n"))}</textarea></div>
   <div class="card"><h2>المهندسون</h2><p class="muted">اسم كل مهندس في سطر.</p><textarea id="engTa">${esc(eng)}</textarea></div>
@@ -2700,6 +2700,8 @@ async function saveRoles(){
 async function saveLists(){
   const lines = id => $(id).value.split("\n").map(s=>s.trim()).filter(Boolean);
   const all=allNames(); const old=all.filter(w=>!endedOf(w.id)); const keep=all.filter(w=>endedOf(w.id)); const byName={}, byOnly={}; old.forEach(w=>{ byName[w.job+"|"+w.name]=w.id; if(!byOnly[w.name]) byOnly[w.name]=w.id; });
+  { const seen={}, dup=[]; for(const [ta,lab] of [["visTa","الزوار"],["engTa","المهندسين"],["drvTa","السواق"],["wrkTa","العمال"]]) for(const n of new Set(lines(ta))){ if(seen[n] && seen[n]!==lab) dup.push(`«${n}» في ${seen[n]} و${lab}`); else seen[n]=lab; }
+    if(dup.length){ toast("لم تُحفظ: الاسم مكتوب في قائمتين: "+dup.join("، ")+". احذفه من إحداهما."); return; } }
   let i=0; const used=new Set(); const mk=(name,job)=>{ let id=byName[job+"|"+name]; if(!id || used.has(id)) id=byOnly[name]; if(!id || used.has(id)) id="w"+Date.now().toString(36)+(i++).toString(36); used.add(id); return {id, name, job}; };
   // ينتقل الاسم بين القوائم (مثلاً من المهندسين إلى الزوار) بنفس معرّفه فتبقى سجلاته
   const list=[...new Set(lines("visTa"))].map(n=>mk(n,"زائر")).concat([...new Set(lines("engTa"))].map(n=>mk(n,"مهندس"))).concat([...new Set(lines("drvTa"))].map(n=>mk(n,"سائق"))).concat([...new Set(lines("wrkTa"))].map(n=>mk(n,"عامل"))).concat(keep);
