@@ -615,6 +615,7 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
   var started = false;
   auth.onAuthStateChanged(function(u){
     if(!u){
+      try{ sessionStorage.removeItem("alfLast"); }catch(e){} /* بعد «خروج» يبدأ الدخول التالي من الرئيسية */
       if(started){ location.reload(); return; }
       $("fbLogin").hidden = false; $("fbGo").disabled = false;
       return;
@@ -1259,7 +1260,8 @@ function render(){
   if(myRole()==="pending"){ m.innerHTML=`<div class="card"><h2>حسابك بانتظار التفعيل</h2><p class="muted">أبلغ صاحب التطبيق أنك فتحت الرابط، ليحدد صلاحيتك. ستفتح لك الصفحة تلقائياً بعد التفعيل.</p></div>`; $("savebar").hidden=true; return; }
   if(S.isOwner && !S.ownerSynced){ S.ownerSynced=true; setTimeout(ownerSync, 1500); }
   if(S.isOwner && !S.siteCoDone && S.acctLoaded && S.vatLoaded){ S.siteCoDone=true; siteCoMirror(); }
-  if(S.restore===undefined){ S.restore=null; try{ S.restore=JSON.parse(sessionStorage.getItem("alfLast")||"null"); }catch(e){} }
+  if(S.restore===undefined){ S.restore=null; /* الرجوع لآخر صفحة عند تحديث الصفحة فقط؛ فتح البرنامج من جديد (بعد ✕) يبدأ من الرئيسية */
+    try{ const nv=performance.getEntriesByType("navigation")[0]; if(!nv || nv.type==="reload") S.restore=JSON.parse(sessionStorage.getItem("alfLast")||"null"); }catch(e){} }
   if(S.restore){ const r=S.restore; S.restore=false; if(r.tab && (myTabs().includes(r.tab)||extraTabs().includes(r.tab))){ for(const k of LAST_KEYS) if(k in r && (r[k]===null||["string","number","boolean"].includes(typeof r[k]))) S[k]=r[k]; } }
   else if(S.restore===null) S.restore=false;
   const allowed=myTabs(); if(!allowed.includes(S.tab) && !extraTabs().includes(S.tab)) S.tab=allowed[0];
