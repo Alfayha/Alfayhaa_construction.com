@@ -2109,8 +2109,7 @@ function reportVoucher(){
   const rows=h.lines.map((L,i)=>{ const d=vchLineTxt(L); return [String(i+1), esc(d.who||"—"), esc(d.what), esc(d.on||""), esc(L.r.inv||""), money(+L.r.amount||0), d.tax?money(d.tax):""]; });
   const body=`<table class="rpt-t"><tbody>${R("رقم السند", vchNo(h.no))}${R("التاريخ", esc(h.date))}${R(pv?"من صندوق":"إلى صندوق", esc(boxName(h.box)||"—"))}${h.note?R("الوصف", esc(h.note)):""}${R("المبلغ", `<b>${money(h.total)}</b> درهم`)}${h.tax?R("منها الضريبة", money(h.tax)+" درهم"):""}${R("أدخله", esc(personName(h.by)))}</tbody></table>
   <h3>التفاصيل</h3>${rTable(["#", pv?"الجهة":"العميل", "البيان", "مركز الكلفة", "رقم الفاتورة", "المبلغ", "الضريبة"], rows, ["", "<b>المجموع</b>", "", "", "", `<b>${money(h.total)}</b>`, h.tax?`<b>${money(h.tax)}</b>`:""])}
-  <table style="width:100%;margin-top:40px;text-align:center"><tr><td>${pv?"المستلم":"الدافع"}<br><br>.................</td><td>المحاسب<br><br>.................</td><td>المدير<br><br>.................</td></tr></table>
-  <p class="rpt-note">${esc(C.name)}${C.trn?` · TRN ${esc(C.trn)}`:""}</p>`;
+  <table style="width:100%;margin-top:40px;text-align:center"><tr><td>${pv?"المستلم":"الدافع"}<br><br>.................</td><td>المحاسب<br><br>.................</td><td>المدير<br><br>.................</td></tr></table>`;
   return {html:rptShell(`${pv?"سند صرف":"سند قبض"} رقم ${vchNo(h.no)}`, C.trn?`الرقم الضريبي ${esc(C.trn)}`:"", body, "portrait", C.id!==companies()[0].id?C.name:""), orient:"portrait", name:`${pv?"سند-صرف":"سند-قبض"}-${C.name}-${vchNo(h.no)}`};
 }
 /* العملاء: acct/main.clients = [{id, name, co}] لكل شركة؛ عميل المشروع acct/main.projects[siteId].client (عميل واحد لكل مشروع). */
