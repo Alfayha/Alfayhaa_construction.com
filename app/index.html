@@ -2076,7 +2076,7 @@ function arMoney(v){
   const a=[]; if(d) a.push(u(d,"درهم","درهمان","دراهم","درهماً")); if(f) a.push(u(f,"فلس","فلسان","فلوس","فلساً")); return a.length?a.join(" و")+" فقط لا غير":"";
 }
 /* سند القبض على ورق الشركة المطبوع (الكمبيوتر فقط): بلا ترويسة، وفراغ أعلى الصفحة وأسفلها بمقاس الورق (مم). الشركة التي ليس لها ورق هنا تبقى على الشكل العادي. */
-const RV_FORM={shj:{top:42, bottom:30, side:16}};
+const RV_FORM={shj:{top:42, bottom:30, side:16}, dxb:{top:42, bottom:30, side:16}};
 function reportReceiptForm(h, C, F){
   const P=h.lines.map(L=>{ const d=vchLineTxt(L), r=L.r; const acc=payAcc(r); return {who:r.from||"—", on:d.on||"—", txt:[acc==="inc_pay"?"":accLabel(h.co,acc).replace(/^\d+\s*·\s*/,""), r.note||""].filter(Boolean).join(" · ")||"—", amt:+r.amount||0}; });
   const uniq=a=>[...new Set(a)]; const who=uniq(P.map(x=>x.who)), on=uniq(P.map(x=>x.on)); const many=P.length>1;
