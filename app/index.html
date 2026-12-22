@@ -1891,7 +1891,7 @@ function voucherView(h){
   <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px">${I("التاريخ",esc(h.date))}${I(pv?"من صندوق":"إلى صندوق",esc(boxName(h.box)||"بدون صندوق"))}${h.note?I("الوصف",esc(h.note)):""}${I("أدخله",esc(personName(h.by)))}</div>
   <div class="tbl-wrap"><table><thead><tr><th>#</th><th>${pv?"الجهة":"العميل"}</th><th>البيان</th><th>مركز الكلفة</th><th>رقم الفاتورة</th><th class="n">المبلغ</th><th class="n">الضريبة</th><th>الفاتورة</th></tr></thead><tbody>${rows}</tbody>
   <tfoot><tr><td></td><td colspan="4"><b>المجموع (${h.lines.length} سطر)</b></td><td class="n"><b>${money(h.total)}</b></td><td class="n">${h.tax?`<b>${money(h.tax)}</b>`:""}</td><td></td></tr></tfoot></table></div>
-  <div class="row-tools" style="margin-top:12px"><button type="button" class="btn solid" id="acEdit_v_${esc(h.vid)}" data-vid="${esc(h.vid)}">✎ تعديل</button>${S.downloads?`<button type="button" class="btn" id="acPrint_v_${esc(h.vid)}" data-vid="${esc(h.vid)}">🖨 طباعة</button>${nAtt?`<button type="button" class="btn" id="acPrintA_${esc(h.vid)}" data-vid="${esc(h.vid)}">🖨 طباعة مع الفواتير (${nAtt})</button>`:""}`:""}<button type="button" class="btn" id="acVdel_${esc(h.vid)}" data-vid="${esc(h.vid)}" style="margin-inline-start:auto">✕ حذف</button></div></div>`;
+  <div class="row-tools" style="margin-top:12px"><button type="button" class="btn solid" id="acEdit_v_${esc(h.vid)}" data-vid="${esc(h.vid)}">✎ تعديل</button>${S.downloads?`<button type="button" class="btn" id="acPrint_v_${esc(h.vid)}" data-vid="${esc(h.vid)}" title="طباعة السند">🖨 مستند</button>${nAtt?`<button type="button" class="btn" id="acPrintA_${esc(h.vid)}" data-vid="${esc(h.vid)}" title="طباعة صور الفواتير فقط، بدون السند">🖨 ${nAtt>1?`الفواتير (${nAtt})`:"فاتورة"}</button>`:""}`:""}<button type="button" class="btn" id="acVdel_${esc(h.vid)}" data-vid="${esc(h.vid)}" style="margin-inline-start:auto">✕ حذف</button></div></div>`;
 }
 document.addEventListener("keydown", ev=>{
   const t=ev.target;
@@ -2064,13 +2064,15 @@ async function delVoucher(vid){
 function ccToSite(cc){ const out={}; if(cc.startsWith("s:")) out.site=cc.slice(2); else if(cc.startsWith("c:")) out.car=cc.slice(2); return out; }
 function reportVoucher(){
   const v=S.vchPrint||{}; const h=vchHead(v.vid); if(!h) return null; const C=coById(h.co); const pv=h.kind==="pv";
+  /* زر «فاتورة»: صور الفواتير وحدها، كل صورة في صفحة A4، بلا سند ولا ترويسة */
+  if(v.atts){ const ids=h.lines.flatMap(L=>vAtts(L.r)); if(!ids.length) return null;
+    return {html:`<div class="rpt" style="width:${RPT_W.portrait}px">${ids.map((id,i)=>`<div class="rpt-sign" style="display:flex;align-items:center;justify-content:center;height:1030px;margin:0;padding:0;border:0;${i?"break-before:page;page-break-before:always":""}"><img src="${photoUrl(id)}" alt="" style="display:block;max-width:100%;max-height:1030px"></div>`).join("")}</div>`, orient:"portrait", name:`فاتورة-${pv?"سند-صرف":"سند-قبض"}-${C.name}-${vchNo(h.no)}`}; }
   const R=(l,val)=>`<tr><td style="width:32%"><b>${l}</b></td><td>${val}</td></tr>`;
   const rows=h.lines.map((L,i)=>{ const d=vchLineTxt(L); return [String(i+1), esc(d.who||"—"), esc(d.what), esc(d.on||""), esc(L.r.inv||""), money(+L.r.amount||0), d.tax?money(d.tax):""]; });
   const body=`<table class="rpt-t"><tbody>${R("رقم السند", vchNo(h.no))}${R("التاريخ", esc(h.date))}${R(pv?"من صندوق":"إلى صندوق", esc(boxName(h.box)||"—"))}${h.note?R("الوصف", esc(h.note)):""}${R("المبلغ", `<b>${money(h.total)}</b> درهم`)}${h.tax?R("منها الضريبة", money(h.tax)+" درهم"):""}${R("أدخله", esc(personName(h.by)))}</tbody></table>
   <h3>التفاصيل</h3>${rTable(["#", pv?"الجهة":"العميل", "البيان", "مركز الكلفة", "رقم الفاتورة", "المبلغ", "الضريبة"], rows, ["", "<b>المجموع</b>", "", "", "", `<b>${money(h.total)}</b>`, h.tax?`<b>${money(h.tax)}</b>`:""])}
   <table style="width:100%;margin-top:40px;text-align:center"><tr><td>${pv?"المستلم":"الدافع"}<br><br>.................</td><td>المحاسب<br><br>.................</td><td>المدير<br><br>.................</td></tr></table>
-  <p class="rpt-note">${esc(C.name)}${C.trn?` · TRN ${esc(C.trn)}`:""}</p>`
-  +(v.atts?h.lines.map((L,i)=>vAtts(L.r).map((id,j)=>`<div style="break-before:page;page-break-before:always;padding-top:8px"><h3>مرفق السطر ${i+1}${L.r.inv?` · فاتورة ${esc(L.r.inv)}`:""} · ${pv?"سند صرف":"سند قبض"} ${vchNo(h.no)}</h3><img src="${photoUrl(id)}" alt="" style="display:block;max-width:100%;max-height:940px;margin:0 auto;border:1px solid #ccc"></div>`).join("")).join(""):"");
+  <p class="rpt-note">${esc(C.name)}${C.trn?` · TRN ${esc(C.trn)}`:""}</p>`;
   return {html:rptShell(`${pv?"سند صرف":"سند قبض"} رقم ${vchNo(h.no)}`, C.trn?`الرقم الضريبي ${esc(C.trn)}`:"", body, "portrait", C.id!==companies()[0].id?C.name:""), orient:"portrait", name:`${pv?"سند-صرف":"سند-قبض"}-${C.name}-${vchNo(h.no)}`};
 }
 /* العملاء: acct/main.clients = [{id, name, co}] لكل شركة؛ عميل المشروع acct/main.projects[siteId].client (عميل واحد لكل مشروع). */
