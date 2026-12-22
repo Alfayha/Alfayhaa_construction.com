@@ -2078,7 +2078,7 @@ function arMoney(v){
 /* سند القبض بترويسة الشركة المحفوظة في app/lh/{co}-head.svg و-foot.svg (مرسومة من مسح ورق الشركة): يُطبع على ورق أبيض عادي. المقاسات بالمليمتر. */
 const RV_FORM={shj:{top:42, bottom:30, side:16}, dxb:{top:42, bottom:30, side:16}};
 function reportReceiptForm(h, C, F){
-  const P=h.lines.map(L=>{ const d=vchLineTxt(L), r=L.r; const acc=payAcc(r); return {who:r.from||"—", on:d.on||"—", txt:[acc==="inc_pay"?"":accLabel(h.co,acc).replace(/^\d+\s*·\s*/,""), r.note||""].filter(Boolean).join(" · ")||"—", amt:+r.amount||0}; });
+  const P=h.lines.map(L=>{ const d=vchLineTxt(L), r=L.r; const acc=payAcc(r); const cl=clientById(r.client||clientOfSite(r.site)); return {trn:(cl&&cl.trn)||"", who:r.from||(cl&&cl.name)||"—", on:d.on||"—", txt:[acc==="inc_pay"?"":accLabel(h.co,acc).replace(/^\d+\s*·\s*/,""), r.note||""].filter(Boolean).join(" · ")||"—", amt:+r.amount||0}; });
   const uniq=a=>[...new Set(a)]; const who=uniq(P.map(x=>x.who)), on=uniq(P.map(x=>x.on)); const many=P.length>1;
   const b="border:1px solid #999;padding:8px 10px;white-space:normal;color:#111;font-size:14px";
   const R=(l,v)=>`<tr style="break-inside:avoid"><td style="${b};width:26%;font-weight:700">${l}</td><td style="${b}">${v}</td></tr>`;
@@ -2086,9 +2086,9 @@ function reportReceiptForm(h, C, F){
   const words=arMoney(h.total);
   const body=`<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:12px"><div style="font-size:15px">الرقم: <b>${vchNo(h.no)}</b></div><div style="text-align:center"><div style="font-size:23px;font-weight:700">سند قبض</div><div dir="ltr" style="font-size:14px">Receipt Voucher</div></div><div style="font-size:15px">التاريخ: <b>${esc(h.date)}</b></div></div>
   <table style="width:100%;border-collapse:collapse"><tbody>
-  ${R("استلمنا من", `<b>${esc(who.join("، "))}</b>`)}${R("المبلغ", `<b style="font-size:17px">${money(h.total)}</b> درهم${words?`<div style="margin-top:3px">${esc(words)}</div>`:""}`)}
+  ${R("استلمنا من", `<b>${esc(who.join("، "))}</b>`)}${who.length===1&&P[0].trn?R("الرقم الضريبي للعميل", `<span dir="ltr">${esc(P[0].trn)}</span>`):""}${R("المبلغ", `<b style="font-size:17px">${money(h.total)}</b> درهم${words?`<div style="margin-top:3px">${esc(words)}</div>`:""}`)}
   ${h.box?R("طريقة الدفع", h.box==="bank"?"عن طريق البنك":"نقداً"):""}${R("المشروع", esc(on.join("، ")))}${many||P[0].txt==="—"?"":R("البيان", esc(P[0].txt))}${h.note?R("الوصف", esc(h.note)):""}${h.tax?R("منها الضريبة", money(h.tax)+" درهم"):""}${C.trn?R("رقمنا الضريبي TRN", `<span dir="ltr">${esc(C.trn)}</span>`):""}</tbody></table>
-  ${many?`<table style="width:100%;border-collapse:collapse;margin-top:14px"><thead><tr>${th("#","6%")}${who.length>1?th("العميل"):""}${th("المشروع")}${th("البيان")}${th("المبلغ","18%")}</tr></thead><tbody>${P.map((x,i)=>`<tr style="break-inside:avoid"><td style="${b};text-align:center">${i+1}</td>${who.length>1?`<td style="${b}">${esc(x.who)}</td>`:""}<td style="${b}">${esc(x.on)}</td><td style="${b}">${esc(x.txt)}</td><td style="${b};text-align:center">${money(x.amt)}</td></tr>`).join("")}</tbody></table>`:""}
+  ${many?`<table style="width:100%;border-collapse:collapse;margin-top:14px"><thead><tr>${th("#","6%")}${who.length>1?th("العميل"):""}${th("المشروع")}${th("البيان")}${th("المبلغ","18%")}</tr></thead><tbody>${P.map((x,i)=>`<tr style="break-inside:avoid"><td style="${b};text-align:center">${i+1}</td>${who.length>1?`<td style="${b}">${esc(x.who)}${x.trn?`<div dir="ltr" style="font-size:11px;text-align:right">TRN ${esc(x.trn)}</div>`:""}</td>`:""}<td style="${b}">${esc(x.on)}</td><td style="${b}">${esc(x.txt)}</td><td style="${b};text-align:center">${money(x.amt)}</td></tr>`).join("")}</tbody></table>`:""}
   <table style="width:100%;margin-top:46px;break-inside:avoid"><tr>${["الدافع","المحاسب","المدير"].map(t=>`<td style="border:0;text-align:center;font-size:14px;color:#111">${t}<br><br><br>.........................</td>`).join("")}</tr></table>`;
   const lh=(k,css)=>`<img src="${new URL("lh/"+h.co+"-"+k+".svg", location.href.split(/[?#]/)[0]).href}" alt="" style="left:8mm;width:197.89mm;display:block;${css}">`;
   /* المبايل: ملف PDF، صفحة واحدة بارتفاع 1067 بكسل بعد هامش 28 يضيفه exportPdf فوق وتحت */
@@ -2116,6 +2116,20 @@ function reportVoucher(){
 /* العملاء: acct/main.clients = [{id, name, co}] لكل شركة؛ عميل المشروع acct/main.projects[siteId].client (عميل واحد لكل مشروع). */
 function clientsOf(co){ const l=Array.isArray(S.acct&&S.acct.clients)?S.acct.clients:[]; return l.filter(c=>!co || c.co===co).sort((a,b)=>a.name.localeCompare(b.name,"ar")); }
 function clientById(id){ return (Array.isArray(S.acct&&S.acct.clients)?S.acct.clients:[]).find(c=>c.id===id); }
+/* الرقم الضريبي للعميل (اختياري): c.trn، 15 رقماً؛ يظهر في سند القبض وكشف حسابه */
+function trnClean(v){ return gpsDigits(String(v||"")).replace(/\D/g,""); }
+function trnBad(v){ return !!v && v.length!==15; }
+const TRN_MSG="الرقم الضريبي 15 رقماً. صحّحه أو اترك الخانة فارغة.";
+function clientDlg(c, cb){
+  let d=$("clDlg"); if(!d){ d=document.createElement("div"); d.id="clDlg"; d.style.cssText="position:fixed;inset:0;z-index:9998;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:14px"; document.body.appendChild(d); }
+  d.innerHTML=`<div class="card" role="dialog" aria-modal="true" style="width:100%;max-width:440px;margin:0"><h2>تعديل العميل</h2>
+    <label class="f">اسم العميل<input type="text" id="clDName" value="${esc(c.name||"")}"></label>
+    <label class="f" style="margin-top:8px">الرقم الضريبي للعميل (اختياري)<input type="text" id="clDTrn" inputmode="numeric" dir="ltr" value="${esc(c.trn||"")}" placeholder="15 رقماً"></label>
+    <div class="row-tools" style="margin-top:12px"><button type="button" class="btn solid" id="clDOk">حفظ</button><button type="button" class="btn" id="clDNo">إلغاء</button></div></div>`;
+  d.style.display="flex"; const close=()=>{ d.style.display="none"; d.innerHTML=""; };
+  $("clDNo").onclick=close;
+  $("clDOk").onclick=()=>{ const name=$("clDName").value.trim(), trn=trnClean($("clDTrn").value); if(!name){ toast("اكتب اسم العميل."); return; } if(trnBad(trn)){ toast(TRN_MSG); return; } close(); cb({name, trn}); };
+}
 function clientOfSite(siteId){ const p=acctData().projects[siteId]||{}; return p.client||""; }
 function clientSites(cid){ return acctProjects().filter(s=>clientOfSite(s.id)===cid); }
 function clientCalc(cid){
@@ -2138,14 +2152,14 @@ function renderAcctClients(){
     <tr style="font-weight:700"><td colspan="3">المجموع</td><td class="n">${money(R.deb)}</td><td class="n">${money(R.cred)}</td><td class="n">${money(R.bal)}</td></tr></tbody></table></div></div>`; }
   S.clSel=null; const l=clientsOf(co);
   return `<div class="card"><h2>عملاء «${raw(C.name)}»</h2>
-  <div class="row-tools" style="align-items:flex-end"><label class="f" style="flex:1;min-width:200px">اسم العميل<input type="text" id="clName" placeholder="مثلاً: أحمد محمد"></label><button type="button" class="btn solid" id="acClAdd">+ إضافة عميل</button></div>
+  <div class="row-tools" style="align-items:flex-end"><label class="f" style="flex:1;min-width:200px">اسم العميل<input type="text" id="clName" placeholder="مثلاً: أحمد محمد"></label><label class="f" style="min-width:190px">الرقم الضريبي (اختياري)<input type="text" id="clTrn" inputmode="numeric" dir="ltr" placeholder="15 رقماً"></label><button type="button" class="btn solid" id="acClAdd">+ إضافة عميل</button></div>
   <div class="muted" style="margin-top:4px">بعد الإضافة اختر عميل كل مشروع من «المشاريع» ← المشروع ← «العميل».</div></div>
-  <div class="card">${l.length?`<div class="list">${l.map(c=>{ const R=clientCalc(c.id); return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><button type="button" class="btn" id="acClSel_${esc(c.id)}" data-id="${esc(c.id)}" style="flex:1;text-align:start;border:0;padding:4px 0"><b>${raw(c.name)}</b><br><span class="muted" style="font-size:13px">${R.sites.length} مشروع · العقود ${money0(R.deb)} · المقبوض ${money0(R.cred)} · الباقي <b>${money0(R.bal)}</b></span></button><span style="display:flex;gap:4px"><button type="button" class="ic" id="acClEd_${esc(c.id)}" data-id="${esc(c.id)}" aria-label="تعديل الاسم">✎</button>${R.sites.length?"":`<button type="button" class="ic" id="acClDel_${esc(c.id)}" data-id="${esc(c.id)}" aria-label="حذف">✕</button>`}</span></div>`; }).join("")}</div>`:'<div class="muted">لا يوجد عملاء بعد.</div>'}</div>`;
+  <div class="card">${l.length?`<div class="list">${l.map(c=>{ const R=clientCalc(c.id); return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><button type="button" class="btn" id="acClSel_${esc(c.id)}" data-id="${esc(c.id)}" style="flex:1;text-align:start;border:0;padding:4px 0"><b>${raw(c.name)}</b><br><span class="muted" style="font-size:13px">${R.sites.length} مشروع · العقود ${money0(R.deb)} · المقبوض ${money0(R.cred)} · الباقي <b>${money0(R.bal)}</b>${c.trn?` · <span dir="ltr">TRN ${esc(c.trn)}</span>`:""}</span></button><span style="display:flex;gap:4px"><button type="button" class="ic" id="acClEd_${esc(c.id)}" data-id="${esc(c.id)}" aria-label="تعديل الاسم">✎</button>${R.sites.length?"":`<button type="button" class="ic" id="acClDel_${esc(c.id)}" data-id="${esc(c.id)}" aria-label="حذف">✕</button>`}</span></div>`; }).join("")}</div>`:'<div class="muted">لا يوجد عملاء بعد.</div>'}</div>`;
 }
 function reportClient(){
   const c=clientById(S.clSel); if(!c) return null; const C=coById(c.co); const R=clientCalc(c.id);
   const body=`<div class="rpt-tiles"><div><b>${money(R.deb)}</b>قيمة العقود</div><div><b>${money(R.cred)}</b>المقبوض</div><div><b>${money(R.bal)}</b>الباقي</div></div>`+rTable(["التاريخ","السند","البيان","عليه","له","الرصيد"], R.rows.map(r=>[esc(r.date), esc(r.no), esc(r.text), r.deb?money(r.deb):"", r.cred?money(r.cred):"", money(r.bal)]), ["","","<b>المجموع</b>",`<b>${money(R.deb)}</b>`,`<b>${money(R.cred)}</b>`,`<b>${money(R.bal)}</b>`])+`<p class="rpt-note">${esc(C.name)}${C.trn?` · TRN ${esc(C.trn)}`:""} · المبالغ بالدرهم شاملة الضريبة · حتى ${esc(todayStr())}.</p>`;
-  return {html:rptShell(`كشف حساب العميل: ${esc(c.name)}`, esc(C.name), body, "portrait"), orient:"portrait", name:`كشف-حساب-${c.name}-${todayStr()}`};
+  return {html:rptShell(`كشف حساب العميل: ${esc(c.name)}`, esc(C.name)+(c.trn?` · الرقم الضريبي للعميل ${esc(c.trn)}`:""), body, "portrait"), orient:"portrait", name:`كشف-حساب-${c.name}-${todayStr()}`};
 }
 /* كشف حساب المورد / المقاول برصيد متحرك. co = "" للكل. المورد: فواتيره المسعّرة له، والدفعات عليه.
    المقاول: قيمة عقوده له، والدفعات عليه (الشركة من مشروع العقد). */
@@ -2529,15 +2543,15 @@ async function acctClick(t){
   if(/^acVLDel_/.test(t.id)){ const D=S.vD; const i=+t.dataset.i; if(D && D.lines[i] && D.lines.length>1){ const l=D.lines[i]; if((+l.amount>0) && !confirm("حذف السطر "+(i+1)+"؟")) return true; D.lines.splice(i,1); render(); } return true; }
   if(/^acVdel_/.test(t.id)){ await delVoucher(t.dataset.vid); return true; }
   if(/^acBx_/.test(t.id)){ S.bx={...(S.bx||{}), box:t.id.slice(5)}; render(); return true; }
-  if(t.id==="acClAdd"){ const nm=($("clName").value||"").trim(); const co=entryCo(); if(!nm){ toast("اكتب اسم العميل."); return true; } if(clientsOf(co).some(c=>c.name===nm)){ toast("هذا العميل موجود."); return true; }
-    if(await acctMutate(D=>{ D.clients=[...(Array.isArray(D.clients)?D.clients:[]), {id:newId("cl"), name:nm, co}]; })) toast("أُضيف «"+nm+"»"); return true; }
+  if(t.id==="acClAdd"){ const nm=($("clName").value||"").trim(); const co=entryCo(); if(!nm){ toast("اكتب اسم العميل."); return true; } if(clientsOf(co).some(c=>c.name===nm)){ toast("هذا العميل موجود."); return true; } const trn=trnClean($("clTrn").value); if(trnBad(trn)){ toast(TRN_MSG); return true; }
+    if(await acctMutate(D=>{ D.clients=[...(Array.isArray(D.clients)?D.clients:[]), {id:newId("cl"), name:nm, co, ...(trn?{trn}:{})}]; })) toast("أُضيف «"+nm+"»"); return true; }
   if(/^acClSel_/.test(t.id)){ S.clSel=t.dataset.id; render(); window.scrollTo(0,0); return true; }
   if(/^acPt_/.test(t.id)){ S.ptSel={t:t.dataset.t, id:t.dataset.id}; render(); window.scrollTo(0,0); return true; }
   if(t.id==="acPtBack"){ S.ptSel=null; render(); return true; }
   if(t.id==="acClBack"){ S.clSel=null; render(); return true; }
-  if(/^acClEd_/.test(t.id)){ const id=t.dataset.id; const c=clientById(id); if(!c) return true; const nm=(prompt("اسم العميل:", c.name)||"").trim(); if(!nm || nm===c.name) return true;
-    if(clientsOf(c.co).some(x=>x.name===nm && x.id!==id)){ toast("هذا الاسم موجود."); return true; }
-    if(await acctMutate(D=>{ D.clients=(D.clients||[]).map(x=>x.id===id?{...x, name:nm}:x); D.pays=D.pays.map(x=>x.client===id?{...x, from:nm}:x); })) toast("حُفظ"); return true; }
+  if(/^acClEd_/.test(t.id)){ const id=t.dataset.id; const c=clientById(id); if(!c) return true; clientDlg(c, async v=>{ if(v.name===c.name && v.trn===(c.trn||"")) return;
+    if(clientsOf(c.co).some(x=>x.name===v.name && x.id!==id)){ toast("هذا الاسم موجود."); return; }
+    if(await acctMutate(D=>{ D.clients=(D.clients||[]).map(x=>{ if(x.id!==id) return x; const y={...x, name:v.name}; if(v.trn) y.trn=v.trn; else delete y.trn; return y; }); D.pays=D.pays.map(x=>x.client===id?{...x, from:v.name}:x); })) toast("حُفظ"); }); return true; }
   if(/^acClDel_/.test(t.id)){ const id=t.dataset.id; const c=clientById(id); if(!c || clientSites(id).length) return true; if(!confirm("حذف العميل «"+c.name+"»؟")) return true;
     if(await acctMutate(D=>{ D.clients=(D.clients||[]).filter(x=>x.id!==id); })) toast("حُذف"); return true; }
   if(t.id==="acOpenSave"){ const co=entryCo(); const v={}; for(const [b] of BOXES){ const x=$("opIn_"+b).value.trim(); const n=x===""?0:+x; if(!isFinite(n)){ toast("اكتب رقماً صحيحاً."); return true; } v[b]=Math.round(n*100)/100; }
