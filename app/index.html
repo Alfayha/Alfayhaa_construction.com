@@ -2062,11 +2062,45 @@ async function delVoucher(vid){
   if(res===false) return; if(S.vD && S.vD.vid===vid){ S.vD=null; S.acEdit=null; } toast("حُذف السند"); render();
 }
 function ccToSite(cc){ const out={}; if(cc.startsWith("s:")) out.site=cc.slice(2); else if(cc.startsWith("c:")) out.car=cc.slice(2); return out; }
+/* المبلغ كتابةً: درهم وفلس */
+function arWords(n){
+  const O=["","واحد","اثنان","ثلاثة","أربعة","خمسة","ستة","سبعة","ثمانية","تسعة","عشرة","أحد عشر","اثنا عشر","ثلاثة عشر","أربعة عشر","خمسة عشر","ستة عشر","سبعة عشر","ثمانية عشر","تسعة عشر"];
+  const T=["","","عشرون","ثلاثون","أربعون","خمسون","ستون","سبعون","ثمانون","تسعون"], H=["","مائة","مائتان","ثلاثمائة","أربعمائة","خمسمائة","ستمائة","سبعمائة","ثمانمائة","تسعمائة"];
+  const h3=x=>{ const a=[]; if(x>=100) a.push(H[Math.floor(x/100)]); const r=x%100; if(r>0 && r<20) a.push(O[r]); else if(r){ if(r%10) a.push(O[r%10]); a.push(T[Math.floor(r/10)]); } return a.join(" و"); };
+  const grp=(x,one,two,few,acc)=>x===1?one:x===2?two:(h3(x).replace(/مائتان$/,"مائتا")+" "+(x%100>=3&&x%100<=10?few:x%100>=11?acc:one));
+  const out=[]; const m=Math.floor(n/1e6), k=Math.floor(n%1e6/1e3), r=n%1e3; if(m) out.push(grp(m,"مليون","مليونان","ملايين","مليوناً")); if(k) out.push(grp(k,"ألف","ألفان","آلاف","ألفاً")); if(r) out.push(h3(r)); return out.join(" و");
+}
+function arMoney(v){
+  const c=Math.round(Math.abs(+v||0)*100), d=Math.floor(c/100), f=c%100; if(d>=1e9) return "";
+  const u=(n,one,two,few,acc)=>n===1?one+" واحد":n===2?two:arWords(n).replace(/(مائت|ألف|مليون)ان$/,"$1ا").replace(/(ألف|مليون)اً$/,"$1")+" "+(n%100>=3&&n%100<=10?few:n%100>=11?acc:one);
+  const a=[]; if(d) a.push(u(d,"درهم","درهمان","دراهم","درهماً")); if(f) a.push(u(f,"فلس","فلسان","فلوس","فلساً")); return a.length?a.join(" و")+" فقط لا غير":"";
+}
+/* سند القبض على ورق الشركة المطبوع (الكمبيوتر فقط): بلا ترويسة، وفراغ أعلى الصفحة وأسفلها بمقاس الورق (مم). الشركة التي ليس لها ورق هنا تبقى على الشكل العادي. */
+const RV_FORM={shj:{top:42, bottom:30, side:16}};
+function reportReceiptForm(h, C, F){
+  const P=h.lines.map(L=>{ const d=vchLineTxt(L), r=L.r; const acc=payAcc(r); return {who:r.from||"—", on:d.on||"—", txt:[acc==="inc_pay"?"":accLabel(h.co,acc).replace(/^\d+\s*·\s*/,""), r.note||""].filter(Boolean).join(" · ")||"—", amt:+r.amount||0}; });
+  const uniq=a=>[...new Set(a)]; const who=uniq(P.map(x=>x.who)), on=uniq(P.map(x=>x.on)); const many=P.length>1;
+  const b="border:1px solid #999;padding:8px 10px;white-space:normal;color:#111;font-size:14px";
+  const R=(l,v)=>`<tr style="break-inside:avoid"><td style="${b};width:26%;font-weight:700">${l}</td><td style="${b}">${v}</td></tr>`;
+  const th=(t,w)=>`<th style="${b};font-weight:700;text-align:center${w?";width:"+w:""}">${t}</th>`;
+  const words=arMoney(h.total);
+  const body=`<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:12px"><div style="font-size:15px">الرقم: <b>${vchNo(h.no)}</b></div><div style="text-align:center"><div style="font-size:23px;font-weight:700">سند قبض</div><div dir="ltr" style="font-size:14px">Receipt Voucher</div></div><div style="font-size:15px">التاريخ: <b>${esc(h.date)}</b></div></div>
+  <table style="width:100%;border-collapse:collapse"><tbody>
+  ${R("استلمنا من", `<b>${esc(who.join("، "))}</b>`)}${R("المبلغ", `<b style="font-size:17px">${money(h.total)}</b> درهم${words?`<div style="margin-top:3px">${esc(words)}</div>`:""}`)}
+  ${h.box?R("طريقة الدفع", h.box==="bank"?"عن طريق البنك":"نقداً"):""}${R("المشروع", esc(on.join("، ")))}${many||P[0].txt==="—"?"":R("البيان", esc(P[0].txt))}${h.note?R("الوصف", esc(h.note)):""}${h.tax?R("منها الضريبة", money(h.tax)+" درهم"):""}${C.trn?R("رقمنا الضريبي TRN", `<span dir="ltr">${esc(C.trn)}</span>`):""}</tbody></table>
+  ${many?`<table style="width:100%;border-collapse:collapse;margin-top:14px"><thead><tr>${th("#","6%")}${who.length>1?th("العميل"):""}${th("المشروع")}${th("البيان")}${th("المبلغ","18%")}</tr></thead><tbody>${P.map((x,i)=>`<tr style="break-inside:avoid"><td style="${b};text-align:center">${i+1}</td>${who.length>1?`<td style="${b}">${esc(x.who)}</td>`:""}<td style="${b}">${esc(x.on)}</td><td style="${b}">${esc(x.txt)}</td><td style="${b};text-align:center">${money(x.amt)}</td></tr>`).join("")}</tbody></table>`:""}
+  <table style="width:100%;margin-top:46px;break-inside:avoid"><tr>${["الدافع","المحاسب","المدير"].map(t=>`<td style="border:0;text-align:center;font-size:14px;color:#111">${t}<br><br><br>.........................</td>`).join("")}</tr></table>`;
+  /* رأس الجدول وذيله الفارغان يتكرران في كل صفحة فلا يُكتب فوق الترويسة ولا التذييل */
+  const gap=mm=>`<tr><td style="border:0;padding:0;height:${mm}mm"></td></tr>`;
+  return {html:`<div class="rpt" style="width:${RPT_W.portrait}px"><table style="width:100%;border-collapse:collapse"><thead style="display:table-header-group">${gap(F.top)}</thead><tfoot style="display:table-footer-group">${gap(F.bottom)}</tfoot><tbody><tr><td style="border:0;padding:0 ${F.side}mm;white-space:normal;vertical-align:top;color:#111">${body}</td></tr></tbody></table></div>`,
+    orient:"portrait", margin:"0", name:`سند-قبض-${C.name}-${vchNo(h.no)}`};
+}
 function reportVoucher(){
   const v=S.vchPrint||{}; const h=vchHead(v.vid); if(!h) return null; const C=coById(h.co); const pv=h.kind==="pv";
   /* زر «فاتورة»: صور الفواتير وحدها، كل صورة في صفحة A4، بلا سند ولا ترويسة */
   if(v.atts){ const ids=h.lines.flatMap(L=>vAtts(L.r)); if(!ids.length) return null;
     return {html:`<div class="rpt" style="width:${RPT_W.portrait}px">${ids.map((id,i)=>`<div class="rpt-sign" style="display:flex;align-items:center;justify-content:center;height:1030px;margin:0;padding:0;border:0;${i?"break-before:page;page-break-before:always":""}"><img src="${photoUrl(id)}" alt="" style="display:block;max-width:100%;max-height:1030px"></div>`).join("")}</div>`, orient:"portrait", name:`فاتورة-${pv?"سند-صرف":"سند-قبض"}-${C.name}-${vchNo(h.no)}`}; }
+  if(!pv && IS_DESK && RV_FORM[h.co]) return reportReceiptForm(h, C, RV_FORM[h.co]);
   const R=(l,val)=>`<tr><td style="width:32%"><b>${l}</b></td><td>${val}</td></tr>`;
   const rows=h.lines.map((L,i)=>{ const d=vchLineTxt(L); return [String(i+1), esc(d.who||"—"), esc(d.what), esc(d.on||""), esc(L.r.inv||""), money(+L.r.amount||0), d.tax?money(d.tax):""]; });
   const body=`<table class="rpt-t"><tbody>${R("رقم السند", vchNo(h.no))}${R("التاريخ", esc(h.date))}${R(pv?"من صندوق":"إلى صندوق", esc(boxName(h.box)||"—"))}${h.note?R("الوصف", esc(h.note)):""}${R("المبلغ", `<b>${money(h.total)}</b> درهم`)}${h.tax?R("منها الضريبة", money(h.tax)+" درهم"):""}${R("أدخله", esc(personName(h.by)))}</tbody></table>
@@ -4613,7 +4647,7 @@ async function printRep(rep){
   const d=f.contentDocument; d.open();
   d.write(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(rep.name)}</title>${links}<style>${css}
 html,body{background:#fff!important;margin:0!important;padding:0!important;min-height:0!important}.rpt{width:auto!important;padding:0!important;margin:0!important}
-@page{size:A4 ${rep.orient};margin:10mm}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+@page{size:A4 ${rep.orient};margin:${rep.margin||"10mm"}}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
 .rpt-t thead{display:table-header-group}.rpt-t tr,.rpt-tiles,.rpt-sign,.rpt-head{break-inside:avoid}h3{break-after:avoid}</style></head><body>${rep.html}</body></html>`); d.close();
   await new Promise(r=>setTimeout(r,200)); try{ await Promise.race([d.fonts.ready, new Promise(r=>setTimeout(r,2500))]); }catch(e){}
   const el=d.body.firstElementChild; if(!el) throw new Error("empty");
