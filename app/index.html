@@ -2519,7 +2519,7 @@ function renderAcct(m){
   if(pk && pk!=="all") S.acCo=pk;
   if(pk==="all") h+=`<div class="card" style="border-color:var(--accent)"><div class="row-tools" style="align-items:center;justify-content:space-between"><b style="font-size:19px">👁 الشركتان معاً <span class="muted" style="font-size:14px;font-weight:400">(مشاهدة فقط)</span></b><button type="button" class="btn" id="acPickBack">تغيير الشركة</button></div></div>`;
   else if(pk){ const C=coById(pk); h+=`<div class="card" style="border-color:var(--accent)"><div class="row-tools" style="align-items:center;justify-content:space-between"><div><b style="font-size:20px">🏢 ${esc(C.name)}</b>${C.trn?`<div class="muted">الرقم الضريبي ${esc(C.trn)}</div>`:""}</div><button type="button" class="btn" id="acPickBack">تغيير الشركة</button></div></div>`; }
-  if(!s && (S.acView||"entry")!=="proj" && pk!=="all") S.eye=false;
+  if(!s && !["proj","ledger"].includes(S.acView||"entry") && pk!=="all") S.eye=false;
   if(s) h+=maskBuild(()=>renderAcctOne(s, prof));
   else {
     if(pk==="all" && S.acView!=="proj" && S.acView!=="parties") S.acView="proj";
@@ -2527,7 +2527,7 @@ function renderAcct(m){
     const views = pk==="all" ? [["proj","المشاريع"],["parties","الموردون والمقاولون"]] : [["entry","✎ تسجيل"],["box","الصناديق"],["clients","العملاء"],["parties","الموردون والمقاولون"],["ledger","كشف الحسابات"],["proj","المشاريع"]].concat(vatCfg(pk)?[["vat","الضريبة"]]:[]);
     h+=`<div class="row-tools">${views.map(([k,t])=>`<button type="button" class="chipbtn" id="acView_${k}" aria-pressed="${v===k}" style="${v===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t}</button>`).join("")}</div>`;
     if(v==="entry") h+=renderAcctEntry();
-    else if(v==="ledger") h+=renderAcctLedger();
+    else if(v==="ledger") h+=maskBuild(renderAcctLedger);
     else if(v==="box") h+=renderAcctBox();
     else if(v==="clients") h+=renderAcctClients();
     else if(v==="parties"){ S.eye=false; h+=renderAcctParties(); }
