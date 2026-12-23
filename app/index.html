@@ -1755,13 +1755,12 @@ async function chartClick(t){
    السجل القديم بلا vid سند بسطر واحد (vid = id). الصناديق لكل شركة: "cash" و"bank" (box في السطر). */
 const BOXES=[["cash","الصندوق النقدي"],["bank","البنك"]];
 function boxName(b){ const x=BOXES.find(y=>y[0]===b); return x?x[1]:""; }
-/* الترقيم السنوي من 2027: الرقم المحفوظ no = السنة × 100000 + التسلسل (202700001) ويُعرض 2027-0001. السنة من تاريخ السند.
-   سندات ما قبل 2027 تبقى بأرقامها القديمة (0001). \u200E يمنع انقلاب الرقم داخل النص العربي. */
+/* الترقيم السنوي من 2027: الرقم المحفوظ no = السنة × 100000 + التسلسل (202700001) ويُعرض 0001 فقط بلا سنة (قرار صاحب الشركة). السنة من تاريخ السند.
+   سندات ما قبل 2027 تبقى بأرقامها القديمة (0001). */
 const V_Y0=2027, V_YK=100000;
 function vYear(d){ const y=parseInt(String(d||"").slice(0,4),10)||0; return y>=V_Y0?y:0; }
 function vNoYear(n){ n=+n||0; return n>=V_Y0*V_YK?Math.floor(n/V_YK):0; }
-function vchNoF(n){ const y=vNoYear(n); return y ? y+"-"+String(n%V_YK).padStart(4,"0") : String(n||0).padStart(4,"0"); }
-function vchNo(n){ return vNoYear(n) ? "\u200E"+vchNoF(n)+"\u200E" : vchNoF(n); }
+function vchNo(n){ return String(vNoYear(n) ? n%V_YK : (n||0)).padStart(4,"0"); }
 /* الرقم التالي: بعد آخر رقم استُعمل في السنة (رقم السند المحذوف لا يُعاد)، ومن 1 إن لم يبق في السنة أي سند */
 function vSeqNext(A,Sx,K,co,kind,date){
   const y=vYear(date), key=co+":"+kind+(y?":"+y:""), last=+((A&&A.seq)||{})[key]||0; if(!y) return {key, n:last+1, no:last+1};
@@ -1772,7 +1771,7 @@ function vSeqNext(A,Sx,K,co,kind,date){
 function vchNext(co,kind,date){ return vSeqNext(S.acct,S.supPriv,S.subc,co,kind,date).no; }
 /* رقم المسودة: رقم السند نفسه عند التعديل، إلا إذا تغيّرت سنة التاريخ فيأخذ رقماً من السنة الجديدة */
 function vDraftNo(D){ return D.vid && vNoYear(D.no)===vYear(D.date) ? D.no : vchNext(D.co,D.kind,D.date); }
-function vNumLive(){ const D=S.vD; if(!D) return; const no=vDraftNo(D), a=$("vTitleNo"), b=$("vNavNo"); if(a) a.textContent=vchNo(no); if(b && !D.vid) b.value=vchNoF(no); }
+function vNumLive(){ const D=S.vD; if(!D) return; const no=vDraftNo(D), a=$("vTitleNo"), b=$("vNavNo"); if(a) a.textContent=vchNo(no); if(b && !D.vid) b.value=vchNo(no); }
 function vchAll(){
   const d=acctData(), out=[];
   for(const x of d.exp) out.push({src:"exp", kind:"pv", r:x, vid:x.vid||x.id, co:coOfExp(x)});
@@ -1900,7 +1899,7 @@ function vNavBar(co, kind){
   const rtl=LANG!=="en"; const ch=(right,dbl)=>{ const p=right?(dbl?"M6 5l7 7-7 7M13 5l7 7-7 7":"M9 5l7 7-7 7"):(dbl?"M18 5l-7 7 7 7M11 5l-7 7 7 7":"M15 5l-7 7 7 7"); return `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;pointer-events:none"><path d="${p}"/></svg>`; };
   const A=(id,lab,on,back,dbl)=>`<button type="button" class="btn" id="${id}" ${on?"":"disabled"} title="${lab}" aria-label="${lab}" style="padding:7px 10px;min-width:42px;display:inline-flex;justify-content:center${on?"":";opacity:.4"}">${ch(back?rtl:!rtl, dbl)}</button>`;
   return `<div class="vnav" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${A("acNav_first","أول سند",hasPrev,true,true)}${A("acNav_prev","السند السابق",hasPrev,true,false)}
-  <label style="display:inline-flex;align-items:center;gap:6px;font-weight:700">رقم <input type="text" id="vNavNo" inputmode="numeric" dir="ltr" value="${vchNoF(isNew?vchNext(co,kind,vNavDate(co,kind)):cur)}" style="width:112px;text-align:center;font-weight:700" aria-label="رقم السند، اكتب الرقم ثم Enter"></label>
+  <label style="display:inline-flex;align-items:center;gap:6px;font-weight:700">رقم <input type="text" id="vNavNo" inputmode="numeric" dir="ltr" value="${vchNo(isNew?vchNext(co,kind,vNavDate(co,kind)):cur)}" style="width:86px;text-align:center;font-weight:700" aria-label="رقم السند، اكتب الرقم ثم Enter"></label>
   ${A("acNav_next","السند التالي",hasNext,false,false)}${A("acNav_last","آخر سند",l.length>0 && (isNew || cur!==l[l.length-1].no),false,true)}
   ${(()=>{ if(isNew) return '<span class="pill" style="margin-inline-start:6px">سند جديد</span>'; const x=l.find(y=>y.no===cur); const h=x&&vchHead(x.vid); return h?`<span class="muted" style="margin-inline-start:8px;font-size:14px">${esc(h.date)} · <b style="color:var(--ink)">${money(h.total)}</b> درهم · ${h.lines.length} سطر${S.acEdit?" · <b>تعديل</b>":""}</span>`:""; })()}<span style="flex:1"></span>${B("acNav_new","+ جديد",!isNew,true)}<span class="muted" style="font-size:13px">${l.length} سند</span></div>`;
 }
@@ -1910,7 +1909,7 @@ function vNavGo(to){
   if(to==="first") x=l[0]; else if(to==="last") x=l[l.length-1];
   else if(to==="prev") x = cur ? l.filter(y=>y.no<cur).pop() : l[l.length-1];
   else if(to==="next"){ x=l.find(y=>y.no>cur); if(!x){ vNavGo("new"); return; } }
-  else { const n=vNavParse(to, cur?vNoYear(cur):vYear(vNavDate(co,kind))); x=l.find(y=>y.no===n); if(!x){ toast(n? "لا يوجد "+(kind==="pv"?"سند صرف":"سند قبض")+" بالرقم "+vchNo(n)+"." : "اكتب رقم السند."); const e=$("vNavNo"); if(e) e.select(); return; } }
+  else { const n=vNavParse(to, cur?vNoYear(cur):vYear(vNavDate(co,kind))); x=l.find(y=>y.no===n); if(!x){ toast(n? "لا يوجد "+(kind==="pv"?"سند صرف":"سند قبض")+" بالرقم "+vchNo(n)+(vNoYear(n)?" في سنة "+vNoYear(n):"")+"." : "اكتب رقم السند."); const e=$("vNavNo"); if(e) e.select(); return; } }
   if(!x) return; S.vView={vid:x.vid}; S.acEdit=null; if(S.vD && S.vD.vid) S.vD=null; render();
 }
 function voucherView(h){
@@ -2068,7 +2067,7 @@ async function saveVoucher(kind){
     else { if(!l.acc){ toast(n+"اختر الحساب."); return; } if(l.acc==="__new"){ toast(n+"اختر الحساب."); return; } if(accGroup(co,l.acc)!==(proj?"exp_proj":"exp_gen")){ toast(n+(proj?"اختر حساباً من حسابات المشاريع.":"اختر حساباً من الحسابات العامة.")); return; } }
   }
   const ed=!!D.vid, renum=ed && vNoYear(D.no)!==vYear(D.date);
-  if(renum && !confirm(`تغيّرت سنة السند، فسيأخذ رقماً جديداً: ${vchNo(vDraftNo(D))} بدل ${vchNo(D.no)}. هل تريد الحفظ؟`)) return;
+  if(renum && !confirm(`تغيّرت سنة السند، فسيأخذ رقماً جديداً من سنة ${D.date.slice(0,4)}: ${vchNo(vDraftNo(D))} (رقمه الآن ${vchNo(D.no)}). هل تريد الحفظ؟`)) return;
   const vid=D.vid||newId("v"); const total=L.reduce((a,l)=>a+(+l.amount||0),0);
   const res=await vchWrite(ed?vid:"", kind, co, (A,Sx,K)=>{
     let no=D.no; if(!ed || renum){ const q=vSeqNext(A,Sx,K,co,kind,D.date); no=q.no; A.seq[q.key]=q.n; }
@@ -2125,24 +2124,24 @@ function reportReceiptForm(h, C, F){
   const lh=(k,css)=>`<img src="${new URL("lh/"+h.co+"-"+k+".svg", location.href.split(/[?#]/)[0]).href}" alt="" style="left:8mm;width:197.89mm;display:block;${css}">`;
   /* المبايل: ملف PDF، صفحة واحدة بارتفاع 1067 بكسل بعد هامش 28 يضيفه exportPdf فوق وتحت */
   if(!IS_DESK) return {html:`<div class="rpt" style="width:${RPT_W.portrait}px;padding:0"><div style="position:relative;box-sizing:border-box;min-height:1066px;padding:${Math.round(F.top*3.78)-28}px ${F.side}mm ${Math.round(F.bottom*3.78)-28}px">${lh("head","position:absolute;top:2px;height:32.02mm")}${lh("foot","position:absolute;bottom:0;height:22.03mm")}${body}</div></div>`,
-    orient:"portrait", noNum:true, name:`سند-قبض-${C.name}-${vchNoF(h.no)}`};
+    orient:"portrait", noNum:true, name:`سند-قبض-${C.name}-${vchNo(h.no)}`};
   /* رأس الجدول وذيله الفارغان يتكرران في كل صفحة فلا يُكتب فوق الترويسة ولا التذييل */
   const gap=mm=>`<tr><td style="border:0;padding:0;height:${mm}mm"></td></tr>`;
   return {html:`<div class="rpt" style="width:${RPT_W.portrait}px">${lh("head","position:fixed;top:8mm;height:32.02mm")}${lh("foot","position:fixed;bottom:3mm;height:22.03mm")}<table style="width:100%;border-collapse:collapse"><thead style="display:table-header-group">${gap(F.top)}</thead><tfoot style="display:table-footer-group">${gap(F.bottom)}</tfoot><tbody><tr><td style="border:0;padding:0 ${F.side}mm;white-space:normal;vertical-align:top;color:#111">${body}</td></tr></tbody></table></div>`,
-    orient:"portrait", margin:"0", name:`سند-قبض-${C.name}-${vchNoF(h.no)}`};
+    orient:"portrait", margin:"0", name:`سند-قبض-${C.name}-${vchNo(h.no)}`};
 }
 function reportVoucher(){
   const v=S.vchPrint||{}; const h=vchHead(v.vid); if(!h) return null; const C=coById(h.co); const pv=h.kind==="pv";
   /* زر «فاتورة»: صور الفواتير وحدها، كل صورة في صفحة A4، بلا سند ولا ترويسة */
   if(v.atts){ const ids=h.lines.flatMap(L=>vAtts(L.r)); if(!ids.length) return null;
-    return {html:`<div class="rpt" style="width:${RPT_W.portrait}px">${ids.map((id,i)=>`<div class="rpt-sign" style="display:flex;align-items:center;justify-content:center;height:1030px;margin:0;padding:0;border:0;${i?"break-before:page;page-break-before:always":""}"><img src="${photoUrl(id)}" alt="" style="display:block;max-width:100%;max-height:1030px"></div>`).join("")}</div>`, orient:"portrait", name:`فاتورة-${pv?"سند-صرف":"سند-قبض"}-${C.name}-${vchNoF(h.no)}`}; }
+    return {html:`<div class="rpt" style="width:${RPT_W.portrait}px">${ids.map((id,i)=>`<div class="rpt-sign" style="display:flex;align-items:center;justify-content:center;height:1030px;margin:0;padding:0;border:0;${i?"break-before:page;page-break-before:always":""}"><img src="${photoUrl(id)}" alt="" style="display:block;max-width:100%;max-height:1030px"></div>`).join("")}</div>`, orient:"portrait", name:`فاتورة-${pv?"سند-صرف":"سند-قبض"}-${C.name}-${vchNo(h.no)}`}; }
   if(!pv && RV_FORM[h.co]) return reportReceiptForm(h, C, RV_FORM[h.co]);
   const R=(l,val)=>`<tr><td style="width:32%"><b>${l}</b></td><td>${val}</td></tr>`;
   const rows=h.lines.map((L,i)=>{ const d=vchLineTxt(L); return [String(i+1), esc(d.who||"—"), esc(d.what), esc(d.on||""), esc(L.r.inv||""), money(+L.r.amount||0), d.tax?money(d.tax):""]; });
   const body=`<table class="rpt-t"><tbody>${R("رقم السند", vchNo(h.no))}${R("التاريخ", esc(h.date))}${R(pv?"من صندوق":"إلى صندوق", esc(boxName(h.box)||"—"))}${h.note?R("الوصف", esc(h.note)):""}${R("المبلغ", `<b>${money(h.total)}</b> درهم`)}${h.tax?R("منها الضريبة", money(h.tax)+" درهم"):""}${R("أدخله", esc(personName(h.by)))}</tbody></table>
   <h3>التفاصيل</h3>${rTable(["#", pv?"الجهة":"العميل", "البيان", "مركز الكلفة", "رقم الفاتورة", "المبلغ", "الضريبة"], rows, ["", "<b>المجموع</b>", "", "", "", `<b>${money(h.total)}</b>`, h.tax?`<b>${money(h.tax)}</b>`:""])}
   <table style="width:100%;margin-top:40px;text-align:center"><tr><td>${pv?"المستلم":"الدافع"}<br><br>.................</td><td>المحاسب<br><br>.................</td><td>المدير<br><br>.................</td></tr></table>`;
-  return {html:rptShell(`${pv?"سند صرف":"سند قبض"} رقم ${vchNo(h.no)}`, "", body, "portrait", C.id!==companies()[0].id?C.name:""), orient:"portrait", name:`${pv?"سند-صرف":"سند-قبض"}-${C.name}-${vchNoF(h.no)}`};
+  return {html:rptShell(`${pv?"سند صرف":"سند قبض"} رقم ${vchNo(h.no)}`, "", body, "portrait", C.id!==companies()[0].id?C.name:""), orient:"portrait", name:`${pv?"سند-صرف":"سند-قبض"}-${C.name}-${vchNo(h.no)}`};
 }
 /* العملاء: acct/main.clients = [{id, name, co}] لكل شركة؛ عميل المشروع acct/main.projects[siteId].client (عميل واحد لكل مشروع). */
 function clientsOf(co){ const l=Array.isArray(S.acct&&S.acct.clients)?S.acct.clients:[]; return l.filter(c=>!co || c.co===co).sort((a,b)=>a.name.localeCompare(b.name,"ar")); }
