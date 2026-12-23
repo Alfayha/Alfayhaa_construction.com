@@ -736,7 +736,7 @@ async function syncTaken(date){
   if(!canManage() || S.takenSynced[date] || !S.takenLoaded[date] || !S.monthLoaded[date.slice(0,7)]) return;
   S.takenSynced[date]=true;
   const mg=merged(date), tk=takenOf(date), add={};
-  for(const [wid,e] of Object.entries(mg)) if(!tk[wid] && e.by!=="gps") add[wid]={site:e.site||"", by:e.by||"", at:e.at||Date.now()};
+  for(const [wid,e] of Object.entries(mg)) if(!tk[wid] && e.by!=="gps" && e.by!=="lvlate") add[wid]={site:e.site||"", by:e.by||"", at:e.at||Date.now()};
   if(Object.keys(add).length){ try{ await takenWrite(date, add); }catch(e){ S.takenSynced[date]=false; } }
 }
 function isLocked(wid){ if(canManage()) return false; if(pastLocked()) return true; if(takenByOther(wid)) return true; const own=ownDoc(S.date); return !!(own && own.entries && own.entries[wid]); }
@@ -825,7 +825,19 @@ function recordWorkers(){ return (canManage() ? workers() : workers().filter(w=>
 /* ---------- long leave: team/leave = {w:{<worker>:[{from, to, by}]}}; "to" is the return date (first day back), "" while still away.
    Workers are unpaid during it, engineers are paid. Only owner / full access start or end it. ---------- */
 function leavePeriods(wid){ const l=S.leave&&S.leave.w&&S.leave.w[wid]; return Array.isArray(l)?l:[]; }
-function leaveAt(wid, date){ return leavePeriods(wid).find(p=>p && p.from && p.from<=date && (!p.to || date<p.to)) || null; }
+function leaveAt(wid, date){ return leavePeriods(wid).find(p=>p && p.from && p.from<=date && (!p.to || date<p.to) && (!p.end || date<=p.end)) || null; }
+/* end = آخر يوم متفق عليه. من لم يرجع بعده غائب حتى تُسجَّل عودته (to)، إلا العطلة الأسبوعية، وما لم يوجد له تسجيل في ذلك اليوم. */
+function leaveLate(wid, date){ return leavePeriods(wid).find(p=>p && p.from && p.end && date>p.end && (!p.to || date<p.to)) || null; }
+function leaveOff(date){ const H=hoursCfg(); return H ? isOffDay(date,H) : dayOf(date)===5; }
+function leaveLateOverlay(date, out){
+  if(!canManage() || date>=todayStr() || leaveOff(date)) return;
+  for(const w of workers()) if(!out[w.id] && leaveLate(w.id,date) && activeOn(w.id,date)) out[w.id]={status:"غائب", site:"", at:0, by:"lvlate"};
+}
+function leaveLateDates(mon){
+  if(!canManage()) return []; const out=new Set(), t=todayStr();
+  for(const w of workers()) for(const p of leavePeriods(w.id)){ if(!p || !p.end) continue; const last=p.to||t; let d=addDays(p.end,1); if(d<mon+"-01") d=mon+"-01"; for(; d<last && d.slice(0,7)===mon; d=addDays(d,1)) if(d<t && !leaveOff(d)) out.add(d); }
+  return [...out];
+}
 function onLeave(wid, date){ return !!leaveAt(wid, date); }
 function openLeave(mode, wid){
   if(!canManage()) return;
@@ -835,14 +847,18 @@ function openLeave(mode, wid){
     const opts=workers().filter(w=>!onLeave(w.id, S.date));
     body=`<label class="f">الاسم<select id="leaveW" data-raw><option value="">— اختر —</option>${opts.map(w=>`<option value="${esc(w.id)}">${numOf(w)}. ${esc(w.name)} (${esc(w.job||"عامل")})</option>`).join("")}</select></label>
     <label class="f" style="margin-top:8px">أول يوم في الإجازة<input type="date" id="leaveD" value="${esc(S.date)}"></label>
-    <p class="muted">يختفي من التسجيل اليومي حتى تسجّل عودته. العامل بدون راتب أثناء الإجازة، والمهندس براتب.</p>`;
+    <label class="f" style="margin-top:8px">آخر يوم في الإجازة<input type="date" id="leaveE" value=""></label>
+    <p class="muted">يختفي من التسجيل اليومي أثناء الإجازة. إن لم تُسجَّل عودته بعد آخر يوم يُحسب غائباً. العامل والسائق بدون راتب أثناء الإجازة، والمهندس براتب.</p>`;
   } else {
     const p=leaveAt(wid, S.date)||leavePeriods(wid).find(x=>!x.to);
     body=`<p><b>${raw(wName(wid))}</b> في إجازة منذ ${esc(p?p.from:"")}.</p>
     <label class="f">يوم العودة (أول يوم عمل)<input type="date" id="leaveD" value="${esc(S.date)}"></label>
     <p class="muted">إذا اخترت نفس يوم بدء الإجازة تُلغى الإجازة كأنها لم تكن.</p>`;
   }
-  $("leaveTitle").textContent = mode==="start" ? "بدء إجازة" : "تسجيل العودة من الإجازة";
+  if(mode==="ext"){ if(!S.isOwner) return; const p=leaveOpenOf(wid); if(!p) return;
+    body=`<p><b>${raw(wName(wid))}</b> في إجازة منذ ${esc(p.from)}${p.end?`، وآخر يوم فيها الآن ${esc(p.end)}`:"، ولم يُحدَّد آخر يوم فيها"}.</p>
+    <label class="f">آخر يوم الجديد<input type="date" id="leaveD" value="${esc(p.end||"")}" min="${esc(p.from)}"></label>`; }
+  $("leaveTitle").textContent = mode==="start" ? "بدء إجازة" : mode==="ext" ? "تمديد الإجازة / تحديد آخر يوم" : "تسجيل العودة من الإجازة";
   $("leaveBody").innerHTML=body; $("leaveDlg").hidden=false;
   const f=$(mode==="start"?"leaveW":"leaveD"); if(f) f.focus();
 }
@@ -853,13 +869,22 @@ async function saveLeave(){
   const date=$("leaveD").value||"";
   if(!wid){ toast("اختر الاسم."); return; }
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){ toast("اختر التاريخ."); return; }
+  const end = st.mode==="start" ? ($("leaveE").value||"") : "";
+  if(st.mode==="start"){ if(!/^\d{4}-\d{2}-\d{2}$/.test(end)){ toast("اختر آخر يوم في الإجازة."); return; } if(end<date){ toast("آخر يوم قبل أول يوم."); return; } }
+  if(st.mode==="ext" && !S.isOwner) return;
+  let old="";
   try{
     const ref=S.db.doc("team/leave"); const s=await ref.get();
     const all={...((s.exists && s.data().w)||{})};
     const list=(Array.isArray(all[wid])?all[wid]:[]).map(x=>({...x}));
     if(st.mode==="start"){
-      if(list.some(x=>!x.to || (x.from<=date && date<x.to))){ toast("هذا الشخص في إجازة في هذا التاريخ."); return; }
-      list.push({from:date, to:"", by:S.me, at:Date.now()});
+      if(list.some(x=>!x.to)){ toast("لهذا الشخص إجازة لم تُسجَّل عودته منها."); return; }
+      if(list.some(x=>x.from<=end && date<x.to)){ toast("لهذا الشخص إجازة أخرى في هذه الأيام."); return; }
+      list.push({from:date, end, to:"", by:S.me, at:Date.now()});
+    } else if(st.mode==="ext"){
+      const i=list.findIndex(x=>!x.to); if(i<0){ toast("لا توجد إجازة مفتوحة لهذا الشخص."); closeLeave(); return; }
+      if(date<list[i].from){ toast("آخر يوم قبل بدء الإجازة."); return; }
+      old=list[i].end||""; list[i].end=date; list[i].ext=[...(list[i].ext||[]), {from:old, to:date, by:S.me, at:Date.now()}];
     } else {
       const i=list.findIndex(x=>!x.to);
       if(i<0){ toast("لا توجد إجازة مفتوحة لهذا الشخص."); closeLeave(); return; }
@@ -868,8 +893,8 @@ async function saveLeave(){
     }
     if(list.length) all[wid]=list; else delete all[wid];
     await ref.set({w:all, updatedAt:Date.now()});
-    logEvent({k:"leave", action:st.mode, w:wName(wid), date});
-    toast(st.mode==="start" ? "سُجّلت بداية الإجازة" : "سُجّلت العودة"); closeLeave(); render();
+    S.leave={w:all}; logEvent({k:"leave", action:st.mode==="back"?"end":st.mode, w:wName(wid), date, ...(end?{end}:{}), ...(old?{old}:{})});
+    toast(st.mode==="start" ? `سُجّلت الإجازة: ${lrqDaysN({from:date,to:end})} يوماً` : st.mode==="ext" ? "حُفظ آخر يوم في الإجازة" : "سُجّلت العودة"); closeLeave(); render();
   }catch(e){ toast("لم يُحفظ. حاول مرة أخرى."); }
 }
 function leaveDays(wid, mon){
@@ -934,6 +959,7 @@ function merged(date){
   }
   gpsOverlay(date, out);
   lrqOverlay(date, out);
+  leaveLateOverlay(date, out);
   return out;
 }
 function ownDoc(date){ return docsFor(date).find(d=>d.by===S.me && d.id===date); }
@@ -952,7 +978,7 @@ async function loadProfiles(){
   need.forEach(id=>S.profiles[id]={name:"",email:""});
   try{ const ps = await S.user.profiles(need); for(const id of need){ const p=ps&&ps[id]; S.profiles[id] = {name:(p&&p.name)||"", email:(p&&p.email)||""}; } render(); }catch(e){}
 }
-const personName = id => id==="gps" ? "الحضور بالموقع" : id==="leave" ? "طلب إجازة موافَق" : id==="imported" ? "منقول من النسخة الأولى" : id===S.me ? "أنت" : ((S.profiles[id]&&S.profiles[id].name) || "مهندس");
+const personName = id => id==="gps" ? "الحضور بالموقع" : id==="lvlate" ? "لم يرجع من الإجازة" : id==="leave" ? "طلب إجازة موافَق" : id==="imported" ? "منقول من النسخة الأولى" : id===S.me ? "أنت" : ((S.profiles[id]&&S.profiles[id].name) || "مهندس");
 
 function setBanner(msg,err){ S.banner=msg; S.bannerErr=!!err; const b=$("banner"); b.innerHTML = msg ? `<div class="banner${err?" err":""}">${esc(msg)}</div>` : ""; }
 
@@ -1025,6 +1051,7 @@ function renderLeaveReq(){
   lrqSub(); if(!S.lrqLoaded) return '<div class="empty">جارٍ التحميل…</div>';
   const mgr=canManage(); const all=lrqList(); const who=lrqWho(); let h="";
   if(mgr){
+    h+=lvSearchCard()+lvNowCard();
     const pend=all.filter(r=>r.status==="pending").sort((a,b)=>a.at-b.at);
     h+=`<div class="card"><h2>طلبات بانتظار موافقتك (${pend.length})</h2>${pend.length?pend.map(r=>`<div class="w" style="padding:10px 0;border-bottom:1px solid var(--line)">
       <div class="w-head"><span class="w-name">${raw(wName(r.wid))}</span><span class="pill">${esc(r.type)}</span></div>
@@ -1083,6 +1110,126 @@ async function lrqClick(t){
     if(await lrqMutate(D=>{ D.list=D.list.map(x=>x.id===id?{...x, status:"rejected", dNote:"أُلغيت بعد الموافقة", dBy:S.me, dAt:Date.now()}:x); })){ logEvent({k:"leaveReq", a:"cancel", w:wName(r.wid)}); toast("أُلغيت"); render(); } return; }
 }
 
+/* ---------- بحث إجازات شخص بين تاريخين (ولو عدة سنوات)، والرصيد السنوي والتدوير ----------
+   المصدر: team/leave (الطويلة) وteam/leaveReq (القصيرة الموافق عليها). الأيام أيام تقويم (الجمعة منها)، والمأخوذ حتى اليوم فقط.
+   الرصيد: config/leave = {days:{wid:{"<سنة>":n}} (يسري من تلك السنة حتى يتغيّر), carry:{wid:{"<سنة>":{n,why,by,at}}} (من السنة إلى التي بعدها)}؛ يكتبه صاحب الشركة وحده. الطويلة وحدها تنقص منه. */
+const LV_LONG="طويلة";
+function lvCfg(){ if(S.db && !S.lvCfgSub){ S.lvCfgSub=S.db.doc("config/leave").onSnapshot(sn=>{ S.lvCfgD=sn.exists?sn.data():{}; softRender(); }, ()=>{}); } const d=S.lvCfgD||{}; return {days:d.days||{}, carry:d.carry||{}}; }
+function lvFocused(){ const a=document.activeElement; return !!(a && a.closest && a.closest("#lvBox") && a.tagName==="INPUT"); }
+function leaveOpenOf(wid){ return leavePeriods(wid).find(p=>p && p.from && !p.to) || null; }
+function leaveOpenList(){ const t=todayStr(); return workers().filter(w=>activeOn(w.id,t)).map(w=>({w, p:leaveOpenOf(w.id)})).filter(x=>x.p); }
+const lvDt=d=>`<bdi dir="ltr" style="white-space:nowrap">${esc(d)}</bdi>`;
+const lvNum=n=>String(Math.round(n*100)/100);
+const lvD=n=>`${lvNum(n)} ${n===1?"يوم":n===2?"يومان":n>=3&&n<=10?"أيام":"يوماً"}`;
+function lvJob(wid){ return (allNames().find(w=>w.id===wid)||{}).job||"عامل"; }
+/* كل إجازات الشخص داخل [from,to]: days = المأخوذ حتى اليوم، fut = أيام قادمة، yrs = الأيام في كل سنة */
+function lvRows(wid, from, to){
+  const t=todayStr(), out=[];
+  const put=(a, b, skip, o)=>{ let days=0, fut=0; const yrs={}; const s=a>from?a:from, e=b<to?b:to;
+    for(let d=s, i=0; d<=e && i<8000; d=addDays(d,1), i++){ if(skip && lrqAt(wid,d)) continue; if(d>t){ fut++; continue; } days++; const y=d.slice(0,4); yrs[y]=(yrs[y]||0)+1; }
+    if(days||fut) out.push({from:a, to:b, days, fut, yrs, cut:a<from||b>to, ...o}); };
+  for(const p of leavePeriods(wid)){ if(!p || !p.from) continue;
+    let e=p.end||""; if(p.to){ const k=addDays(p.to,-1); if(!e || k<e) e=k; } const st=!p.to?(p.end?(t>p.end?"انتهت ولم تُسجَّل عودته":p.from<=t?"ما زال في إجازة":""):"ما زال في إجازة، ولم يُحدَّد آخر يوم"):""; if(!e) e=t;
+    put(p.from, e, true, {type:LV_LONG, paid:lvJob(wid)==="مهندس", note:st, open:!p.to && !p.end}); }
+  for(const r of lrqList()) if(r.wid===wid && r.status==="approved" && !lrqIsHr(r)) put(r.from, r.to, false, {type:r.type, paid:!!r.paid, note:[r.reason,r.dNote].filter(Boolean).join(" · ")});
+  return out.sort((a,b)=>a.from<b.from?-1:a.from>b.from?1:0);
+}
+function lvHours(wid, from, to){ const t=todayStr(); return lrqList().filter(r=>r.wid===wid && r.status==="approved" && lrqIsHr(r) && r.from>=from && r.from<=to && r.from<=t).sort((a,b)=>a.from<b.from?-1:1); }
+/* الغياب بعد انتهاء الإجازة الطويلة داخل الفترة، من التسجيل نفسه (من سُجّل حاضراً لا يُحسب) */
+function lvLateDays(wid, from, to){
+  const t=todayStr(), yrs={}; let n=0, wait=false;
+  for(const p of leavePeriods(wid)){ if(!p || !p.end) continue; let last=p.to?addDays(p.to,-1):t; if(last>t) last=t; if(last>to) last=to; let d=addDays(p.end,1); if(d<from) d=from;
+    for(; d<=last; d=addDays(d,1)){ const m=d.slice(0,7); ensureMonth(m); if(hoursCfg()) gpsEnsureMonth(m); if(!S.monthLoaded[m] || (hoursCfg() && !S.gpsMonthLoaded[m])){ wait=true; continue; }
+      const e=merged(d)[wid]; if(e && e.status==="غائب"){ n++; const y=d.slice(0,4); yrs[y]=(yrs[y]||0)+1; } } }
+  return {n, yrs, wait};
+}
+function lvEnt(wid, y){ const d=lvCfg().days[wid]||{}; const k=Object.keys(d).filter(x=>+x<=y).sort().pop(); return k===undefined || d[k]===null || d[k]==="" ? null : +d[k]; }
+function lvCarry(wid, y){ const c=(lvCfg().carry[wid]||{})[y]; return c?+c.n||0:0; }
+function lvBal(wid, y){ const l=lvRows(wid, y+"-01-01", y+"-12-31").filter(r=>r.type===LV_LONG); const taken=l.reduce((a,r)=>a+r.days,0), fut=l.reduce((a,r)=>a+r.fut,0); const ent=lvEnt(wid,y), inn=lvCarry(wid,y-1), out=lvCarry(wid,y); return {y, ent, inn, out, taken, fut, rem:ent===null?null:ent+inn-taken-out}; }
+function lvFind(q){
+  const N=x=>String(x||"").replace(/[\u064B-\u0652\u0640]/g,"").replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي").replace(/\s+/g," ").trim().toLowerCase(); const n=N(q); if(!n) return [];
+  const ex=workers().filter(w=>N(w.name)===n); return ex.length?ex:workers().filter(w=>n.split(" ").every(k=>N(w.name).includes(k)));
+}
+function lvState(){ if(!S.lvQ){ const t=todayStr(); S.lvQ={name:"", from:t.slice(0,4)+"-01-01", to:t, wid:"", many:null}; } return S.lvQ; }
+function lvCalc(){ const q=lvState(); const rows=lvRows(q.wid,q.from,q.to), hrs=lvHours(q.wid,q.from,q.to), late=lvLateDays(q.wid,q.from,q.to);
+  const sum=f=>rows.filter(f).reduce((a,r)=>a+r.days,0); const types={}; rows.forEach(r=>{ types[r.type]=(types[r.type]||0)+r.days; });
+  const total=sum(()=>true), hm=hrs.reduce((a,r)=>a+lrqMins(r),0); const ys=new Set([q.to.slice(0,4), ...Object.keys(late.yrs)]); rows.forEach(r=>Object.keys(r.yrs).forEach(y=>ys.add(y))); hrs.forEach(r=>ys.add(r.from.slice(0,4)));
+  const cy=todayStr().slice(0,4); for(const src of [lvCfg().days[q.wid],lvCfg().carry[q.wid]]) for(const y of Object.keys(src||{})) if(y>=q.from.slice(0,4) && y<=q.to.slice(0,4)) ys.add(y);
+  const years=[...ys].filter(y=>y>=q.from.slice(0,4) && y<=q.to.slice(0,4) && (y<=cy || rows.some(r=>r.yrs[y]))).sort(); if(!years.length) years.push(q.to.slice(0,4));
+  const per=years.map(y=>{ const g=(f)=>rows.filter(f).reduce((a,r)=>a+(r.yrs[y]||0),0); return {y:+y, all:g(()=>true), long:g(r=>r.type===LV_LONG), other:g(r=>r.type!==LV_LONG), unpaid:g(r=>!r.paid), hm:hrs.filter(r=>r.from.slice(0,4)===y).reduce((a,r)=>a+lrqMins(r),0), late:late.yrs[y]||0, bal:lvBal(q.wid,+y)}; });
+  return {q, rows, hrs, late, total, paid:sum(r=>r.paid), unpaid:sum(r=>!r.paid), fut:rows.reduce((a,r)=>a+r.fut,0), types, hm, per}; }
+const lvYrsTxt=r=>Object.keys(r.yrs).length>1?Object.keys(r.yrs).sort().map(y=>`${y}: ${r.yrs[y]}`).join(" · "):"";
+const lvHrTxt=m=>m?lrqHrsTxt({hf:"00:00",ht:min2hm(m)}):"0";
+function lvTables(C, T, own){
+  const rowsH=C.rows.map(r=>[esc(r.from), r.open?"مفتوحة":esc(r.to), `<b>${r.days}</b>${r.fut?` <small>(+${r.fut} قادمة)</small>`:""}${lvYrsTxt(r)?`<br><small>${lvYrsTxt(r)}</small>`:""}`, esc(r.type), r.paid?"براتب":"بدون راتب", raw(r.note||"")+(r.cut?`${r.note?"<br>":""}<small>المحسوب أيام الفترة فقط</small>`:"")])
+    .concat(C.hrs.map(r=>[esc(r.from), esc(r.from), esc(lrqHrsTxt(r)), "ساعات", r.paid?"براتب":"بدون راتب", raw(r.reason||"")]));
+  const perH=C.per.map(p=>[p.y, `<b>${p.all}</b>`, p.long, p.other, p.unpaid, esc(lvHrTxt(p.hm)), p.late]);
+  const balH=C.per.filter(p=>own || p.bal.ent!==null).map(({bal:b})=>[b.y, b.ent===null?"لم يُحدَّد":lvNum(b.ent), lvNum(b.inn), b.taken, lvNum(b.out), b.rem===null?"—":`<b style="color:${b.rem<0?"var(--s3)":"inherit"}">${lvNum(b.rem)}</b>`+(b.fut?`<br><small>منها ${b.fut} لإجازة قادمة</small>`:"")].concat(own?[`<span style="display:flex;gap:4px;flex-wrap:wrap"><button type="button" class="chipbtn" data-lvdays="${b.y}">تحديد الأيام</button>${b.ent!==null?`<button type="button" class="chipbtn" data-lvcarry="${b.y}">تدوير الباقي</button>`:""}</span>`]:[]));
+  return (rowsH.length?`<h3>الإجازات</h3>${T(["من","إلى","الأيام","النوع","الراتب","السبب / ملاحظة"],rowsH)}`:"")
+    +(C.per.length>1?`<h3>حسب السنة (داخل الفترة)</h3>${T(["السنة","المجموع","طويلة","قصيرة","منها بدون راتب","ساعات","غياب بعد الإجازة"],perH)}`:"")
+    +(balH.length?`<h3>رصيد الإجازة السنوية (السنة كاملة، الطويلة فقط)</h3>${T(["السنة","حقه","مدوَّر إليها","أخذ","مدوَّر منها","الباقي"].concat(own?[""]:[]),balH)}`:"");
+}
+function lvSumTxt(C){ return Object.entries(C.types).map(([k,n])=>`${esc(k)} ${n}`).concat(C.hm?[`إجازة ساعات: ${esc(lvHrTxt(C.hm))}`]:[]).join(" · "); }
+function lvSearchCard(){
+  const q=lvState(); lvCfg(); let res="";
+  if(q.many) res=`<div style="margin-top:10px"><b>اختر الاسم:</b><div class="names" style="margin-top:6px">${q.many.map(id=>`<button type="button" class="btn" data-lvpick="${esc(id)}">${raw(wName(id))} (${esc(lvJob(id))})</button>`).join("")}</div></div>`;
+  else if(q.wid && q.ok){ const C=lvCalc(q); const T=(h,l)=>`<div class="tbl-wrap"><table><thead><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${l.map(x=>`<tr>${x.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    res=`<div id="lvRes" style="margin-top:12px;border-top:2px solid var(--accent);padding-top:10px"><b style="font-size:17px">${raw(wName(q.wid))}</b> <span class="muted">(${esc(lvJob(q.wid))}) · من ${lvDt(q.from)} إلى ${lvDt(q.to)}</span>
+    <div style="font-size:20px;font-weight:700;margin-top:6px">مجموع الإجازات: ${lvD(C.total)}</div>
+    ${C.total?`<div>براتب ${C.paid} · بدون راتب ${C.unpaid}</div>`:""}${lvSumTxt(C)?`<div class="muted">${lvSumTxt(C)}</div>`:""}
+    ${C.fut?`<div class="muted">وله ${lvD(C.fut)} قادمة داخل الفترة لم تُحسب.</div>`:""}
+    ${C.late.n?`<div style="color:var(--s3);font-weight:600">غياب بعد انتهاء الإجازة: ${lvD(C.late.n)}</div>`:""}${C.late.wait?'<div class="muted">جارٍ حساب الغياب بعد الإجازة…</div>':""}
+    ${lvTables(C,T,S.isOwner)}
+    ${S.downloads?'<div class="row-tools" style="margin-top:8px"><button type="button" class="btn" data-pdf="leave">طباعة / PDF</button></div>':""}</div>`; }
+  const y=+todayStr().slice(0,4);
+  return `<div class="card" id="lvBox"><h2>بحث عن إجازات شخص</h2>
+  <div class="row-tools" style="align-items:flex-end"><label class="f" style="flex:1;min-width:200px">الاسم<input type="text" id="lvName" list="lvNames" autocomplete="off" placeholder="اكتب أول حروف الاسم" value="${esc(q.name)}"></label><datalist id="lvNames">${workers().map(w=>`<option value="${esc(w.name)}"></option>`).join("")}</datalist>
+  <label class="f" style="min-width:140px">من<input type="date" id="lvFrom" value="${esc(q.from)}"></label><label class="f" style="min-width:140px">إلى<input type="date" id="lvTo" value="${esc(q.to)}"></label>
+  <button type="button" class="btn solid" id="lvGo">بحث</button></div>
+  <div class="row-tools" style="margin-top:6px"><button type="button" class="chipbtn" data-lvrange="${y}">هذه السنة</button><button type="button" class="chipbtn" data-lvrange="${y-1}">السنة الماضية وهذه السنة</button><button type="button" class="chipbtn" data-lvrange="all">كل السنوات</button></div>${res}</div>`;
+}
+function lvNowCard(){
+  const l=leaveOpenList(), t=todayStr();
+  return `<div class="card"><h2>الإجازات الطويلة المفتوحة (${l.length})</h2>${l.map(({w,p})=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line)"><span><b>${raw(w.name)}</b> <span class="muted">${p.from>t?"تبدأ":"منذ"} ${lvDt(p.from)} · ${p.end?"آخر يوم "+lvDt(p.end):"لم يُحدَّد آخر يوم"}</span>${p.end&&t>p.end?'<br><b style="color:var(--s3)">انتهت ولم تُسجَّل عودته: يُحسب غائباً</b>':""}</span><span style="display:flex;gap:6px"><button type="button" class="btn" data-leave-end="${esc(w.id)}">تسجيل العودة</button>${S.isOwner?`<button type="button" class="btn" data-lvext="${esc(w.id)}">${p.end?"تمديد":"تحديد آخر يوم"}</button>`:""}</span></div>`).join("")||'<div class="muted">لا أحد في إجازة طويلة الآن.</div>'}
+  <div class="row-tools" style="margin-top:8px"><button type="button" class="btn" id="leaveStart">بدء إجازة طويلة</button></div></div>`;
+}
+function reportLeave(){
+  const q=lvState(); if(!q.wid || !q.ok) return null; const C=lvCalc();
+  const body=`<div class="rpt-tiles"><div><b>${C.total}</b>مجموع أيام الإجازة</div><div><b>${C.paid}</b>براتب</div><div><b>${C.unpaid}</b>بدون راتب</div><div><b>${C.late.n}</b>غياب بعد الإجازة</div></div>${lvSumTxt(C)?`<p class="rpt-note">${lvSumTxt(C)}</p>`:""}${lvTables(C,(h,l)=>rTable(h,l),false)}<p class="rpt-note">الأيام أيام تقويم، ومحسوبة حتى تاريخ اليوم.</p>`;
+  return {html:rptShell("كشف إجازات: "+wName(q.wid), `من ${lvDt(q.from)} إلى ${lvDt(q.to)}`, body, "portrait"), orient:"portrait", name:`إجازات-${wName(q.wid)}-${q.from}-${q.to}`};
+}
+function lvRun(wid){
+  const q=lvState(); q.many=null; q.ok=false;
+  if(!q.from||!q.to){ toast("اختر التاريخين."); return; } if(q.to<q.from){ toast("«إلى» قبل «من»."); return; }
+  if(!wid){ const l=lvFind(q.name); if(!q.name.trim()){ toast("اكتب الاسم."); return; } if(!l.length){ toast("لا يوجد شخص بهذا الاسم."); return; } if(l.length>1){ q.many=l.slice(0,20).map(w=>w.id); render(); return; } wid=l[0].id; }
+  q.wid=wid; q.name=wName(wid); q.ok=true; if(document.activeElement) document.activeElement.blur(); render();
+}
+/* نافذتا «أيام الإجازة السنوية» و«تدوير الباقي»: لصاحب الشركة وحده */
+function lvDlg(mode, y){
+  if(!S.isOwner) return; const wid=lvState().wid, b=lvBal(wid,y); S.leaveMode={mode:"lv"+mode, wid, y};
+  $("leaveTitle").textContent=mode==="days"?"أيام الإجازة السنوية":"تدوير الباقي إلى "+(y+1);
+  $("leaveBody").innerHTML=mode==="days"?`<p><b>${raw(wName(wid))}</b></p><label class="f">عدد أيام الإجازة في السنة، ابتداءً من سنة ${y}<input type="number" id="lvN" min="0" max="365" step="0.5" inputmode="decimal" value="${b.ent===null?"":b.ent}"></label><p class="muted">يبقى الرقم للسنوات التالية حتى تغيّره، ولا يغيّر السنوات السابقة. اتركه فارغاً لإلغاء الرصيد.</p>`
+    :`<p><b>${raw(wName(wid))}</b>: الباقي من سنة ${y} هو <b>${lvNum(b.rem+b.out)}</b> يوماً${b.out?` (دُوّر منها ${lvNum(b.out)})`:""}.</p><label class="f">الأيام التي تُنقل إلى سنة ${y+1}<input type="number" id="lvN" min="0" step="0.5" inputmode="decimal" value="${lvNum(b.out||Math.max(0,b.rem))}"></label><label class="f" style="margin-top:8px">السبب<input type="text" id="lvWhy" value="${esc(((lvCfg().carry[wid]||{})[y]||{}).why||"")}"></label><p class="muted">اكتب 0 لإلغاء التدوير.</p>`;
+  $("leaveDlg").hidden=false; $("lvN").focus();
+}
+async function lvSave(){
+  const st=S.leaveMode; if(!st || !S.isOwner) return; const v=$("lvN").value.trim(), n=+v, y=st.y, wid=st.wid; const days=st.mode==="lvdays";
+  if((v===""&&!days) || !(n>=0) || (days&&n>365)){ toast("اكتب عدد الأيام."); return; }
+  let why=""; if(!days){ why=$("lvWhy").value.trim(); const b=lvBal(wid,y); if(n>Math.max(0,b.rem+b.out)){ toast(`الباقي ${lvNum(Math.max(0,b.rem+b.out))} يوماً فقط.`); return; } if(n && !why){ toast("اكتب سبب التدوير."); return; } }
+  try{ const ref=S.db.doc("config/leave"), sn=await ref.get(), d=sn.exists?sn.data():{}; const D={...d, days:{...(d.days||{})}, carry:{...(d.carry||{})}};
+    if(days) D.days[wid]={...(D.days[wid]||{}), [y]:v===""?null:n};
+    else { const c={...(D.carry[wid]||{})}; if(n) c[y]={n, why, by:S.me, at:Date.now()}; else delete c[y]; D.carry[wid]=c; }
+    await ref.set({...D, updatedAt:Date.now()}); S.lvCfgD=D; logEvent({k:"leave", action:days?"days":"carry", w:wName(wid), y, n:days&&v===""?"":n, why}); toast("حُفظ"); closeLeave(); render();
+  }catch(e){ toast("لم يُحفظ. حاول مرة أخرى."); }
+}
+document.addEventListener("input", ev=>{ const t=ev.target, k={lvName:"name",lvFrom:"from",lvTo:"to"}[t&&t.id]; if(k) lvState()[k]=t.value; });
+document.addEventListener("keydown", ev=>{ if(ev.key==="Enter" && ev.target && /^lv(Name|From|To)$/.test(ev.target.id||"")){ ev.preventDefault(); lvRun(); } });
+document.addEventListener("click", ev=>{
+  const t=ev.target&&ev.target.closest?ev.target.closest("button"):null; if(!t || !canManage()) return; const d=t.dataset;
+  if(t.id==="lvGo") lvRun(); else if(d.lvpick) lvRun(d.lvpick); else if(d.lvext) openLeave("ext", d.lvext); else if(d.lvdays) lvDlg("days", +d.lvdays); else if(d.lvcarry) lvDlg("carry", +d.lvcarry);
+  else if(d.lvrange){ const q=lvState(), n=todayStr(); q.to=n; if(d.lvrange==="all"){ const l=workers().flatMap(w=>leavePeriods(w.id).map(p=>p&&p.from)).concat(lrqList().map(r=>r.from)).filter(Boolean).sort(); q.from=(l[0]||n).slice(0,4)+"-01-01"; if(q.from>n) q.from=n.slice(0,4)+"-01-01"; } else q.from=d.lvrange+"-01-01"; if(q.name.trim()) lvRun(q.ok && q.name===wName(q.wid)?q.wid:""); else render(); }
+});
+
 /* ---------- الإشعارات: كل التنبيهات في صفحة واحدة (☰ ← 🔔 الإشعارات)، ورقم على زر ☰، واختيار ما يظهر في الرئيسية لكل شخص (localStorage notifOff_<uid>) ---------- */
 const NOTIF_TYPES=[
   {k:"att", t:"المتأخرون والغائبون اليوم"},
@@ -1133,6 +1280,7 @@ function notifAll(){
   if(canManage() && S.acctLoaded) for(const s of acctProjects()){ const a=acctSite(s.id); if(!a.contract) continue; const o=Math.round(overall(s)), pp=acPct(a.got,a.contract); if(o-pp>=15) add("clients",1,`${s.name}: الإنجاز ${o}% والمدفوع ${pp}%`,"clients"); }
   if(lrqCanRequest()){ if(canManage()){ const n=lrqList().filter(r=>r.status==="pending").length; if(n) add("leave",1,`${n} طلب إجازة بانتظار موافقتك`,"leave"); }
     for(const r of lrqList().filter(r=>r.by===S.me && r.status!=="pending" && Date.now()-(r.dAt||0)<3*864e5 && (r.to||"")>=todayStr())) add("leave",r.status==="approved"?1:2,`إجازة ${wName(r.wid)} (${lrqWhen(r)}): ${r.status==="approved"?"تمت الموافقة":"رُفضت"}${r.dNote?" – "+r.dNote:""}`,"leave"); }
+  if(canManage()) for(const {w,p} of leaveOpenList()) if(p.end && t>p.end) add("leave", 2, `${w.name} لم يرجع من الإجازة (آخر يوم فيها ${p.end})`, "leave");
   if(S.isOwner){ const b=bkAutoNotif(); if(b) add("backup", b.lvl, b.text, "backup"); }
   if(S.isOwner && S.bkLast!==undefined && Date.now()-(S.bkLast||0) >= 7*864e5) add("backup",1, S.bkLast?"مرّ أكثر من 7 أيام على آخر نسخة احتياطية":"لم تؤخذ نسخة احتياطية بعد","backup");
   return out;
@@ -1370,8 +1518,8 @@ function renderRecord(m){
     html += `<details class="card done-box"${S.doneOpen?" open":""}><summary><b>المسجّلون اليوم (${done.length})</b></summary>${keys.map(site=>{ const g=bySite[site]; const cnt={}; g.forEach(x=>{ const s=x.rec?x.rec.status:"مسجّل"; cnt[s]=(cnt[s]||0)+1; });
       return `<div class="group-title" style="margin-top:12px">${raw(site)} (${g.length}) <span class="muted" style="font-weight:400">· ${Object.entries(cnt).map(([s,n])=>`${esc(s)} ${n}`).join(" · ")}</span></div><div class="list">${g.map(({w,rec,o})=>`<div class="w locked"><div class="w-head"><span class="w-name">${numName(w)}</span><span class="w-note">${rec?`${esc(rec.status)} · ${esc(personName(rec.by))}`:`سجّله ${esc(personName(o&&o.by))}`}</span></div></div>`).join("")}</div>`; }).join("")}</details>`;
   }
-  const away=(canManage()?workers():workers().filter(w=>w.job!=="مهندس")).filter(w=>activeOn(w.id, S.date) && onLeave(w.id, S.date));
-  if(away.length) html += `<details class="card leave-box"${S.leaveOpen?" open":""}><summary><b>في إجازة (${away.length})</b></summary><div class="list" style="margin-top:8px">${away.map(w=>`<div class="w"><div class="w-head"><span class="w-name">${numName(w)}</span><span class="w-note">منذ ${esc(leaveAt(w.id,S.date).from)}</span></div>${canManage()?`<button type="button" class="btn" data-leave-end="${esc(w.id)}">تسجيل العودة</button>`:""}</div>`).join("")}</div></details>`;
+  const away=(canManage()?workers():workers().filter(w=>w.job!=="مهندس")).filter(w=>activeOn(w.id, S.date) && (onLeave(w.id, S.date) || (canManage() && leaveLate(w.id, S.date))));
+  if(away.length) html += `<details class="card leave-box"${S.leaveOpen?" open":""}><summary><b>في إجازة (${away.length})</b></summary><div class="list" style="margin-top:8px">${away.map(w=>`<div class="w"><div class="w-head"><span class="w-name">${numName(w)}</span><span class="w-note">${(p=>`منذ ${esc(p.from)}${p.end?` حتى ${esc(p.end)}`:""}`)(leaveAt(w.id,S.date)||leaveLate(w.id,S.date))}${leaveAt(w.id,S.date)?"":'<br><b style="color:var(--s3)">انتهت ولم تُسجَّل عودته</b>'}</span></div>${canManage()?`<button type="button" class="btn" data-leave-end="${esc(w.id)}">تسجيل العودة</button>`:""}</div>`).join("")}</div></details>`;
   const focusSearch = document.activeElement && document.activeElement.id==="searchIn";
   const pos = focusSearch ? document.activeElement.selectionStart : 0;
   m.innerHTML = html;
@@ -1450,7 +1598,7 @@ function renderToday(m){
 }
 
 function monthSummary(mon){
-  const docs=S.months[mon]||[]; const dates=[...new Set(docs.map(d=>d.date).concat(gpsDates(mon)).concat(lrqDates(mon)))];
+  const docs=S.months[mon]||[]; const dates=[...new Set(docs.map(d=>d.date).concat(gpsDates(mon)).concat(lrqDates(mon)).concat(leaveLateDates(mon)))];
   const per={}; workers().forEach(w=>per[w.id]={"شهري":0,"مقطوعية":0,"غائب":0,"إجازة":0,UL:0});
   for(const dt of dates){ const mg=merged(dt); for(const [wid,e] of Object.entries(mg)) if(per[wid]){ per[wid][e.status]++; if(e.lrq && !e.paid) per[wid].UL++; } }
   for(const r of lrqList()) if(r.status==="approved" && lrqIsHr(r) && !r.paid && per[r.wid] && r.from.slice(0,7)===mon && r.from<=todayStr()){ const e=merged(r.from)[r.wid]; if(!e || PRESENT.includes(e.status)) per[r.wid].UL+=lrqMins(r)/480; }
@@ -2708,7 +2856,9 @@ function describe(e){
   if(e.k==="docfile") return `${e.a==="delete"?"حذف ملف وثائق":e.a==="replace"?"استبدل ملف وثائق":`أرفق ${e.n>1?e.n+" ملفات":"ملف"} وثائق`}: ${raw(e.w||"")}`;
   if(e.k==="docs") return `حدّث تواريخ الإقامة وبطاقة العمل والجواز: ${(e.names||[]).map(n=>raw(n)).join("، ")}`;
   if(e.k==="end") return `${e.a==="undo"?"أعاد تفعيل عامل":"أنهى عقد عامل"}: ${raw(e.w||"")} · ${esc(e.date||"")}${e.reason?` · ${raw(e.reason)}`:""}`;
-  if(e.k==="leave") return `${e.action==="start"?"بدء إجازة":"عودة من الإجازة"}: ${raw(e.w||"")} · ${esc(e.date||"")}`;
+  if(e.k==="leave"){ if(e.action==="days") return `حدّد أيام الإجازة السنوية: ${raw(e.w||"")} · من سنة ${esc(e.y)} · ${e.n===""?"بلا رقم":esc(e.n)+" يوماً"}`;
+    if(e.action==="carry") return `${+e.n?"دوّر الباقي من الإجازة":"ألغى تدوير الإجازة"}: ${raw(e.w||"")} · من ${esc(e.y)} إلى ${esc(e.y+1)}${+e.n?` · ${esc(e.n)} يوماً`:""}${e.why?`<div class="muted" style="margin-top:4px">${esc(e.why)}</div>`:""}`;
+    return `${({start:"بدء إجازة",ext:"غيّر آخر يوم في إجازة"})[e.action]||"عودة من الإجازة"}: ${raw(e.w||"")} · ${e.old?esc(e.old)+" ← ":""}${esc(e.date||"")}${e.end?" إلى "+esc(e.end):""}`; }
   if(e.k==="pay") return "عدّل الرواتب"+((e.names||[]).length?`<div class="muted" style="margin-top:4px">${e.names.map(raw).join("، ")}</div>`:"");
   if(e.k==="roles"){ const ch=(e.changes||[]).map(c=>`${esc(personName(c.who))}: ${esc(c.from)} ← ${esc(c.to)}`); return "غيّر الصلاحيات"+(ch.length?`<div class="muted" style="margin-top:4px">${ch.join("<br>")}</div>`:""); }
   return esc(e.k||"");
@@ -2798,7 +2948,7 @@ document.addEventListener("click", async ev=>{
       // tap the chosen status again: undo an unsaved choice, or remove your own saved one
       const own=ownDoc(S.date); const mine = own && own.entries && own.entries[wid];
       if(p) delete S.pending[wid];
-      else if(mine || (S.isOwner && rec && rec.by && rec.by!=="gps" && rec.by!=="leave")) S.pending[wid]=null;
+      else if(mine || (S.isOwner && rec && rec.by && rec.by!=="gps" && rec.by!=="leave" && rec.by!=="lvlate")) S.pending[wid]=null;
     } else {
       if(siteMissing()) return;
       if(rec && rec.status===s && rec.site===S.site) delete S.pending[wid];
@@ -2863,9 +3013,9 @@ document.addEventListener("click", async ev=>{
   if(t.id==="gfClose"){ closeGFull(); return; }
   if(t.id==="showAll"){ S.showAll=!S.showAll; render(); return; }
   if(t.id==="leaveStart"){ openLeave("start"); return; }
-  if(t.dataset.leaveEnd){ openLeave("end", t.dataset.leaveEnd); return; }
+  if(t.dataset.leaveEnd){ openLeave("back", t.dataset.leaveEnd); return; }
   if(t.id==="leaveNo"){ closeLeave(); return; }
-  if(t.id==="leaveYes"){ if(S.leaveMode && S.leaveMode.mode==="end") saveEnd(); else if(S.leaveMode && S.leaveMode.mode==="done"){ const d=$("leaveD").value||""; if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){ toast("اختر التاريخ."); return; } setDone(S.leaveMode.site, d); } else saveLeave(); return; }
+  if(t.id==="leaveYes"){ if(S.leaveMode && /^lv(days|carry)$/.test(S.leaveMode.mode)) lvSave(); else if(S.leaveMode && S.leaveMode.mode==="end") saveEnd(); else if(S.leaveMode && S.leaveMode.mode==="done"){ const d=$("leaveD").value||""; if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){ toast("اختر التاريخ."); return; } setDone(S.leaveMode.site, d); } else saveLeave(); return; }
   if(t.id==="doneSite"){ openDone(); return; }
   if(t.id==="reopenSite"){ if(S.isOwner && S.siteSel) setDone(S.siteSel, ""); return; }
   if(t.id==="saveDocs"){ saveDocs(); return; }
@@ -3103,7 +3253,7 @@ const pctTxt = n => Math.round(n) + "%";
 function fmtDT(t){ try{ return new Date(t).toLocaleString(LANG==="en"?"en-GB":"ar-AE",{timeZone:TZ,day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}); }catch(e){ return ""; } }
 const prevMonth = m => { const [y,mo]=m.split("-").map(Number); const d=new Date(Date.UTC(y,mo-2,1)); return d.toISOString().slice(0,7); };
 const photoUrl = id => window.__assetUrl(id);
-function softRender(){ if(!S.edit && !S.schedEdit && !(S.stSite && S.stDraft) && !vFocused()) render(); }
+function softRender(){ if(!lvFocused() && !S.edit && !S.schedEdit && !(S.stSite && S.stDraft) && !vFocused()) render(); }
 
 /* labour linked from attendance: present days at a site in a month, people, and cost from salaries */
 /* ---------- monthly pay snapshots: box/payhist = {m:{"YYYY-MM":{rates, at}}}. Each ended month is frozen with the rates
@@ -3515,7 +3665,7 @@ function reportToday(){
 }
 function reportMonth(){
   const per=monthSummary(S.month); let ws=workers().filter(w=>showInMonth(w,S.month,per[w.id])); if(S.jobFilter!=="الكل") ws=ws.filter(w=>(w.job||"عامل")===S.jobFilter);
-  const rows=ws.map(w=>{ const p=per[w.id]; return [numOf(w), esc(w.name), p["شهري"], p["مقطوعية"], `<b>${p["شهري"]+p["مقطوعية"]}</b>`, p["غائب"], p["إجازة"]]; });
+  const rows=ws.map(w=>{ const p=per[w.id]; return [numOf(w), esc(w.name), p["شهري"], p["مقطوعية"], `<b>${p["شهري"]+p["مقطوعية"]}</b>`, p["غائب"], p["إجازة"]+p.L]; });
   const {cols, per:bs}=monthWorkerSite(S.month); const r2=ws.filter(w=>bs[w.id]).map(w=>[numOf(w), esc(w.name)].concat(cols.map(c=>bs[w.id][c]||"–")).concat([`<b>${cols.reduce((a,c)=>a+(bs[w.id][c]||0),0)}</b>`]));
   const tot=cols.map(c=>ws.reduce((a,w)=>a+((bs[w.id]||{})[c]||0),0));
   const orient = cols.length>5 ? "landscape" : "portrait";
@@ -4717,7 +4867,7 @@ html,body{background:#fff!important;margin:0!important;padding:0!important;min-h
 }
 async function exportPdf(kind){
   if(!S.downloads){ toast("تحميل الملفات غير متاح هنا. افتح التطبيق من متصفح Chrome."); return; }
-  const rep = ({today:reportToday, month:reportMonth, pay:reportPay, project:reportProject, projects:reportProjects, subc:reportSubc, subcOne:reportSubcOne, vat:reportVat, ledger:reportLedger, voucher:reportVoucher, box:reportBox, client:reportClient, ptStmt:reportPtStmt, ended:reportEnded, equip:reportEquip, stock:reportStock, sup:reportSup, supV:reportSupV})[kind]();
+  const rep = ({today:reportToday, month:reportMonth, pay:reportPay, project:reportProject, projects:reportProjects, subc:reportSubc, subcOne:reportSubcOne, vat:reportVat, ledger:reportLedger, voucher:reportVoucher, box:reportBox, client:reportClient, ptStmt:reportPtStmt, leave:reportLeave, ended:reportEnded, equip:reportEquip, stock:reportStock, sup:reportSup, supV:reportSupV})[kind]();
   if(!rep) return;
   if(IS_DESK){ try{ await printRep(rep); return; }catch(e){} }
   toast("جارٍ تجهيز ملف PDF…");
