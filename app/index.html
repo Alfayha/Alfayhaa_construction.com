@@ -398,7 +398,7 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
     <input id="fbUser" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
     <p class="hint">المهندسون: الاسم القصير فقط، مثل salah</p>
     <label for="fbPass">كلمة المرور</label>
-    <input id="fbPass" type="password" autocomplete="current-password">
+    <div style="position:relative"><input id="fbPass" type="password" autocomplete="current-password" style="padding-right:50px"><button type="button" id="fbEye" aria-label="إظهار كلمة المرور" aria-pressed="false" style="position:absolute;right:2px;top:50%;transform:translateY(-50%);width:44px;height:42px;margin:0;padding:0;background:none;color:#666;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path id="fbEyeX" d="M4 4l16 16"/></svg></button></div>
     <button id="fbGo" type="button">دخول</button>
     <div id="fbErr" class="err"></div>
   </div>
@@ -568,7 +568,9 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
       default: return "تعذّر الدخول: " + code;
     }
   }
+  function showPass(on){ $("fbPass").type = on ? "text" : "password"; $("fbEyeX").style.display = on ? "none" : ""; $("fbEye").setAttribute("aria-pressed", on); $("fbEye").setAttribute("aria-label", on ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"); }
   function doLogin(){
+    showPass(false);
     var u = $("fbUser").value.trim().toLowerCase(), p = $("fbPass").value;
     if(!u || !p){ $("fbErr").textContent = "اكتب اسم الدخول وكلمة المرور."; return; }
     if(u.indexOf("@") < 0) u += DOMAIN;
@@ -606,6 +608,7 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
   }
   document.addEventListener("DOMContentLoaded", function(){
     $("fbGo").addEventListener("click", doLogin);
+    $("fbEye").addEventListener("click", function(){ showPass($("fbPass").type === "password"); $("fbPass").focus(); });
     $("fbPwGo").addEventListener("click", savePw);
     $("fbPwNo").addEventListener("click", function(){ $("fbPwDlg").hidden = true; });
     $("fbPwNew2").addEventListener("keydown", function(e){ if(e.key === "Enter") savePw(); });
@@ -1266,6 +1269,7 @@ function render(){
   else if(S.restore===null) S.restore=false;
   const allowed=myTabs(); if(!allowed.includes(S.tab) && !extraTabs().includes(S.tab)) S.tab=allowed[0];
   try{ const o={}; for(const k of LAST_KEYS) if(S[k]===null||["string","number","boolean"].includes(typeof S[k])) o[k]=S[k]; sessionStorage.setItem("alfLast", JSON.stringify(o)); }catch(e){}
+  if(S.tab!=="acct") S.eye=false;
   document.body.classList.toggle("is-home", S.tab==="home");
   if(S.tab==="home") renderHome(m);
   else if(S.tab==="record") renderRecord(m);
@@ -2455,12 +2459,21 @@ function reportLedger(){
   const body=`<div class="rpt-tiles"><div><b>${money(R.inc)}</b>الوارد</div><div><b>${money(R.out)}</b>الصادر</div><div><b>${money(R.inc-R.out)}</b>الفرق</div></div>`+rTable(["التاريخ","السند","الحساب","مركز الكلفة","الجهة","الوصف","وارد","صادر"].concat(vOn?["الضريبة"]:[]), rows, ["<b>المجموع</b>","","","","","",`<b>${money(R.inc)}</b>`,`<b>${money(R.out)}</b>`].concat(vOn?[`<b>${money(R.tIn+R.tOut)}</b>`]:[]))+`<p class="rpt-note">${esc(C.name)}${C.trn?` · TRN ${esc(C.trn)}`:""} · المبالغ بالدرهم شاملة الضريبة.</p>`;
   return {html:rptShell(`كشف حسابات ${esc(C.name)}`, `${R.from?esc(R.from):"من البداية"} إلى ${R.to?esc(R.to):"اليوم"}`, body, "landscape"), orient:"landscape", name:`كشف-حسابات-${C.name}-${R.from||"الكل"}`};
 }
+/* إخفاء أرقام صفحة المشاريع في الحسابات (قائمة المشاريع وصفحة المشروع): S.eye = true يُظهرها على هذا الجهاز فقط، وتُخفى من جديد عند الخروج من الصفحة.
+   أثناء رسم الصفحة S.mask يجعل money/money0 يكتبان ••••، والنسب المالية عبر pctM. */
+const EYE_SVG=on=>`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none;vertical-align:middle"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>${on?"":'<path d="M4 4l16 16"/>'}</svg>`;
+const pctM=v=>S.mask?"••":v;
+function maskBuild(fn){
+  const bar=`<div class="row-tools" style="align-items:center;margin-bottom:8px"><button type="button" class="btn${S.eye?"":" solid"}" id="acEye" aria-pressed="${!!S.eye}" style="display:inline-flex;gap:8px;align-items:center">${EYE_SVG(!!S.eye)} ${S.eye?"إخفاء الأرقام":"إظهار الأرقام"}</button></div>`;
+  if(S.eye) return bar+fn();
+  S.mask=true; try{ return bar+fn().replace(/color:var\(--s[13]\)/g,""); } finally{ S.mask=false; }
+}
 function acctListRows(l, prof){
   return `<div class="sites">${l.map(s=>{ const a=acctSite(s.id); const o=Math.round(overall(s)); const pp=acPct(a.got,a.contract);
     let pr=""; if(prof && a.contract){ const p=acctProfit(s); const g=genShare(s.id), pg=p-g; pr=`<span>الربح حتى الآن <b style="color:${p>=0?"var(--s1)":"var(--s3)"}">${money0(p)}</b></span>${g?`<span>بعد المصروفات العامة <b style="color:${pg>=0?"var(--s1)":"var(--s3)"}">${money0(pg)}</b></span>`:""}`; }
-    const warn = a.contract && o-pp>=15 ? `<div style="color:var(--s3);font-size:13px;margin-top:4px">⚠ الإنجاز ${o}% والمدفوع ${pp}%: العميل متأخر في الدفع.</div>` : "";
+    const warn = a.contract && o-pp>=15 ? `<div style="color:var(--s3);font-size:13px;margin-top:4px">⚠ الإنجاز ${o}% والمدفوع ${pctM(pp)}%: العميل متأخر في الدفع.</div>` : "";
     return `<button type="button" class="site-card" data-acsel="${esc(s.id)}"><div class="w-head"><span class="w-name">${raw(s.name)}</span><span class="pill">الإنجاز ${o}%</span><span class="pill">${esc(coName(coOfSite(s.id)))}</span>${clientById(clientOfSite(s.id))?`<span class="pill">👤 ${esc(clientById(clientOfSite(s.id)).name)}</span>`:""}${s.done?'<span class="pill">منجز</span>':""}</div>
-    ${a.contract?`<div class="labor"><span>العقد <b>${money0(a.contract)}</b></span><span>المستلم <b>${money0(a.got)}</b> (${pp}%)</span><span>الباقي على العميل <b>${money0(a.remain)}</b></span>${pr}</div>${warn}`:'<div class="muted">لم تُسجَّل قيمة العقد بعد.</div>'}</button>`; }).join("")}</div>`;
+    ${a.contract?`<div class="labor"><span>العقد <b>${money0(a.contract)}</b></span><span>المستلم <b>${money0(a.got)}</b> (${pctM(pp)}%)</span><span>الباقي على العميل <b>${money0(a.remain)}</b></span>${pr}</div>${warn}`:'<div class="muted">لم تُسجَّل قيمة العقد بعد.</div>'}</button>`; }).join("")}</div>`;
 }
 function acctMoneyRows(list, key, noForm){
   const rows=[...list].sort((a,b)=>a.date<b.date?1:-1);
@@ -2472,11 +2485,11 @@ function renderAcctOne(s, prof){
   const rvOk=rvOpen(s);
   let h=`<div class="row-tools"><button type="button" class="btn" id="acBack">› كل المشاريع</button><button type="button" class="btn solid" id="acProjLg">📄 كشف حساب المشروع</button></div>
   ${s.done?`<div class="banner">✓ مشروع منجز · سُلّم في ${esc(s.done)}. لا يظهر في سند الصرف، وكشف حسابه باقٍ هنا. مصاريف الصيانة بعد التسليم تُسجَّل على «الصيانة العامة».</div>`:""}
-  <div class="card"><h2>${raw(s.name)}</h2><div class="row-tools" style="margin:4px 0"><label class="f" style="max-width:240px">الشركة<select data-cosite="${esc(s.id)}">${companies().map(c=>`<option value="${c.id}" ${coOfSite(s.id)===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label><label class="f" style="min-width:200px">العميل<select data-acclient="${esc(s.id)}" data-raw><option value="">— اختر —</option>${clientsOf(coOfSite(s.id)).concat(clientById(clientOfSite(s.id)) && clientById(clientOfSite(s.id)).co!==coOfSite(s.id)?[clientById(clientOfSite(s.id))]:[]).map(c=>`<option value="${esc(c.id)}" ${clientOfSite(s.id)===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label></div>${clientsOf(coOfSite(s.id)).length?"":'<div class="muted">لا يوجد عملاء لهذه الشركة بعد. أضفهم من «العملاء».</div>'}<div class="muted">الإنجاز ${o}%${a.contract?` · المدفوع من العقد ${pp}%`:""}</div>
-  <div class="row-tools" style="align-items:flex-end;margin-top:8px"><label class="f" style="min-width:200px">قيمة العقد مع العميل (درهم)<input type="number" id="acContract" min="0" step="any" inputmode="decimal" value="${a.contract||""}"></label>${vatCfg(coOfSite(s.id))?`<label class="pill" style="display:inline-flex;gap:6px"><input type="checkbox" id="acVatC" ${vatContract(s.id)?"checked":""}> العقد عليه ضريبة ${vatRate(coOfSite(s.id))}%</label>`:""}<button type="button" class="btn solid" id="acSaveContract">حفظ قيمة العقد</button></div>
+  <div class="card"><h2>${raw(s.name)}</h2><div class="row-tools" style="margin:4px 0"><label class="f" style="max-width:240px">الشركة<select data-cosite="${esc(s.id)}">${companies().map(c=>`<option value="${c.id}" ${coOfSite(s.id)===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label><label class="f" style="min-width:200px">العميل<select data-acclient="${esc(s.id)}" data-raw><option value="">— اختر —</option>${clientsOf(coOfSite(s.id)).concat(clientById(clientOfSite(s.id)) && clientById(clientOfSite(s.id)).co!==coOfSite(s.id)?[clientById(clientOfSite(s.id))]:[]).map(c=>`<option value="${esc(c.id)}" ${clientOfSite(s.id)===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label></div>${clientsOf(coOfSite(s.id)).length?"":'<div class="muted">لا يوجد عملاء لهذه الشركة بعد. أضفهم من «العملاء».</div>'}<div class="muted">الإنجاز ${o}%${a.contract?` · المدفوع من العقد ${pctM(pp)}%`:""}</div>
+  <div class="row-tools" style="align-items:flex-end;margin-top:8px"><label class="f" style="min-width:200px">قيمة العقد مع العميل (درهم)${S.mask?`<input type="text" value="${a.contract?"••••":""}" disabled>`:`<input type="number" id="acContract" min="0" step="any" inputmode="decimal" value="${a.contract||""}">`}</label>${vatCfg(coOfSite(s.id))?`<label class="pill" style="display:inline-flex;gap:6px"><input type="checkbox" id="acVatC" ${vatContract(s.id)?"checked":""}> العقد عليه ضريبة ${vatRate(coOfSite(s.id))}%</label>`:""}${S.mask?'<span class="muted">اضغط «إظهار الأرقام» للتعديل</span>':`<button type="button" class="btn solid" id="acSaveContract">حفظ قيمة العقد</button>`}</div>
   ${vatCfg(coOfSite(s.id))&&a.contract&&vatContract(s.id)?`<div class="muted">المبلغ شامل الضريبة. بدون الضريبة: ${money(a.contract-vatPart(a.contract,true,coOfSite(s.id)))} · الضريبة: ${money(vatPart(a.contract,true,coOfSite(s.id)))}</div>`:""}
   ${a.contract?`<div class="labor" style="margin-top:8px"><span>العقد <b>${money(a.contract)}</b></span><span>المستلم <b>${money(a.got)}</b></span><span>الباقي على العميل <b>${money(a.remain)}</b></span></div>`:""}
-  ${a.contract && o-pp>=15?`<div style="color:var(--s3);margin-top:6px">⚠ الإنجاز ${o}% والمدفوع ${pp}%: العميل متأخر في الدفع.</div>`:""}</div>
+  ${a.contract && o-pp>=15?`<div style="color:var(--s3);margin-top:6px">⚠ الإنجاز ${o}% والمدفوع ${pctM(pp)}%: العميل متأخر في الدفع.</div>`:""}</div>
   <div class="card"><h2>دفعات العميل</h2>${acctMoneyRows(a.pays,"pays",true)}${rvOk?'<button type="button" class="btn solid" id="acPreRv" style="margin-top:8px">+ سند قبض لهذا المشروع</button>':""}</div>
   <div class="card"><h2>المصروفات اليومية لهذا المشروع</h2><p class="muted">بترول ومولدات، ماء، نقل، رسوم وتصاريح… (ما لا يُسجَّل في طلبات المواد والمقاولين والمعدات)</p>${expTable(a.exp,false)}${s.done?"":`<button type="button" class="btn solid" id="acPreExp" style="margin-top:8px">+ سند صرف على هذا المشروع</button>`}</div>`;
   if(prof){
@@ -2485,8 +2498,8 @@ function renderAcctOne(s, prof){
     const R=(l,v,b)=>`<tr><td>${b?"<b>"+l+"</b>":l}</td><td class="n">${b?"<b>"+money(v)+"</b>":money(v)}</td></tr>`;
     h+=`<div class="card" style="border-color:var(--accent)"><h2>الربح والخسارة 🔒</h2>${c.loaded?"":'<div class="muted">جارٍ تحميل الدوام… قد تتغير العمالة بعد اكتمال التحميل.</div>'}
     <div class="tbl-wrap"><table><tbody>${R("العمالة (من الدوام والرواتب، بدون المهندسين)",c.labor)}${R("المقاولون (المدفوع لهم حتى الآن)",c.sub)}${R("المواد (طلبات المواد المسعّرة)",c.mat)}${R("إيجار المعدات",c.rent)}${R("المصروفات اليومية",c.other)}${R("مجموع المصروفات",c.total,1)}${vOn?R("ناقص: الضريبة المدفوعة على المصروفات (تُسترد)",-iVat)+R("المصروفات بدون الضريبة",c.total-iVat,1)+R("قيمة العقد بدون الضريبة",a.contract-cVat,1):""}
-    ${a.contract?`<tr><td><b>الربح حتى الآن</b> <span class="muted">(${vOn?"بدون الضريبة":"قيمة العقد − المصروفات"})</span></td><td class="n"><b style="color:${p>=0?"var(--s1)":"var(--s3)"}">${money(p)}</b>${a.contract?` <span class="muted">(${acPct(p,a.contract)}%)</span>`:""}</td></tr>`:""}
-    ${a.contract?(()=>{ const g=genShare(s.id), pg=p-g; return `<tr><td>نصيبه من المصروفات العامة <span class="muted">(حسب تكلفته المباشرة كل شهر بين مشاريع ${esc(coName(co))})</span></td><td class="n">${money(-g)}</td></tr><tr><td><b>الربح بعد المصروفات العامة</b></td><td class="n"><b style="color:${pg>=0?"var(--s1)":"var(--s3)"}">${money(pg)}</b> <span class="muted">(${acPct(pg,a.contract)}%)</span></td></tr>`; })():""}
+    ${a.contract?`<tr><td><b>الربح حتى الآن</b> <span class="muted">(${vOn?"بدون الضريبة":"قيمة العقد − المصروفات"})</span></td><td class="n"><b style="color:${p>=0?"var(--s1)":"var(--s3)"}">${money(p)}</b>${a.contract?` <span class="muted">(${pctM(acPct(p,a.contract))}%)</span>`:""}</td></tr>`:""}
+    ${a.contract?(()=>{ const g=genShare(s.id), pg=p-g; return `<tr><td>نصيبه من المصروفات العامة <span class="muted">(حسب تكلفته المباشرة كل شهر بين مشاريع ${esc(coName(co))})</span></td><td class="n">${money(-g)}</td></tr><tr><td><b>الربح بعد المصروفات العامة</b></td><td class="n"><b style="color:${pg>=0?"var(--s1)":"var(--s3)"}">${money(pg)}</b> <span class="muted">(${pctM(acPct(pg,a.contract))}%)</span></td></tr>`; })():""}
     <tr><td>النقد <span class="muted">(المستلم من العميل − المصروفات)</span></td><td class="n" style="color:${cash>=0?"var(--s1)":"var(--s3)"}">${money(cash)}</td></tr></tbody></table></div>
     <div class="muted" style="margin-top:6px">الربح يقترب من الربح النهائي كلما اقترب المشروع من التسليم، لأن المقاولين يُحسبون بما دُفع لهم فعلاً. هذا الجزء لا يراه إلا صاحب الشركة ومن أُعطي «يرى الأرباح والخسائر».</div></div>`;
   }
@@ -2506,7 +2519,8 @@ function renderAcct(m){
   if(pk && pk!=="all") S.acCo=pk;
   if(pk==="all") h+=`<div class="card" style="border-color:var(--accent)"><div class="row-tools" style="align-items:center;justify-content:space-between"><b style="font-size:19px">👁 الشركتان معاً <span class="muted" style="font-size:14px;font-weight:400">(مشاهدة فقط)</span></b><button type="button" class="btn" id="acPickBack">تغيير الشركة</button></div></div>`;
   else if(pk){ const C=coById(pk); h+=`<div class="card" style="border-color:var(--accent)"><div class="row-tools" style="align-items:center;justify-content:space-between"><div><b style="font-size:20px">🏢 ${esc(C.name)}</b>${C.trn?`<div class="muted">الرقم الضريبي ${esc(C.trn)}</div>`:""}</div><button type="button" class="btn" id="acPickBack">تغيير الشركة</button></div></div>`; }
-  if(s) h+=renderAcctOne(s, prof);
+  if(!s && (S.acView||"entry")!=="proj" && pk!=="all") S.eye=false;
+  if(s) h+=maskBuild(()=>renderAcctOne(s, prof));
   else {
     if(pk==="all" && S.acView!=="proj" && S.acView!=="parties") S.acView="proj";
     const v=S.acView||"entry";
@@ -2516,20 +2530,21 @@ function renderAcct(m){
     else if(v==="ledger") h+=renderAcctLedger();
     else if(v==="box") h+=renderAcctBox();
     else if(v==="clients") h+=renderAcctClients();
-    else if(v==="parties") h+=renderAcctParties();
+    else if(v==="parties"){ S.eye=false; h+=renderAcctParties(); }
     else if(v==="vat") h+=renderAcctVat();
-    else {
+    else h+=maskBuild(()=>{ let h="";
       const l=acctProjects().filter(x=>!S.acCo || coOfSite(x.id)===S.acCo); const T={c:0,g:0,p:0}; l.forEach(x=>{ const a=acctSite(x.id); T.c+=a.contract; T.g+=a.got; if(prof && a.contract) T.p+=acctProfit(x); });
       const withC=l.filter(x=>acctSite(x.id).contract);
       const noC = prof ? noContractCost(S.acCo) : 0; const actL=l.filter(x=>!x.done), dnL=l.filter(x=>x.done).sort((a,b)=>a.done<b.done?1:-1);
       let gen=0; if(prof) for(const x of acctData().exp) if(isGenExp(x) && (!S.acCo || coOfExp(x)===S.acCo)) gen+=(+x.amount||0)-vatPart(x.amount, vatExp(x), coOfExp(x));
       h+=`<div class="tiles"><div class="tile t5"><b>${money0(T.c)}</b><span>قيمة العقود (درهم)</span></div><div class="tile t1"><b>${money0(T.g)}</b><span>المستلم من العملاء</span></div><div class="tile t2"><b>${money0(T.c-T.g)}</b><span>الباقي على العملاء</span></div>${prof?`<div class="tile t3"><b style="color:${T.p>=0?"var(--s1)":"var(--s3)"}">${money0(T.p)}</b><span>ربح المشاريع حتى الآن 🔒 (${withC.length} مشروع)</span></div><div class="tile t2"><b>${money0(gen)}</b><span>المصروفات العامة 🔒</span></div>${noC>0?`<div class="tile t2"><b>${money0(noC)}</b><span>تكلفة مشاريع بلا عقد (مثل الصيانة العامة) 🔒</span></div>`:""}<div class="tile t5"><b style="color:${T.p-gen-noC>=0?"var(--s1)":"var(--s3)"}">${money0(T.p-gen-noC)}</b><span>صافي ${S.acCo?esc(coName(S.acCo)):"الشركتين"} 🔒</span></div>`:""}</div>`;
       h+= l.length ? (actL.length?acctListRows(actL, prof):"")+(dnL.length?`<details class="card ac-done"${S.acDoneOpen?" open":""}><summary><b>المشاريع المنجزة (${dnL.length})</b></summary><div style="margin-top:10px">${acctListRows(dnL, prof)}</div></details>`:"") : '<div class="card"><div class="empty">لا توجد مشاريع لهذه الشركة.</div></div>';
-    }
+      return h; });
   }
   m.innerHTML=h+`</div>`;
 }
 async function acctClick(t){
+  if(t.id==="acEye"){ S.eye=!S.eye; render(); return true; }
   if(t.id==="acProjLg"){ const id=S.acctSel; if(!id) return true; const co=coOfSite(id); acPickSet(co); S.lg={from:"", to:"", acc:"", cc:"s:"+id, q:""}; S.acView="ledger"; render(); window.scrollTo(0,0); return true; }
   if(t.dataset.acsel){ if(S.acPick==="all") acPickSet(coOfSite(t.dataset.acsel), true); S.acctSel=t.dataset.acsel; render(); window.scrollTo(0,0); return true; }
   if(t.id==="acBack"){ S.acctSel=null; render(); window.scrollTo(0,0); return true; }
@@ -2958,7 +2973,7 @@ async function saveLists(){
 
 /* ---------- payroll: rates in box/pay (owner writes; owner and full-access read). Daily rate = salary / 30.
    Net = salary − (piecework days + absent days) × daily + piecework days × piecework rate. Leave is paid. ---------- */
-const money = n => (Math.round(n*100)/100).toLocaleString("en-US",{minimumFractionDigits:0,maximumFractionDigits:2});
+const money = n => S.mask ? "••••" : (Math.round(n*100)/100).toLocaleString("en-US",{minimumFractionDigits:0,maximumFractionDigits:2});
 function payRows(mon){ return payRowsBase(mon).map(r=>{ const x=extraFor(r.w.id, mon); return {...r, otH:x.otH, otAmt:x.otAmt, pen:x.pen, net:r.net+x.otAmt-x.pen}; }); }
 function payCoOf(id){ const r=(S.pay&&S.pay.rates&&S.pay.rates[id])||{}; const l=companies(); return l.some(c=>c.id===r.co)?r.co:l[0].id; }
 function payCoSel(){ const l=companies(); return S.payCo && l.some(c=>c.id===S.payCo)?l.find(c=>c.id===S.payCo):null; }
@@ -3141,7 +3156,7 @@ async function upsert(ref, body){
 function bar(actual, exp){
   return `<div class="bar" role="img" aria-label="${pctTxt(actual)}"><div class="fill" style="width:${actual}%"></div>${exp!=null?`<div class="exp" style="inset-inline-start:${exp}%"></div>`:""}</div>`;
 }
-const money0 = n => Math.round(n).toLocaleString("en-US");
+const money0 = n => S.mask ? "••••" : Math.round(n).toLocaleString("en-US");
 
 function renderProgress(m){
   if(S.pv==="updates") return renderUpdates(m);
