@@ -141,15 +141,6 @@ nav.tabs button[aria-current="page"]{color:var(--accent);font-weight:700}
 .tile.t1{border-top-color:var(--s1)} .tile.t2{border-top-color:var(--s2)} .tile.t3{border-top-color:var(--s3)} .tile.t4{border-top-color:var(--s4)} .tile.t5{border-top-color:var(--accent)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px}
 .card h2{font-size:15px;margin:0 0 8px;font-weight:700}
-.eq-list th,.eq-list td{white-space:normal;vertical-align:top}
-.eq-list td:first-child,.eq-list th:first-child{width:1%;white-space:nowrap}
-.eq-list tr[data-eqrow]{cursor:pointer}
-.eq-list .nb{margin:0}
-.eq-nm{background:none;border:0;padding:0;text-align:start;font-weight:600;color:var(--accent);cursor:pointer}
-.eq-tg{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}
-.eq-tg .pill{padding:1px 6px;font-size:11px;white-space:nowrap}
-.eq-list th,.eq-list td{padding-inline:4px}
-.eq-lc{width:36%;font-size:13px;color:var(--muted)}
 .tbl-wrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
 th,td{padding:8px 6px;text-align:start;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -2941,7 +2932,7 @@ document.addEventListener("click", async ev=>{
   const t=ev.target.closest("button"); if(!t) return;
   if(t.id==="langBtn" || t.id==="langBtn2"){ LANG = LANG==="en" ? "ar" : "en"; try{ localStorage.setItem("fayha-lang",LANG); }catch(e){} applyLang(); render(); return; }
   if(t.dataset.pdf){ exportPdf(t.dataset.pdf); return; }
-  if(t.dataset.tab){ if(t.dataset.tab==="record" && S.tab!=="record" && !Object.keys(S.pending).length){ S.site=""; S.siteWarn=false; } if(S.gFull) closeGFull(); S.supSel=null; S.scSel=null; S.eqSel=null; S.eqQ=""; S.eqView=null; S.stSite=null; S.stDraft=null; S.tab=t.dataset.tab; if(S.tab==="acct") acPickSet(t.dataset.acpick||null); S.siteSel=null; S.edit=null; S.pv="list"; S.setupSel=null; if(S.tab==="people") S.rolesDraft=null; render(); window.scrollTo(0,0); return; }
+  if(t.dataset.tab){ if(t.dataset.tab==="record" && S.tab!=="record" && !Object.keys(S.pending).length){ S.site=""; S.siteWarn=false; } if(S.gFull) closeGFull(); S.supSel=null; S.scSel=null; S.eqSel=null; S.eqView=null; S.stSite=null; S.stDraft=null; S.tab=t.dataset.tab; if(S.tab==="acct") acPickSet(t.dataset.acpick||null); S.siteSel=null; S.edit=null; S.pv="list"; S.setupSel=null; if(S.tab==="people") S.rolesDraft=null; render(); window.scrollTo(0,0); return; }
   if(progressClick(t)) return;
   if(t.dataset.w && t.dataset.s){
     if(S.readOnly){ toast("لا تملك صلاحية التسجيل."); return; }
@@ -4014,20 +4005,6 @@ function eqCard(it, full){
   <div class="labor"><span>العدد الكلي <b>${tot}</b></span>${full && !isRent(it) && +it.price?`<span>القيمة <b>${money0(tot*(+it.price))}</b> درهم</span>`:""}${full && isRent(it)?`<span>الإيجار حتى الآن <b>${money0(rentCost(it))}</b> درهم</span>`:""}${+it.lost?`<span>تالف/مفقود <b>${it.lost}</b></span>`:""}</div>
   <div class="muted">${esc(eqLocTxt(it))}${isRent(it)&&it.rent?` · ${full?`${raw(it.rent.vendor||"")} · `:""}منذ ${esc(it.rent.from||"")}`:""}</div></button>`;
 }
-/* قائمة المواد: سطر لكل مادة مرتبة بالكود، والضغط على السطر يفتح صفحتها. البحث يُخفي الأسطر دون إعادة رسم الصفحة. */
-function eqQHit(it){ const q=gpsDigits(String(S.eqQ||"")).trim().toLowerCase(); return !q || `${eqCode(it)} ${it.name||""} ${it.cat||""}`.toLowerCase().includes(q); }
-function eqListCard(items){
-  const code=eqAssignCodes(eqData().items);
-  const its=items.slice().sort((a,b)=>String(code[a.id]).localeCompare(String(code[b.id]),"en",{numeric:true}));
-  const hit=its.filter(eqQHit).length;
-  const tags=it=>`${isRent(it)?`<span class="pill" style="color:var(--s2)">مستأجرة${it.rent&&it.rent.to?" · أُرجعت":""}</span>`:""}${eqExpTags(it)}${it.cond&&it.cond!=="good"?`<span class="pill" style="color:var(--s3)">${COND[it.cond]}</span>`:""}${+it.lost?`<span class="pill" style="color:var(--s3)">تالف/مفقود ${+it.lost}</span>`:""}`;
-  return `<div class="card"><h2>المواد المسجّلة (<span id="eqQn">${hit}</span>)</h2>
-  <div class="row-tools"><input type="search" id="eqQ" value="${esc(S.eqQ||"")}" placeholder="ابحث بالاسم أو الكود" aria-label="ابحث بالاسم أو الكود"></div>
-  <table class="eq-list"><thead><tr><th>الكود</th><th>المادة</th><th class="n">العدد</th><th>المكان</th></tr></thead><tbody>${its.map(it=>{ const tg=tags(it); return `<tr data-eqrow="${esc(it.id)}"${eqQHit(it)?"":" hidden"}><td><span class="nb">${esc(code[it.id])}</span></td><td><button type="button" class="eq-nm" data-eqsel="${esc(it.id)}">${raw(it.name)}</button>${tg?`<div class="eq-tg">${tg}</div>`:""}</td><td class="n"><b>${eqTotal(it)}</b></td><td class="eq-lc">${Object.entries(it.loc||{}).filter(([k,n])=>+n>0).map(([k,n])=>`<div>${raw(locName(k))} <b>${+n}</b></div>`).join("")||"—"}</td></tr>`; }).join("")}</tbody></table>
-  <div class="empty" id="eqQ0"${hit?" hidden":""}>لا توجد مادة بهذا الاسم أو الكود.</div></div>`;
-}
-document.addEventListener("input", ev=>{ if(!ev.target || ev.target.id!=="eqQ") return; S.eqQ=ev.target.value; let n=0; document.querySelectorAll("tr[data-eqrow]").forEach(tr=>{ const it=eqById(tr.dataset.eqrow); const ok=!!it && eqQHit(it); tr.hidden=!ok; if(ok) n++; }); $("eqQn").textContent=n; $("eqQ0").hidden=n>0; });
-document.addEventListener("click", ev=>{ const tr=ev.target.closest && ev.target.closest("tr[data-eqrow]"); if(!tr || ev.target.closest("button")) return; S.eqSel=tr.dataset.eqrow; render(); window.scrollTo(0,0); });
 function renderEquip(m){
   if(!canManage()){ m.innerHTML=""; return; }
   if(!S.equipLoaded){ m.innerHTML='<div class="empty">جارٍ التحميل…</div>'; return; }
@@ -4050,7 +4027,7 @@ function renderEquip(m){
   html+=`<div class="tiles"><div class="tile t5"><b>${d.items.length}</b><span>الأصناف</span></div><div class="tile t1"><b>${money0(ownVal)}</b><span>قيمة المملوكة (درهم)</span></div><div class="tile t2"><b>${money0(rentM)}</b><span>الإيجار هذا الشهر</span></div><div class="tile t4"><b>${money0(maintC)}</b><span>تكلفة الصيانة</span></div><div class="tile t3"><b>${lost}</b><span>تالف / مفقود</span></div></div>
   <div class="row-tools">${[["all","الكل"],["own","مملوكة"],["rent","مستأجرة"],["bad","تحتاج صيانة / تالف"]].map(([k,l])=>`<button type="button" class="chipbtn" data-eqf="${k}" aria-pressed="${f===k}" style="${f===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${l}</button>`).join("")}
   <label class="f" style="min-width:180px"><select id="eqLoc" data-raw aria-label="المكان"><option value="">كل الأماكن</option><option value="store" ${S.eqLoc==="store"?"selected":""}>المخزن</option>${siteList().map(s=>`<option value="${esc(s.id)}" ${S.eqLoc===s.id?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label></div>`;
-  html+= items.length ? eqListCard(items) : `<div class="card"><div class="empty">${d.items.length?"لا توجد معدات بهذا الاختيار.":"لم تُسجَّل معدات بعد. ابدأ بـ «+ معدة مملوكة»."}</div></div>`;
+  html+= items.length ? `<div class="sites">${items.map(it=>eqCard(it,true)).join("")}</div>` : `<div class="card"><div class="empty">${d.items.length?"لا توجد معدات بهذا الاختيار.":"لم تُسجَّل معدات بعد. ابدأ بـ «+ معدة مملوكة»."}</div></div>`;
   m.innerHTML=html;
 }
 function eqLogRows(list){
