@@ -141,6 +141,10 @@ nav.tabs button[aria-current="page"]{color:var(--accent);font-weight:700}
 .tile.t1{border-top-color:var(--s1)} .tile.t2{border-top-color:var(--s2)} .tile.t3{border-top-color:var(--s3)} .tile.t4{border-top-color:var(--s4)} .tile.t5{border-top-color:var(--accent)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px}
 .card h2{font-size:15px;margin:0 0 8px;font-weight:700}
+.eq-row{width:100%;background:none;border:0;border-top:1px solid var(--line);text-align:start;cursor:pointer}
+.eq-box summary{cursor:pointer}
+.eq-tg{display:flex;gap:4px;flex-wrap:wrap}
+.eq-tg .pill{padding:1px 8px;font-size:12px}
 .tbl-wrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
 th,td{padding:8px 6px;text-align:start;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -4005,6 +4009,17 @@ function eqCard(it, full){
   <div class="labor"><span>العدد الكلي <b>${tot}</b></span>${full && !isRent(it) && +it.price?`<span>القيمة <b>${money0(tot*(+it.price))}</b> درهم</span>`:""}${full && isRent(it)?`<span>الإيجار حتى الآن <b>${money0(rentCost(it))}</b> درهم</span>`:""}${+it.lost?`<span>تالف/مفقود <b>${it.lost}</b></span>`:""}</div>
   <div class="muted">${esc(eqLocTxt(it))}${isRent(it)&&it.rent?` · ${full?`${raw(it.rent.vendor||"")} · `:""}منذ ${esc(it.rent.from||"")}`:""}</div></button>`;
 }
+/* المواد المسجّلة: مثل «المسجّلون اليوم» في التسجيل — قائمة مطوية، مجمّعة حسب المكان (المخزن أولاً ثم المواقع)، والضغط على السطر يفتح صفحة المادة */
+function eqDoneList(items){
+  const code=eqAssignCodes(eqData().items);
+  const its=items.slice().sort((a,b)=>String(code[a.id]).localeCompare(String(code[b.id]),"en",{numeric:true}));
+  const by={};
+  for(const it of its){ const e=Object.entries(it.loc||{}).filter(([k,n])=>+n>0 && (!S.eqLoc || k===S.eqLoc)); if(!e.length) (by[""]=by[""]||[]).push({it,n:0}); for(const [k,n] of e) (by[k]=by[k]||[]).push({it,n:+n}); }
+  const order=["store",...siteList().map(s=>s.id)]; const pos=k=>k===""?1e6:(order.indexOf(k)<0?1e5:order.indexOf(k));
+  const tags=it=>`${isRent(it)?`<span class="pill" style="color:var(--s2)">مستأجرة${it.rent&&it.rent.to?" · أُرجعت":""}</span>`:""}${eqExpTags(it)}${it.cond&&it.cond!=="good"?`<span class="pill" style="color:var(--s3)">${COND[it.cond]}</span>`:""}${+it.lost?`<span class="pill" style="color:var(--s3)">تالف/مفقود ${+it.lost} (الإجمالي)</span>`:""}`;
+  return `<details class="card eq-box"${S.eqOpen?" open":""}><summary><b>المواد المسجّلة (${its.length})</b></summary>${Object.keys(by).sort((a,b)=>pos(a)-pos(b)).map(k=>`<div class="group-title" style="margin:12px 2px 4px">${k===""?"بدون مكان":raw(locName(k))} (${by[k].length})</div><div class="list">${by[k].map(({it,n})=>{ const tg=tags(it); return `<button type="button" class="w eq-row" data-eqsel="${esc(it.id)}"><span class="w-head"><span class="w-name"><span class="nb">${esc(code[it.id])}</span>${raw(it.name)}</span><span class="w-note" style="white-space:nowrap">العدد <b>${n}</b></span></span>${tg?`<span class="eq-tg">${tg}</span>`:""}</button>`; }).join("")}</div>`).join("")}</details>`;
+}
+document.addEventListener("toggle", ev=>{ if(ev.target.classList && ev.target.classList.contains("eq-box")) S.eqOpen=ev.target.open; }, true);
 function renderEquip(m){
   if(!canManage()){ m.innerHTML=""; return; }
   if(!S.equipLoaded){ m.innerHTML='<div class="empty">جارٍ التحميل…</div>'; return; }
@@ -4027,7 +4042,7 @@ function renderEquip(m){
   html+=`<div class="tiles"><div class="tile t5"><b>${d.items.length}</b><span>الأصناف</span></div><div class="tile t1"><b>${money0(ownVal)}</b><span>قيمة المملوكة (درهم)</span></div><div class="tile t2"><b>${money0(rentM)}</b><span>الإيجار هذا الشهر</span></div><div class="tile t4"><b>${money0(maintC)}</b><span>تكلفة الصيانة</span></div><div class="tile t3"><b>${lost}</b><span>تالف / مفقود</span></div></div>
   <div class="row-tools">${[["all","الكل"],["own","مملوكة"],["rent","مستأجرة"],["bad","تحتاج صيانة / تالف"]].map(([k,l])=>`<button type="button" class="chipbtn" data-eqf="${k}" aria-pressed="${f===k}" style="${f===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${l}</button>`).join("")}
   <label class="f" style="min-width:180px"><select id="eqLoc" data-raw aria-label="المكان"><option value="">كل الأماكن</option><option value="store" ${S.eqLoc==="store"?"selected":""}>المخزن</option>${siteList().map(s=>`<option value="${esc(s.id)}" ${S.eqLoc===s.id?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label></div>`;
-  html+= items.length ? `<div class="sites">${items.map(it=>eqCard(it,true)).join("")}</div>` : `<div class="card"><div class="empty">${d.items.length?"لا توجد معدات بهذا الاختيار.":"لم تُسجَّل معدات بعد. ابدأ بـ «+ معدة مملوكة»."}</div></div>`;
+  html+= items.length ? eqDoneList(items) : `<div class="card"><div class="empty">${d.items.length?"لا توجد معدات بهذا الاختيار.":"لم تُسجَّل معدات بعد. ابدأ بـ «+ معدة مملوكة»."}</div></div>`;
   m.innerHTML=html;
 }
 function eqLogRows(list){
