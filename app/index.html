@@ -1353,6 +1353,9 @@ const PUSH_URL="https://alfayha-notify.fayhabldg.workers.dev";
 function pushWho(){ return ["owner","full","engineer","site","supervisor","driver"].includes(myRole()); }
 const pushCan=()=>"serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 const pushUid=()=>{ try{ return localStorage.getItem("pushUid")||""; }catch(e){ return ""; } };
+// pushWant: من فعّل الإشعارات على هذا الجهاز ولم يوقفها بنفسه؛ «خروج» يلغي الاشتراك، والدخول من جديد يعيده وحده
+const pushWants=()=>{ try{ const l=JSON.parse(localStorage.getItem("pushWant")||"[]"); return Array.isArray(l)?l:[]; }catch(e){ return []; } };
+function pushWant(uid, on){ if(!uid) return; const l=pushWants().filter(x=>x!==uid); if(on) l.push(uid); try{ localStorage.setItem("pushWant", JSON.stringify(l.slice(-10))); }catch(e){} }
 const pushIsOn=()=>pushCan() && Notification.permission==="granted" && !!S.me && pushUid()===S.me;
 async function pushApi(path, body){
   const t=await window.__idToken(); const r=await fetch(PUSH_URL+path,{method:"POST", keepalive:true, headers:{Authorization:"Bearer "+t,"Content-Type":"application/json"}, body:JSON.stringify(body||{})});
@@ -1374,7 +1377,7 @@ async function pushSub(){
   let sub=await pushStep("د",10000,reg.pushManager.getSubscription());
   if(sub){ const k=new Uint8Array(sub.options.applicationServerKey||[]); if(k.length!==raw.length || k.some((b,i)=>b!==raw[i])){ await sub.unsubscribe(); sub=null; } }
   if(!sub) sub=await pushStep("د",30000,reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:raw}));
-  await pushStep("هـ",15000,pushApi("/sub",{sub:sub.toJSON()})); try{ localStorage.setItem("pushUid", S.me); localStorage.setItem("pushAt", String(Date.now())); }catch(e){} }
+  await pushStep("هـ",15000,pushApi("/sub",{sub:sub.toJSON()})); try{ localStorage.setItem("pushUid", S.me); localStorage.setItem("pushAt", String(Date.now())); }catch(e){} pushWant(S.me, true); }
 async function pushOn(){
   if(S.pushBusy) return; S.pushBusy=true; S.pushMsg=""; render();
   try{ const p=Notification.permission==="granted" ? "granted" : await pushStep("أ",40000,Notification.requestPermission());
@@ -1385,7 +1388,7 @@ async function pushOn(){
       : c==="د" ? `خدمة إشعارات Google على هذا الهاتف لم تستجب. جرّب بيانات الهاتف بدل الواي فاي، ثم اضغط الزر مرة أخرى. (د${why})`
       : `تعذّر التفعيل. تأكد من الإنترنت واضغط الزر مرة أخرى. (${c}${why})`; }
   S.pushBusy=false; render(); }
-window.__pushOff=async()=>{ if(!pushUid()) return; const reg=await navigator.serviceWorker.getRegistration(); const sub=reg && await reg.pushManager.getSubscription();
+window.__pushOff=async forget=>{ if(forget) pushWant(S.me, false); if(!pushUid()) return; if(!forget) pushWant(pushUid(), true); const reg=await navigator.serviceWorker.getRegistration(); const sub=reg && await reg.pushManager.getSubscription();
   try{ localStorage.removeItem("pushUid"); }catch(e){} if(sub){ try{ await pushApi("/unsub",{endpoint:sub.endpoint}); }catch(e){} await sub.unsubscribe(); } };
 function pushCard(){
   if(!pushWho()) return "";
@@ -1398,7 +1401,13 @@ function pushCard(){
 // عند فتح البرنامج: تُزال الإشعارات والعلامة عن الأيقونة، ويُجدَّد الاشتراك مرة في اليوم
 function pushSeen(){ if(document.visibilityState!=="visible" || !("serviceWorker" in navigator)) return; navigator.serviceWorker.getRegistration().then(r=>r && r.getNotifications && r.getNotifications()).then(l=>(l||[]).forEach(n=>n.close())).catch(()=>{}); if(navigator.clearAppBadge) navigator.clearAppBadge().catch(()=>{}); }
 document.addEventListener("visibilitychange", ()=>{ pushSeen(); if(document.visibilityState==="visible" && S.db && S.roleKnown && S.rolesLoaded) pushSync(); });
-function pushStart(){ pushSeen(); pushSync(); let at=0; try{ at=+localStorage.getItem("pushAt")||0; }catch(e){} if(pushIsOn() && Date.now()-at>864e5) pushSub().catch(()=>{}); }
+function pushStart(){ pushSeen(); pushSync(); let at=0; try{ at=+localStorage.getItem("pushAt")||0; }catch(e){} if(pushIsOn()){ pushWant(S.me,true); if(Date.now()-at>864e5) pushSub().catch(()=>{}); } else pushBack(); }
+async function pushBack(){
+  if(!pushWho() || !pushCan() || Notification.permission!=="granted" || S.pushBusy) return;
+  let want=pushWants().includes(S.me); // أو ضاعت ذاكرة المتصفح والاشتراك باقٍ على الجهاز
+  if(!want && !pushUid() && !pushWants().length){ try{ const g=await navigator.serviceWorker.getRegistration(); want=!!(g && await g.pushManager.getSubscription()); }catch(e){} }
+  if(!want || S.pushBusy) return; S.pushBusy=true; if(S.tab==="notif") render();
+  try{ await pushSub(); }catch(e){} S.pushBusy=false; if(S.tab==="notif") render(); }
 // الضغط على الإشعار يفتح قسمه
 S.pushGo=(()=>{ try{ const u=new URL(location.href), g=u.searchParams.get("go"); if(!g) return null; u.searchParams.delete("go"); history.replaceState(null,"",u.pathname+u.search+u.hash); return /^(home|sup|leave|equip|moves|att|notif)$/.test(g)?g:null; }catch(e){ return null; } })();
 if("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e=>{ const g=e.data&&e.data.go; if(/^(home|sup|leave|equip|moves|att|notif)$/.test(g||"")){ S.pushGo=g; render(); } });
@@ -1445,7 +1454,7 @@ document.addEventListener("click", ev=>{
   if(t.id==="dwInstall"){ closeDrawer(); doInstall(); return; }
   if(t.id==="dwShare"){ closeDrawer(); doShare(); return; }
   if(t.id==="pushOnBtn"){ pushOn(); return; }
-  if(t.id==="pushOffBtn"){ S.pushMsg="أُوقفت الإشعارات على هذا الجهاز."; window.__pushOff().catch(()=>{}).then(()=>render()); return; }
+  if(t.id==="pushOffBtn"){ S.pushMsg="أُوقفت الإشعارات على هذا الجهاز."; window.__pushOff(true).catch(()=>{}).then(()=>render()); return; }
   if(t.classList && t.classList.contains("dw-item")) setTimeout(closeDrawer,0);
 });
 document.addEventListener("change", ev=>{
@@ -1483,7 +1492,7 @@ function render(){
     try{ const nv=performance.getEntriesByType("navigation")[0]; if(!nv || nv.type==="reload") S.restore=JSON.parse(sessionStorage.getItem("alfLast")||"null"); }catch(e){} }
   if(S.restore){ const r=S.restore; S.restore=false; if(r.tab && (myTabs().includes(r.tab)||extraTabs().includes(r.tab))){ for(const k of LAST_KEYS) if(k in r && (r[k]===null||["string","number","boolean"].includes(typeof r[k]))) S[k]=r[k]; } }
   else if(S.restore===null) S.restore=false;
-  if(!S.pushInit){ S.pushInit=true; setTimeout(pushStart, 2000); }
+  if(!S.pushInit){ S.pushInit=true; setTimeout(pushStart, 600); }
   if(S.pushGo){ const g=S.pushGo; S.pushGo=null; notifGo(g); return; }
   const allowed=myTabs(); if(!allowed.includes(S.tab) && !extraTabs().includes(S.tab)) S.tab=allowed[0];
   try{ const o={}; for(const k of LAST_KEYS) if(S[k]===null||["string","number","boolean"].includes(typeof S[k])) o[k]=S[k]; sessionStorage.setItem("alfLast", JSON.stringify(o)); }catch(e){}
