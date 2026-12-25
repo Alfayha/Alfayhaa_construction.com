@@ -13,3 +13,20 @@ self.addEventListener("fetch", e => {
     ))
   );
 });
+
+// إشعارات الهاتف (الخادم: مستودع alfayha-notify)
+self.addEventListener("push", e => {
+  let d = {}; try { d = e.data.json(); } catch (x) {}
+  e.waitUntil((async () => {
+    await self.registration.showNotification(d.title || "الفيحاء", { body: d.body || "", tag: d.tag || undefined, dir: "rtl", lang: "ar", icon: "icon-192.png", badge: "badge-96.png", data: { go: d.go || "" } });
+    if (navigator.setAppBadge) { const l = await self.registration.getNotifications(); await navigator.setAppBadge(l.length || 1).catch(() => {}); }
+  })());
+});
+self.addEventListener("notificationclick", e => {
+  e.notification.close(); const go = (e.notification.data || {}).go || "";
+  e.waitUntil((async () => {
+    const l = (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter(c => c.url.startsWith(self.registration.scope));
+    if (l.length) { const c = l[0]; try { await c.focus(); } catch (x) {} c.postMessage({ go }); return; }
+    await self.clients.openWindow(self.registration.scope + (go ? "?go=" + encodeURIComponent(go) : ""));
+  })());
+});

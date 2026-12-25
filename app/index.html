@@ -558,6 +558,11 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
 
   /* الدخول */
   var resolveReady, ready = new Promise(function(r){ resolveReady = r; });
+  /* إشعارات الهاتف: رمز الدخول للخادم، وإلغاء اشتراك هذا الجهاز قبل «خروج» حتى لا تصل إشعارات حساب خرج */
+  window.__idToken = function(){ return auth.currentUser ? auth.currentUser.getIdToken() : Promise.reject(new Error("auth")); };
+  var _signOut = auth.signOut.bind(auth);
+  auth.signOut = function(){ var off = window.__pushOff ? window.__pushOff() : Promise.resolve(); return Promise.race([off, new Promise(function(r){ setTimeout(r, 3000); })]).catch(function(){}).then(_signOut); };
+
   window.claude = { use: function(name){ return ready.then(function(){ return { db: db, user: user, assets: assets, downloads: downloads }[name] || null; }); } };
 
   function $(id){ return document.getElementById(id); }
@@ -1098,14 +1103,14 @@ async function lrqClick(t){
     t.disabled=true; let photo="";
     try{ if(f){ const res=await S.assets.upload(f,{type:f.type&&f.type.startsWith("image/")?"image":"file"}); photo=res.id; }
       const rec={id:newId("lv"), wid, by:S.me, type, from, to, ...(hr?{hf,ht}:{}), reason, photo, status:"pending", at:Date.now()};
-      await lrqMutate(D=>{ D.list.push(rec); }); logEvent({k:"leaveReq", a:"send", w:wName(wid), type, from, to, ...(hr?{hf,ht}:{})}); toast("أُرسل الطلب. سيظهر لصاحب الشركة للموافقة."); render(); }
+      await lrqMutate(D=>{ D.list.push(rec); }); pushEvent("lv_new", rec.id); logEvent({k:"leaveReq", a:"send", w:wName(wid), type, from, to, ...(hr?{hf,ht}:{})}); toast("أُرسل الطلب. سيظهر لصاحب الشركة للموافقة."); render(); }
     catch(e){ toast("لم يُرسل. حاول مرة أخرى."); t.disabled=false; }
     return;
   }
   if(t.dataset.lrqok || t.dataset.lrqno){ if(!canManage()) return; const id=t.dataset.lrqok||t.dataset.lrqno; const ok=!!t.dataset.lrqok; const pb=$("lrqPaid_"+id), nb=$("lrqNote_"+id);
     const r=lrqList().find(x=>x.id===id); if(!r) return;
     if(await lrqMutate(D=>{ D.list=D.list.map(x=>x.id===id?{...x, status:ok?"approved":"rejected", paid:ok?!!(pb&&pb.checked):false, dBy:S.me, dAt:Date.now(), dNote:(nb&&nb.value.trim())||""}:x); })){
-      logEvent({k:"leaveReq", a:ok?"approve":"reject", w:wName(r.wid), type:r.type, from:r.from, to:r.to, ...(lrqIsHr(r)?{hf:r.hf,ht:r.ht}:{})}); toast(ok?"تمت الموافقة":"رُفض الطلب"); render(); }
+      pushEvent("lv_dec", id); logEvent({k:"leaveReq", a:ok?"approve":"reject", w:wName(r.wid), type:r.type, from:r.from, to:r.to, ...(lrqIsHr(r)?{hf:r.hf,ht:r.ht}:{})}); toast(ok?"تمت الموافقة":"رُفض الطلب"); render(); }
     return; }
   if(t.dataset.lrqrm){ if(!S.isOwner) return; const id=t.dataset.lrqrm; const r=lrqList().find(x=>x.id===id); if(!r) return;
     if(!confirm("حذف طلب إجازة "+wName(r.wid)+" ("+lrqWhen(r)+") نهائياً؟\nيختفي من القائمة ومن تنبيهات صاحب الطلب."+(r.status==="approved"&&!lrqIsHr(r)?"\nالإجازة موافق عليها: بعد الحذف ترجع أيامها أيام عمل عادية.":""))) return;
@@ -1305,6 +1310,7 @@ function renderNotif(){
   return `<div class="card"><h2>🔔 الإشعارات ${l.length?`(${l.length})`:""}</h2>${groups.length?groups.map(g=>`<div style="margin-top:10px"><b>${esc(g.t)}</b>${notifOn(g.k)?"":' <span class="muted" style="font-size:12px">(مخفي من الرئيسية)</span>'}
     ${g.items.map(i=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="color:${i.lvl===2?"var(--s3)":"var(--ink)"}">${i.lvl===2?"⛔ ":i.lvl===0?"":"⚠ "}${raw(i.text)}</span><span style="display:flex;gap:4px;flex-shrink:0"><button type="button" class="btn" data-ngo="${esc(i.go)}" style="padding:4px 12px">فتح</button>${hid.has(notifKey(i))?`<button type="button" class="btn" data-nshow="${esc(notifKey(i))}" style="padding:4px 10px">إظهار</button>`:`<button type="button" class="ic" data-nhide="${esc(notifKey(i))}" aria-label="إخفاء">✕</button>`}</span></div>`).join("")}</div>`).join(""):'<div class="muted" style="margin-top:6px">✓ لا توجد تنبيهات الآن.</div>'}
   ${nHid?`<div style="margin-top:10px"><button type="button" class="btn" id="notifHidBtn">${S.notifShowHid?"إخفاء المخفية":"إظهار المخفية ("+nHid+")"}</button></div>`:""}</div>
+  ${pushCard()}
   <div class="card"><h2>اختيار التنبيهات في الرئيسية</h2><p class="muted">ما تطفئه هنا يختفي من الرئيسية على هذا الجهاز لحسابك فقط، ويبقى ظاهراً في هذه الصفحة وفي رقم ☰.</p>
   ${types.map(x=>`<label class="pill" style="display:flex;gap:8px;align-items:center;margin:6px 0;padding:8px 10px"><input type="checkbox" data-notif="${x.k}" ${notifOn(x.k)?"checked":""}> ${esc(x.t)}</label>`).join("")}</div>`;
 }
@@ -1341,6 +1347,56 @@ let installEvt=null;
 window.addEventListener("beforeinstallprompt", e=>{ e.preventDefault(); installEvt=e; });
 window.addEventListener("appinstalled", ()=>{ installEvt=null; try{ toast("✓ ثُبّت البرنامج. افتحه من أيقونة «الفيحاء» على الشاشة."); }catch(e){} });
 if("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
+/* ---------- إشعارات الهاتف والبرنامج مغلق (25-12-2026): الخادم في مستودع alfayha-notify. الهاتف يرسل نوع الحدث ومعرّفه فقط، والخادم يقرأ النص من قاعدة البيانات ويقرر من يستلم.
+   pushWho(): من يظهر له زر التفعيل. للتجربة: صاحب الشركة وحده. لفتحها للفريق: return true ---------- */
+const PUSH_URL="https://alfayha-notify.fayhabldg.workers.dev";
+function pushWho(){ return S.isOwner; }
+const pushCan=()=>"serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const pushUid=()=>{ try{ return localStorage.getItem("pushUid")||""; }catch(e){ return ""; } };
+const pushIsOn=()=>pushCan() && Notification.permission==="granted" && !!S.me && pushUid()===S.me;
+async function pushApi(path, body){
+  const t=await window.__idToken(); const r=await fetch(PUSH_URL+path,{method:"POST", keepalive:true, headers:{Authorization:"Bearer "+t,"Content-Type":"application/json"}, body:JSON.stringify(body||{})});
+  if(!r.ok) throw new Error("push "+r.status); return r.json(); }
+// لا يؤخر العمل ولا يُظهر خطأ: إن فشل الإشعار يبقى الطلب محفوظاً
+function pushEvent(type, id, extra){ try{ pushApi("/event",{type, id, ...(extra?{extra}:{})}).catch(()=>{}); }catch(e){} }
+function pushAtt(date, list, out){ try{ const st=gpsStatus(S.me, date, list); if(!st) return;
+  if(out){ if(st.earlyOut) pushEvent("att_out", date+"_"+S.me+"_out"); return; }
+  if(st.kind==="absent_late") pushEvent("att_late", date+"_"+S.me, "absent"); else if(st.lateIn || st.kind==="late" || st.kind==="absent_repeat") pushEvent("att_late", date+"_"+S.me, "late"); }catch(e){} }
+async function pushSub(){
+  const reg=await Promise.race([navigator.serviceWorker.ready, new Promise((_,j)=>setTimeout(()=>j(new Error("sw")),8000))]);
+  const {key}=await (await fetch(PUSH_URL+"/key")).json(); const raw=Uint8Array.from(atob(key.replace(/-/g,"+").replace(/_/g,"/")), c=>c.charCodeAt(0));
+  let sub=await reg.pushManager.getSubscription();
+  if(sub){ const k=new Uint8Array(sub.options.applicationServerKey||[]); if(k.length!==raw.length || k.some((b,i)=>b!==raw[i])){ await sub.unsubscribe(); sub=null; } }
+  if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:raw});
+  await pushApi("/sub",{sub:sub.toJSON()}); try{ localStorage.setItem("pushUid", S.me); localStorage.setItem("pushAt", String(Date.now())); }catch(e){} }
+async function pushOn(){
+  if(S.pushBusy) return; S.pushBusy=true; S.pushMsg=""; render();
+  try{ const p=await Notification.requestPermission();
+    if(p!=="granted") S.pushMsg= p==="denied" ? "" : "لم تسمح بالإشعارات بعد. اضغط الزر مرة أخرى واختر «السماح».";
+    else { await pushSub(); const r=await pushApi("/test"); S.pushMsg= r.sent ? "✓ فُعّلت، وأُرسل إشعار تجربة." : "فُعّلت، لكن إشعار التجربة لم يصل. اضغط «إرسال تجربة»."; }
+  }catch(e){ S.pushMsg="تعذّر التفعيل. تأكد من الإنترنت وحاول مرة أخرى."; }
+  S.pushBusy=false; render(); }
+window.__pushOff=async()=>{ if(!pushUid()) return; const reg=await navigator.serviceWorker.getRegistration(); const sub=reg && await reg.pushManager.getSubscription();
+  try{ localStorage.removeItem("pushUid"); }catch(e){} if(sub){ try{ await pushApi("/unsub",{endpoint:sub.endpoint}); }catch(e){} await sub.unsubscribe(); } };
+async function pushTest(later){
+  if(S.pushBusy) return; S.pushBusy=true; render();
+  try{ if(later){ await pushApi("/test",{delay:15}); S.pushMsg="أغلق البرنامج الآن. يصل الإشعار بعد 15 ثانية تقريباً."; } else { const r=await pushApi("/test"); S.pushMsg=r.sent?"✓ أُرسل إشعار تجربة.":"لم يُرسل. أوقف الإشعارات ثم فعّلها من جديد."; } }
+  catch(e){ S.pushMsg="لم يُرسل. تأكد من الإنترنت."; }
+  S.pushBusy=false; render(); }
+function pushCard(){
+  if(!pushWho()) return ""; const B=(id,t,solid)=>`<button type="button" class="btn${solid?" solid":""}" id="${id}" ${S.pushBusy?"disabled":""}>${t}</button>`;
+  let b; if(!pushCan()) b=`<p class="muted">هذا المتصفح لا يدعم الإشعارات. افتح البرنامج من أيقونته على الشاشة، أو من Chrome.</p>`;
+  else if(Notification.permission==="denied") b=`<p class="muted">الإشعارات ممنوعة لهذا البرنامج. اضغط مطولاً على أيقونة «الفيحاء» ← معلومات التطبيق ← الإشعارات ← السماح، ثم ارجع إلى هنا.</p>`;
+  else if(pushIsOn()) b=`<p class="muted">✅ مفعّلة على هذا الجهاز.</p><div class="row-tools">${B("pushTestBtn","إرسال تجربة")}${B("pushLaterBtn","تجربة والبرنامج مغلق")}${B("pushOffBtn","إيقاف")}</div>`;
+  else b=`<p class="muted">يصلك إشعار على الهاتف والبرنامج مغلق، وتظهر علامة على الأيقونة.</p><div class="row-tools">${B("pushOnBtn",S.pushBusy?"جارٍ التفعيل…":"تفعيل الإشعارات",true)}</div>`;
+  return `<div class="card" id="pushCard"><h2>إشعارات الهاتف</h2>${b}${S.pushMsg?`<p role="status" style="margin-top:8px">${esc(S.pushMsg)}</p>`:""}</div>`; }
+// عند فتح البرنامج: تُزال الإشعارات والعلامة عن الأيقونة، ويُجدَّد الاشتراك مرة في اليوم
+function pushSeen(){ if(document.visibilityState!=="visible" || !("serviceWorker" in navigator)) return; navigator.serviceWorker.getRegistration().then(r=>r && r.getNotifications && r.getNotifications()).then(l=>(l||[]).forEach(n=>n.close())).catch(()=>{}); if(navigator.clearAppBadge) navigator.clearAppBadge().catch(()=>{}); }
+document.addEventListener("visibilitychange", pushSeen);
+function pushStart(){ pushSeen(); let at=0; try{ at=+localStorage.getItem("pushAt")||0; }catch(e){} if(pushIsOn() && Date.now()-at>864e5) pushSub().catch(()=>{}); }
+// الضغط على الإشعار يفتح قسمه
+S.pushGo=(()=>{ try{ const u=new URL(location.href), g=u.searchParams.get("go"); if(!g) return null; u.searchParams.delete("go"); history.replaceState(null,"",u.pathname+u.search+u.hash); return /^(sup|leave|equip|moves|att|notif)$/.test(g)?g:null; }catch(e){ return null; } })();
+if("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e=>{ const g=e.data&&e.data.go; if(/^(sup|leave|equip|moves|att|notif)$/.test(g||"")){ S.pushGo=g; render(); } });
 function isInstalled(){ return (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone===true; }
 async function doInstall(){
   if(installEvt){ installEvt.prompt(); try{ await installEvt.userChoice; }catch(e){} installEvt=null; return; }
@@ -1383,6 +1439,8 @@ document.addEventListener("click", ev=>{
   if(t.id==="dwBack"||t.id==="dwClose"){ closeDrawer(); return; }
   if(t.id==="dwInstall"){ closeDrawer(); doInstall(); return; }
   if(t.id==="dwShare"){ closeDrawer(); doShare(); return; }
+  if(t.id==="pushOnBtn"){ pushOn(); return; } if(t.id==="pushTestBtn"){ pushTest(); return; } if(t.id==="pushLaterBtn"){ pushTest(true); return; }
+  if(t.id==="pushOffBtn"){ S.pushMsg="أُوقفت الإشعارات على هذا الجهاز."; window.__pushOff().catch(()=>{}).then(()=>render()); return; }
   if(t.classList && t.classList.contains("dw-item")) setTimeout(closeDrawer,0);
 });
 document.addEventListener("change", ev=>{
@@ -1420,6 +1478,8 @@ function render(){
     try{ const nv=performance.getEntriesByType("navigation")[0]; if(!nv || nv.type==="reload") S.restore=JSON.parse(sessionStorage.getItem("alfLast")||"null"); }catch(e){} }
   if(S.restore){ const r=S.restore; S.restore=false; if(r.tab && (myTabs().includes(r.tab)||extraTabs().includes(r.tab))){ for(const k of LAST_KEYS) if(k in r && (r[k]===null||["string","number","boolean"].includes(typeof r[k]))) S[k]=r[k]; } }
   else if(S.restore===null) S.restore=false;
+  if(!S.pushInit){ S.pushInit=true; setTimeout(pushStart, 2000); }
+  if(S.pushGo){ const g=S.pushGo; S.pushGo=null; notifGo(g); return; }
   const allowed=myTabs(); if(!allowed.includes(S.tab) && !extraTabs().includes(S.tab)) S.tab=allowed[0];
   try{ const o={}; for(const k of LAST_KEYS) if(S[k]===null||["string","number","boolean"].includes(typeof S[k])) o[k]=S[k]; sessionStorage.setItem("alfLast", JSON.stringify(o)); }catch(e){}
   if(S.tab!=="acct") S.eye=false;
@@ -4165,7 +4225,7 @@ async function saveEq(){
     if(!full && !(mine.includes(from) || (from==="store" && mine.includes(to)))){ toast("تستطيع النقل من مواقعك أو إليها فقط."); return; }
     /* the receiver must accept: direct only when the person moving is the receiver himself (his own site, or owner / full access returning to the store) */
     const direct = to==="store" ? full : (!full && mine.includes(to) && from!=="store"); const need = (from==="store" && !full) ? "store" : ""; const note=V("eqNote"); const nm=(eqById(id)||{}).name||"";
-    S.scSaving=true; $("scYes").disabled=true;
+    S.scSaving=true; $("scYes").disabled=true; const pnId=newId("n");
     try{
       const ref=S.db.doc("team/equip"); const s=await ref.get(); const d=s.exists?s.data():{};
       const D={items:(Array.isArray(d.items)?d.items:[]).map(x=>JSON.parse(JSON.stringify(x))), log:Array.isArray(d.log)?d.log.slice():[], pend:(Array.isArray(d.pend)?d.pend:[]).map(x=>({...x}))};
@@ -4174,9 +4234,9 @@ async function saveEq(){
       else { it.loc={...(it.loc||{})}; const cur=+it.loc[from]||0; const have=Math.max(0,cur-eqHeld(id,from,D.pend));
         if(q>have) toast(`المتوفر في ${locName(from)} ${have} فقط.`);
         else { if(direct){ it.loc[from]=cur-q; if(!it.loc[from]) delete it.loc[from]; it.loc[to]=(+it.loc[to]||0)+q; logE(D,{item:id, a:"move", qty:q, from, to, date, note}); }
-          else D.pend.push({id:newId("n"), item:id, qty:q, from, to, date, note, need, by:S.me, at:now});
+          else D.pend.push({id:pnId, item:id, qty:q, from, to, date, note, need, by:S.me, at:now});
           eqFixCodes(D); await ref.set({...D, updatedAt:now}); S.equip=D;
-          logEvent({k:"equip", a:direct?"move":"moveReq", name:nm, qty:q, from:locName(from), to:locName(to)});
+          if(!direct) pushEvent("eq_new", pnId); logEvent({k:"equip", a:direct?"move":"moveReq", name:nm, qty:q, from:locName(from), to:locName(to)});
           toast(direct?"تم الحفظ":need?"أُرسل طلب السحب من المخزن. ينتظر موافقة صاحب الصلاحيات.":"أُرسل النقل. ينتظر موافقة المستلم، والمعدات باقية في ذمة المرسل حتى يوافق."); closeEq(); render(); } }
     }catch(e){ toast("لم يُحفظ. حاول مرة أخرى."); }
     S.scSaving=false; $("scYes").disabled=false; return;
@@ -4754,7 +4814,7 @@ async function supWrite(fn){
   const {T,P}=supSplit(D, d, p); const b=ref.firestore.batch(); b.set(ref, {...T, updatedAt:now}); b.set(rP, {...P, updatedAt:now}); await b.commit(); S.supply=T; S.supPriv=P; return true;
 }
 async function saveSup(){
-  const F=S.supForm; if(!F || S.scSaving) return; const V=scVal, now=Date.now(); let fn, ev=null, msg='تم الحفظ';
+  const F=S.supForm; if(!F || S.scSaving) return; const V=scVal, now=Date.now(); let fn, ev=null, msg='تم الحفظ', pushId='';
   if(F.kind==='req'){
     if(!canSupReq()) return;
     let vid=V('supVen'); const vNew=V('supVenNew'); let mat=V('supMat'); if(mat==='__new') mat=V('supMatNew');
@@ -4764,7 +4824,7 @@ async function saveSup(){
     if(!(qty>0)){ toast('اكتب العدد.'); return; }
     if(!site){ toast('اختر المشروع.'); return; }
     fn=D=>{ if(vid==='__new'){ const ex=D.vendors.find(v=>String(v.name||'').trim()===vNew); if(ex) vid=ex.id; else { vid=newId('v'); D.vendors.push({id:vid, name:vNew, phone:'', at:now}); } }
-      const o={id:newId('o'), date, vendor:vid, mat, qty, unit, site, note, by:S.me, at:now, status:full?'approved':'pending'}; if(full){ o.dBy=S.me; o.dAt=now; } D.orders.push(o);
+      const o={id:newId('o'), date, vendor:vid, mat, qty, unit, site, note, by:S.me, at:now, status:full?'approved':'pending'}; if(full){ o.dBy=S.me; o.dAt=now; } else pushId=o.id; D.orders.push(o);
       ev={k:'sup', a:'req', mat, qty, unit, vendor:(D.vendors.find(v=>v.id===vid)||{}).name||'', site:locName(site)}; };
     msg=full?'حُفظ الطلب واعتُمد':'أُرسل الطلب. ينتظر موافقة صاحب الصلاحيات.';
   } else if(F.kind==='rec'){
@@ -4790,14 +4850,14 @@ async function saveSup(){
     fn=D=>{ const v=D.vendors.find(x=>x.id===F.id); if(!v) return false; D.pays.push({id:newId('p'), vendor:F.id, date, amount, note, by:S.me, at:now}); ev={k:'sup', a:'pay', vendor:v.name, amount}; };
   } else return;
   S.scSaving=true; $('scYes').disabled=true;
-  try{ const r=await supWrite(fn); if(r){ if(ev) logEvent(ev); toast(msg); closeSc(); render(); } else if(F.kind!=='vendor') toast('تغيّرت البيانات. أعد المحاولة.'); }
+  try{ const r=await supWrite(fn); if(r){ if(pushId) pushEvent('sup_new', pushId); if(ev) logEvent(ev); toast(msg); closeSc(); render(); } else if(F.kind!=='vendor') toast('تغيّرت البيانات. أعد المحاولة.'); }
   catch(e){ toast('لم يُحفظ. حاول مرة أخرى.'); }
   S.scSaving=false; $('scYes').disabled=false;
 }
 async function supDecide(id, ok){
   if(!canManage()) return; const o=supData().orders.find(x=>x.id===id); if(!o) return;
   try{ const r=await supWrite(D=>{ const x=D.orders.find(y=>y.id===id); if(!x || x.status!=='pending') return false; x.status=ok?'approved':'rejected'; x.dBy=S.me; x.dAt=Date.now(); });
-    if(r){ logEvent(supEv(ok?'ok':'no',o)); toast(ok?'اعتُمد الطلب':'رُفض الطلب'); } else toast('تغيّرت البيانات.'); render(); }
+    if(r){ pushEvent('sup_dec', id); logEvent(supEv(ok?'ok':'no',o)); toast(ok?'اعتُمد الطلب':'رُفض الطلب'); } else toast('تغيّرت البيانات.'); render(); }
   catch(e){ toast('لم يُحفظ. حاول مرة أخرى.'); }
 }
 async function supDel(kind, id){
@@ -5028,7 +5088,7 @@ function gpsCheckIn(reason){
     const date=todayStr();
     const rec={uid:S.me, name:(($("who").textContent)||"").trim(), siteId:best.x.id, siteName:best.x.name, date, at:window.__serverTime(), lat, lng, acc, dist:Math.round(best.d)};
     if(reason) rec.reason=reason;
-    try{ await S.db.doc("gps/"+date+"_"+S.me).set(rec); S.rsnDraft=""; S.gpsMe={...rec, at:Date.now()}; S.gpsMineSubbed=false; gpsMineSub(true); S.gpsMsg=""; toast("سُجّل حضورك في «"+best.x.name+"»"); logEvent({k:"gps", site:best.x.name}); }
+    try{ await S.db.doc("gps/"+date+"_"+S.me).set(rec); S.rsnDraft=""; S.gpsMe={...rec, at:Date.now()}; S.gpsMineSubbed=false; gpsMineSub(true); S.gpsMsg=""; toast("سُجّل حضورك في «"+best.x.name+"»"); logEvent({k:"gps", site:best.x.name}); pushAtt(date, (S.gpsMine||[]).filter(r=>r.date!==date).concat([{...rec, at:Date.now()}])); }
     catch(e){ S.gpsMsg="المخزن رفض التسجيل. قد تكون على حافة حد الموقع، أو سُجّل حضورك اليوم من قبل. اقترب من الموقع وحاول."; S.gpsMsgErr=true; }
     S.gpsBusy=false; render();
   }, e=>{ S.gpsBusy=false; S.gpsMsg=geoErr(e); S.gpsMsgErr=true; render(); }, GEO_OPT);
@@ -5157,8 +5217,8 @@ function drvRecord(kind, reason){
     const id = kind==="in" ? date+"_"+S.me : kind==="out" ? date+"_"+S.me+"_out" : date+"_"+S.me+"_a"+Date.now();
     const rec={uid:S.me, name:(($("who").textContent)||"").trim(), siteId:best.x.id, siteName:best.x.name, date, at:window.__serverTime(), lat, lng, acc, dist:Math.round(best.d), drv:true};
     if(kind==="arr") rec.arr=true; if(kind==="out") rec.out=true; if(reason && kind!=="arr") rec.reason=reason;
-    try{ await S.db.doc("gps/"+id).set(rec); if(reason) S.rsnDraft=""; S.gpsMine=(S.gpsMine||[]).concat([{id,...rec, at:Date.now()}]); S.gpsMineSubbed=false; gpsMineSub(true); S.gpsMsg="";
-      toast((kind==="in"?"سُجّل حضورك":kind==="out"?"سُجّل انصرافك":"سُجّل وصولك")+" في «"+best.x.name+"»"); logEvent({k:"drv-"+kind, site:best.x.name}); }
+    try{ await S.db.doc("gps/"+id).set(rec); if(reason) S.rsnDraft=""; const dayL=S.gpsMine=(S.gpsMine||[]).concat([{id,...rec, at:Date.now()}]); S.gpsMineSubbed=false; gpsMineSub(true); S.gpsMsg="";
+      toast((kind==="in"?"سُجّل حضورك":kind==="out"?"سُجّل انصرافك":"سُجّل وصولك")+" في «"+best.x.name+"»"); logEvent({k:"drv-"+kind, site:best.x.name}); if(kind!=="arr") pushAtt(date, dayL, kind==="out"); }
     catch(e){ S.gpsMsg="المخزن رفض التسجيل. قد تكون على حافة حد الموقع، أو سُجّل هذا من قبل."; S.gpsMsgErr=true; }
     S.gpsBusy=false; render();
   }, e=>{ S.gpsBusy=false; S.gpsMsg=geoErr(e); S.gpsMsgErr=true; render(); }, GEO_OPT);
