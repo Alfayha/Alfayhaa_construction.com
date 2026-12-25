@@ -1359,7 +1359,10 @@ async function pushApi(path, body){
   if(!r.ok) throw new Error("push "+r.status); return r.json(); }
 // لا يؤخر العمل ولا يُظهر خطأ: إن فشل الإشعار يبقى الطلب محفوظاً
 function pushEvent(type, id, extra){ try{ pushApi("/event",{type, id, ...(extra?{extra}:{})}).catch(()=>{}); }catch(e){} }
-function pushAtt(date, list, out){ try{ const st=gpsStatus(S.me, date, list); if(!st) return;
+/* من لم يسجّل حضوره: الخادم يفحص كل 5 دقائق. pushSync يحدّث عنده نسخة الأشخاص والأوقات والإجازات (بصلاحية الموظف) ويؤكد حضور صاحب الهاتف نفسه إن ضاع إرساله. */
+function pushSync(force){ if(!S.me || myRole()==="pending" || (!force && Date.now()-(S.pushSyncAt||0)<6e5)) return; S.pushSyncAt=Date.now(); try{ pushApi("/sync", force?{force:true}:{}).catch(()=>{ S.pushSyncAt=0; }); }catch(e){} }
+function pushSyncSoon(){ if(!canManage()) return; clearTimeout(S.pushSyncT); S.pushSyncT=setTimeout(()=>pushSync(true),2500); }
+function pushAtt(date, list, out){ if(!out) pushEvent("att_in", date+"_"+S.me); try{ const st=gpsStatus(S.me, date, list); if(!st) return;
   if(out){ if(st.earlyOut) pushEvent("att_out", date+"_"+S.me+"_out"); return; }
   if(st.kind==="absent_late") pushEvent("att_late", date+"_"+S.me, "absent"); else if(st.lateIn || st.kind==="late" || st.kind==="absent_repeat") pushEvent("att_late", date+"_"+S.me, "late"); }catch(e){} }
 async function pushSub(){
@@ -1388,11 +1391,11 @@ function pushCard(){
   return `<div class="card" id="pushCard"><h2>إشعارات الهاتف</h2>${b}${S.pushMsg?`<p role="status" style="margin-top:8px">${esc(S.pushMsg)}</p>`:""}</div>`; }
 // عند فتح البرنامج: تُزال الإشعارات والعلامة عن الأيقونة، ويُجدَّد الاشتراك مرة في اليوم
 function pushSeen(){ if(document.visibilityState!=="visible" || !("serviceWorker" in navigator)) return; navigator.serviceWorker.getRegistration().then(r=>r && r.getNotifications && r.getNotifications()).then(l=>(l||[]).forEach(n=>n.close())).catch(()=>{}); if(navigator.clearAppBadge) navigator.clearAppBadge().catch(()=>{}); }
-document.addEventListener("visibilitychange", pushSeen);
-function pushStart(){ pushSeen(); let at=0; try{ at=+localStorage.getItem("pushAt")||0; }catch(e){} if(pushIsOn() && Date.now()-at>864e5) pushSub().catch(()=>{}); }
+document.addEventListener("visibilitychange", ()=>{ pushSeen(); if(document.visibilityState==="visible" && S.db && S.roleKnown && S.rolesLoaded) pushSync(); });
+function pushStart(){ pushSeen(); pushSync(); let at=0; try{ at=+localStorage.getItem("pushAt")||0; }catch(e){} if(pushIsOn() && Date.now()-at>864e5) pushSub().catch(()=>{}); }
 // الضغط على الإشعار يفتح قسمه
-S.pushGo=(()=>{ try{ const u=new URL(location.href), g=u.searchParams.get("go"); if(!g) return null; u.searchParams.delete("go"); history.replaceState(null,"",u.pathname+u.search+u.hash); return /^(sup|leave|equip|moves|att|notif)$/.test(g)?g:null; }catch(e){ return null; } })();
-if("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e=>{ const g=e.data&&e.data.go; if(/^(sup|leave|equip|moves|att|notif)$/.test(g||"")){ S.pushGo=g; render(); } });
+S.pushGo=(()=>{ try{ const u=new URL(location.href), g=u.searchParams.get("go"); if(!g) return null; u.searchParams.delete("go"); history.replaceState(null,"",u.pathname+u.search+u.hash); return /^(home|sup|leave|equip|moves|att|notif)$/.test(g)?g:null; }catch(e){ return null; } })();
+if("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e=>{ const g=e.data&&e.data.go; if(/^(home|sup|leave|equip|moves|att|notif)$/.test(g||"")){ S.pushGo=g; render(); } });
 function isInstalled(){ return (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone===true; }
 async function doInstall(){
   if(installEvt){ installEvt.prompt(); try{ await installEvt.userChoice; }catch(e){} installEvt=null; return; }
@@ -2877,7 +2880,7 @@ function renderPeople(m){
 }
 
 /* ---------- activity log: box/<person>/days/<date> = {events:[...]}, one document per person per day ---------- */
-function logEvent(ev){
+function logEvent(ev){ if(ev && !["open","gps","visit","backup"].includes(ev.k)) pushSyncSoon();
   if(!S.db || !S.me) return;
   S.logChain = S.logChain.then(async()=>{
     const date=todayStr(); const ref=S.db.doc("box/"+S.me+"/days/"+date);
@@ -5314,7 +5317,7 @@ async function gpsExcuse(uid, name, on){
     const sn=await ref.get();
     if(sn.exists){ const d=sn.data(); if(d.noCheckin && !on) await ref.delete(); else await ref.set({excused:on, excusedAt:Date.now()},{merge:true}); }
     else if(on) await ref.set({uid, name, date, noCheckin:true, excused:true, siteName:"", excusedAt:Date.now()});
-    logEvent({k:"gpsExcuse", name, date, on}); toast(on?"اعتُمد العذر":"أُلغي العذر");
+    if(on) pushEvent("att_in", id); logEvent({k:"gpsExcuse", name, date, on}); toast(on?"اعتُمد العذر":"أُلغي العذر");
   }catch(e){ toast("لم يُحفظ. حاول مرة أخرى."); }
 }
 function hoursSection(){
