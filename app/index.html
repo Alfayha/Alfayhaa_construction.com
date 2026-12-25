@@ -1365,19 +1365,25 @@ function pushSyncSoon(){ if(!canManage()) return; clearTimeout(S.pushSyncT); S.p
 function pushAtt(date, list, out){ if(!out) pushEvent("att_in", date+"_"+S.me); try{ const st=gpsStatus(S.me, date, list); if(!st) return;
   if(out){ if(st.earlyOut) pushEvent("att_out", date+"_"+S.me+"_out"); return; }
   if(st.kind==="absent_late") pushEvent("att_late", date+"_"+S.me, "absent"); else if(st.lateIn || st.kind==="late" || st.kind==="absent_repeat") pushEvent("att_late", date+"_"+S.me, "late"); }catch(e){} }
+// كل خطوة لها وقت أقصى ورمز، حتى لا يتجمد الزر ويُعرف أين توقف
+const pushStep=(code, ms, p)=>{ let t; return Promise.race([p, new Promise((_,j)=>{ t=setTimeout(()=>j(new Error("timeout")),ms); })]).catch(e=>{ e.step=e.step||code; throw e; }).finally(()=>clearTimeout(t)); };
 async function pushSub(){
-  const reg=await Promise.race([navigator.serviceWorker.ready, new Promise((_,j)=>setTimeout(()=>j(new Error("sw")),8000))]);
-  const {key}=await (await fetch(PUSH_URL+"/key")).json(); const raw=Uint8Array.from(atob(key.replace(/-/g,"+").replace(/_/g,"/")), c=>c.charCodeAt(0));
-  let sub=await reg.pushManager.getSubscription();
+  navigator.serviceWorker.getRegistration().then(x=>x || navigator.serviceWorker.register("sw.js")).catch(()=>{});
+  const reg=await pushStep("ب",12000,navigator.serviceWorker.ready);
+  const {key}=await pushStep("ج",12000,fetch(PUSH_URL+"/key").then(x=>x.json())); const raw=Uint8Array.from(atob(key.replace(/-/g,"+").replace(/_/g,"/")), c=>c.charCodeAt(0));
+  let sub=await pushStep("د",10000,reg.pushManager.getSubscription());
   if(sub){ const k=new Uint8Array(sub.options.applicationServerKey||[]); if(k.length!==raw.length || k.some((b,i)=>b!==raw[i])){ await sub.unsubscribe(); sub=null; } }
-  if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:raw});
-  await pushApi("/sub",{sub:sub.toJSON()}); try{ localStorage.setItem("pushUid", S.me); localStorage.setItem("pushAt", String(Date.now())); }catch(e){} }
+  if(!sub) sub=await pushStep("د",30000,reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:raw}));
+  await pushStep("هـ",15000,pushApi("/sub",{sub:sub.toJSON()})); try{ localStorage.setItem("pushUid", S.me); localStorage.setItem("pushAt", String(Date.now())); }catch(e){} }
 async function pushOn(){
   if(S.pushBusy) return; S.pushBusy=true; S.pushMsg=""; render();
-  try{ const p=await Notification.requestPermission();
+  try{ const p=Notification.permission==="granted" ? "granted" : await pushStep("أ",40000,Notification.requestPermission());
     if(p!=="granted") S.pushMsg= p==="denied" ? "" : "لم تسمح بالإشعارات بعد. اضغط الزر مرة أخرى واختر «السماح».";
-    else { await pushSub(); const r=await pushApi("/test"); S.pushMsg= r.sent ? "✓ فُعّلت، وأُرسل إشعار تجربة." : "فُعّلت، لكن إشعار التجربة لم يُرسل. اضغط «إيقاف» ثم فعّلها من جديد."; }
-  }catch(e){ S.pushMsg="تعذّر التفعيل. تأكد من الإنترنت وحاول مرة أخرى."; }
+    else { await pushSub(); const r=await pushStep("و",15000,pushApi("/test")); S.pushMsg= r.sent ? "✓ فُعّلت، وأُرسل إشعار تجربة." : "فُعّلت، لكن إشعار التجربة لم يُرسل. اضغط «إيقاف» ثم فعّلها من جديد."; }
+  }catch(e){ const c=(e&&e.step)||"؟", why=e&&e.message==="timeout"?"":" · "+String((e&&(e.name+" "+e.message))||"").slice(0,90);
+    S.pushMsg= c==="أ" ? "لم يصل جواب «السماح» من الهاتف. افتح إعدادات الهاتف ← التطبيقات ← الفيحاء ← الإشعارات ← فعّلها، ثم أغلق البرنامج وافتحه واضغط الزر مرة أخرى. (أ)"
+      : c==="د" ? `خدمة إشعارات Google على هذا الهاتف لم تستجب. جرّب بيانات الهاتف بدل الواي فاي، ثم اضغط الزر مرة أخرى. (د${why})`
+      : `تعذّر التفعيل. تأكد من الإنترنت واضغط الزر مرة أخرى. (${c}${why})`; }
   S.pushBusy=false; render(); }
 window.__pushOff=async()=>{ if(!pushUid()) return; const reg=await navigator.serviceWorker.getRegistration(); const sub=reg && await reg.pushManager.getSubscription();
   try{ localStorage.removeItem("pushUid"); }catch(e){} if(sub){ try{ await pushApi("/unsub",{endpoint:sub.endpoint}); }catch(e){} await sub.unsubscribe(); } };
