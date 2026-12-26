@@ -3474,6 +3474,16 @@ const DEFAULT_STAGES = [
   ["البلاستر",7],["العزل المائي والحراري للسطح",3],["السيراميك والرخام",10],["الدهانات",7],
   ["الأبواب والنوافذ والألمنيوم",5],["الأعمال الخارجية والسور والتسليم",5]
 ];
+/* new projects start from this list (the old DEFAULT_STAGES stay for projects already saved without stages) */
+const NEW_STAGES = [
+  ["الحفر والردم",4],
+  ["الأساسات وما تحت الأرض",12],["الهيكل الخرساني العلوي",22],["أعمال الطابوق",6],
+  ["أعمال البلاستر",6],["سيراميك الحمامات",3],["بلاط الأرضيات (مع الدرج الداخلي والخارجي)",6],
+  ["بلاط السطح مع العزل",3],["الأصباغ الداخلية",4],["الأصباغ الخارجية",2],
+  ["أعمال النجارة والأبواب الخشبية",4],["أعمال الألمنيوم",5],["الأعمال الكهربائية",6],
+  ["الأعمال الصحية",5],["السور والبوابات",4],["الأعمال الخارجية",2],
+  ["أعمال التكييف",5],["التنظيف والتسوية والتسليم",1]
+];
 const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
 function siteList(){ return (S.sites && Array.isArray(S.sites.list)) ? S.sites.list.filter(s=>s && s.id && s.name) : []; }
 function siteById(id){ return siteList().find(s=>s.id===id); }
@@ -3683,7 +3693,7 @@ function renderSetup(m){
   if(S.setupSel){
     const isNew=S.setupSel==="new"; const s=isNew?{name:"",start:"",end:"",stages:null,project:true}:siteById(S.setupSel);
     if(!s){ S.setupSel=null; return renderSetup(m); }
-    const lines=(s.stages&&s.stages.length?s.stages:DEFAULT_STAGES.map(([n,w])=>({name:n,weight:w}))).map(x=>`${x.name} | ${x.weight}`).join("\n");
+    const lines=(s.stages&&s.stages.length?s.stages:(isNew?NEW_STAGES:DEFAULT_STAGES).map(([n,w])=>({name:n,weight:w}))).map(x=>`${x.name} | ${x.weight}`).join("\n");
     m.innerHTML=`<div class="row-tools"><button type="button" class="chipbtn" id="backSetup">‹ رجوع</button></div>
     <div class="card"><h2>${isNew?"موقع جديد":"تعديل الموقع"}</h2>
       <label class="f">اسم الموقع<input id="snameIn" value="${esc(s.name)}" data-raw></label>
