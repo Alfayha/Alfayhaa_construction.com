@@ -1798,26 +1798,25 @@ function visitorsMonthCard(mon){
 }
 // صاحب الشركة: مزامنة صامتة مرة في الجلسة لما تحتاجه القواعد في الخادم
 /* تحويل المشاريع القديمة إلى مراحل NEW_STAGES (طلب صاحب الشركة 26-12-2026): مرة واحدة من حساب صاحب الشركة، والعلامة ونسخة المراحل القديمة في config/stages.
-   لا يُلمس مشروع فيه نسبة أكبر من صفر، ولا «الطي المعلا» إن كانت مراحله حسب جدول الدفعات. */
-const STG_KEEP="sitemxqhzfefd7k1";
+   لا يُلمس مشروع فيه نسبة أكبر من صفر. v:1 ترك «الطي المعلا»، وv:2 يحوّله وحده (بطلب صاحب الشركة). */
+const STG_V2="sitemxqhzfefd7k1";
 const STG_MAP={"أعمال الحفر والردم":"الحفر والردم","القواعد والميدات والأعمدة الأرضية":"الأساسات وما تحت الأرض","العزل وصبة الأرضية":"الأساسات وما تحت الأرض","الهيكل الخرساني (أعمدة وسقوف ودرج)":"الهيكل الخرساني العلوي","البلاستر":"أعمال البلاستر","العزل المائي والحراري للسطح":"بلاط السطح مع العزل"};
 async function stagesMigrate(){
   if(!S.isOwner || !S.db) return;
   try{
     const rM=S.db.doc("config/stages"), rS=S.db.doc("team/sites"), rP=S.db.doc("team/progress"), rK=S.db.doc("acct/subc");
-    const m0=await rM.get(); if(m0.exists && m0.data().v>=1) return;
+    const m0=await rM.get(); if(m0.exists && m0.data().v>=2) return;
     const res=await rM.firestore.runTransaction(async t=>{
       const m=await t.get(rM), sn=await t.get(rS), pn=await t.get(rP), kn=await t.get(rK);
-      if((m.exists && m.data().v>=1) || !sn.exists) return null;
+      const mp=m.exists?m.data():{}; if(mp.v>=2 || !sn.exists) return null;
       const A=x=>Array.isArray(x)?x:[]; const d=sn.data(), pg=(pn.exists&&pn.data().sites)||{}, kd=kn.exists?kn.data():{};
       const now=Date.now(), done=[], skip=[], bak=[], ids={}, links=[];
       const list=A(d.list).map(x=>{
-        if(!x || !x.id || x.project===false) return x;
+        if(!x || !x.id || x.project===false || (mp.v>=1 && x.id!==STG_V2)) return x;
         const old=stagesOf(x), names=NEW_STAGES.map(r=>r[0]);
         if(old.length===names.length && old.every((o,i)=>o.name===names[i])) return x;
         const has=Object.values((pg[x.id]&&pg[x.id].stages)||{}).some(v=>v&&+v.pct>0);
         if(has){ skip.push({name:x.name, why:"pct"}); return x; }
-        if(x.id===STG_KEEP && A(x.stages).length && (old.length!==DEFAULT_STAGES.length || old.some((o,i)=>o.name!==DEFAULT_STAGES[i][0]))){ skip.push({name:x.name, why:"pay"}); return x; }
         const st=NEW_STAGES.map(([n,w],i)=>({id:"n"+(i+1), name:n, weight:w}));
         bak.push({id:x.id, name:x.name, stages:x.stages||null}); done.push(x.name); ids[x.id]={old, st};
         return {...x, stages:st};
@@ -1825,13 +1824,13 @@ async function stagesMigrate(){
       let lost=0; const ks=A(kd.contracts).map(k=>{ const c=k&&k.stage&&ids[k.site]; if(!c) return k; const o=c.old.find(y=>y.id===k.stage); const nn=o&&(STG_MAP[o.name]||o.name); const n=nn&&c.st.find(y=>y.name===nn); links.push({id:k.id, stage:k.stage}); if(!n) lost++; return {...k, stage:n?n.id:""}; });
       if(done.length) t.set(rS, {...d, list});
       if(links.length) t.set(rK, {...kd, contracts:ks, updatedAt:now});
-      t.set(rM, {v:1, at:now, bak, links, skip});
+      t.set(rM, {v:2, at:now, bak:A(mp.bak).concat(bak), links:A(mp.links).concat(links), skip:A(mp.skip).filter(x=>x.why==="pct").concat(skip)});
       return {done, skip, lost};
     });
     if(!res || (!res.done.length && !res.skip.length)) return;
     for(const n of res.done) logEvent({k:"site", action:"edit", site:n});
     const nm=w=>res.skip.filter(x=>x.why===w).map(x=>x.name).join("، ");
-    askDlg(`تم تحويل ${res.done.length} من المشاريع إلى المراحل الجديدة\n`+[nm("pct")&&"لم تتحوّل لأن فيها نسب إنجاز مسجّلة: "+nm("pct"), nm("pay")&&"بقي حسب جدول الدفعات: "+nm("pay"), res.lost&&"عقود مقاولين تحتاج اختيار المرحلة من جديد: "+res.lost].filter(Boolean).join("\n"), {kind:"ok", yes:"حسناً", no:"إغلاق"});
+    askDlg((res.done.length===1?`تم تحويل «${res.done[0]}» إلى المراحل الجديدة\n`:`تم تحويل ${res.done.length} من المشاريع إلى المراحل الجديدة\n`)+[nm("pct")&&"لم تتحوّل لأن فيها نسب إنجاز مسجّلة: "+nm("pct"), res.lost&&"عقود مقاولين تحتاج اختيار المرحلة من جديد: "+res.lost].filter(Boolean).join("\n"), {kind:"ok", yes:"حسناً", no:"إغلاق"});
   }catch(e){ /* يُعاد عند الفتح التالي */ }
 }
 async function ownerSync(){
