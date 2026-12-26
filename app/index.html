@@ -1260,6 +1260,7 @@ document.addEventListener("click", ev=>{
 const NOTIF_TYPES=[
   {k:"att", t:"المتأخرون والغائبون اليوم"},
   {k:"sup", t:"طلبات المواد"},
+  {k:"count", t:"الجرد الذي أرسله المهندسون"},
   {k:"eqpend", t:"المعدات بانتظار الموافقة والجرد"},
   {k:"docs", t:"الإقامات وبطاقات العمل والجوازات"},
   {k:"eqexp", t:"تسجيل وتأمين السيارات والمعدات"},
@@ -1281,6 +1282,8 @@ function notifList(){ const h=new Set(notifHidList()); return notifAll().filter(
 function notifAll(){
   if(!S.roleKnown || myRole()==="pending") return [];
   const out=[]; const t=todayStr(); const add=(k,lvl,text,go)=>out.push({k,lvl,text,go});
+  /* جرد أرسله غيري ولم يُعتمد بعد: يبقى حتى اعتماد الجرد أو إخفائه، وإعادة الإرسال تظهر من جديد (الوقت في النص) */
+  const cn=canManage() && stOpen(); if(cn) for(const [k,st] of Object.entries(cn.sites||{}).sort((a,b)=>(b[1].at||0)-(a[1].at||0))) if(st.sent && st.by!==S.me) add("count",1,`📋 ${personName(st.by)} أرسل جرد «${locName(k)}» · ${fmtDT(st.at)}`,"stock");
   if(canManage()){
     const H=hoursCfg(); const m=t.slice(0,7); gpsEnsureMonth(m);
     if(H && S.gpsMonthLoaded[m]) for(const x of linkedEngineers()){ if(!activeOn(x.wid,t) || onLeave(x.wid,t)) continue; const st=gpsStatus(x.uid,t,S.gpsMonth[m]||[]); if(!st || st.kind==="ok" || st.kind==="excused") continue;
@@ -1316,6 +1319,7 @@ function notifGo(go){
   else if(go==="docs"){ S.tab="settings"; render(); setTimeout(()=>{ const c=$("docsCard"); if(c) c.scrollIntoView({behavior:"smooth"}); },50); return; }
   else if(go==="clients"){ S.tab="acct"; acPickSet("all"); S.acView="proj"; }
   else if(go.startsWith("vat:")){ const [,co,per]=go.split(":"); S.tab="acct"; acPickSet(co); S.acView="vat"; S.vatPer=per; }
+  else if(go==="stock"){ if(canManage()){ S.tab="equip"; S.eqView="stock"; S.stSite=null; S.stDraft=null; } else S.tab="moves"; }
   else if(go==="equip"){ S.tab="equip"; S.eqSel=null; }
   else S.tab=go;
   render(); window.scrollTo(0,0);
@@ -1336,7 +1340,7 @@ function notifAllowed(k){
   if(k==="backup") return S.isOwner; if(k==="leave") return lrqCanRequest(); return canManage();
 }
 function notifHomeCard(){
-  const l=notifList().filter(i=>["att","lic","rent","clients","backup","leave"].includes(i.k) && notifOn(i.k)); if(!l.length || S.notifHomeHidden) return "";
+  const l=notifList().filter(i=>["count","att","lic","rent","clients","backup","leave"].includes(i.k) && notifOn(i.k)); if(!l.length || S.notifHomeHidden) return "";
   const bad=l.some(i=>i.lvl===2);
   return `<div class="card" role="status" style="border-color:${bad?"var(--s3)":"var(--s4)"}"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="color:${bad?"var(--s3)":"var(--s4)"}">🔔 تنبيهات (${l.length})</b><button type="button" class="btn" data-tab="notif" style="padding:4px 12px">الكل</button></div>
   <div class="list" style="margin-top:6px">${l.slice(0,5).map(i=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:14px;color:${i.lvl===2?"var(--s3)":"var(--ink)"}">${raw(i.text)}</span><span style="display:flex;gap:2px;flex-shrink:0"><button type="button" class="ic" data-ngo="${esc(i.go)}" aria-label="فتح">›</button><button type="button" class="ic" data-nhide="${esc(notifKey(i))}" aria-label="إخفاء">✕</button></span></div>`).join("")}${l.length>5?`<div class="muted">و${l.length-5} أخرى…</div>`:""}</div></div>`;
@@ -1426,8 +1430,8 @@ async function pushBack(){
   if(!want || S.pushBusy) return; S.pushBusy=true; if(S.tab==="notif") render();
   try{ await pushSub(); }catch(e){} S.pushBusy=false; if(S.tab==="notif") render(); }
 // الضغط على الإشعار يفتح قسمه
-S.pushGo=(()=>{ try{ const u=new URL(location.href), g=u.searchParams.get("go"); if(!g) return null; u.searchParams.delete("go"); history.replaceState(null,"",u.pathname+u.search+u.hash); return /^(home|sup|leave|equip|moves|att|notif)$/.test(g)?g:null; }catch(e){ return null; } })();
-if("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e=>{ const g=e.data&&e.data.go; if(/^(home|sup|leave|equip|moves|att|notif)$/.test(g||"")){ S.pushGo=g; render(); } });
+S.pushGo=(()=>{ try{ const u=new URL(location.href), g=u.searchParams.get("go"); if(!g) return null; u.searchParams.delete("go"); history.replaceState(null,"",u.pathname+u.search+u.hash); return /^(home|sup|leave|equip|stock|moves|att|notif)$/.test(g)?g:null; }catch(e){ return null; } })();
+if("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e=>{ const g=e.data&&e.data.go; if(/^(home|sup|leave|equip|stock|moves|att|notif)$/.test(g||"")){ S.pushGo=g; render(); } });
 function isInstalled(){ return (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone===true; }
 async function doInstall(){
   if(installEvt){ installEvt.prompt(); try{ await installEvt.userChoice; }catch(e){} installEvt=null; return; }
@@ -4666,9 +4670,9 @@ async function stSave(send){
     split[id]=cntSplit(f); rows[id]=spTotal(split[id]); const c=CONDS.filter(c=>split[id][c]>0); cond[id]=c.length===1?c[0]:"good"; }
   if(send && !Object.keys(rows).length && !dr.added.length){ toast("اكتب العدد الفعلي لمعدة واحدة على الأقل."); return; }
   try{
-    const ok=await stWrite(D=>{ const c=D.counts.find(x=>x.id===op.id && x.status==="open"); if(!c) return false; c.sites=c.sites||{}; c.sites[k]={by:S.me, at:Date.now(), sent:!!send, rows, cond, split, added:dr.added}; });
+    const now=Date.now(); const ok=await stWrite(D=>{ const c=D.counts.find(x=>x.id===op.id && x.status==="open"); if(!c) return false; c.sites=c.sites||{}; c.sites[k]={by:S.me, at:now, sent:!!send, rows, cond, split, added:dr.added}; });
     if(!ok){ toast("أُغلق هذا الجرد."); S.stSite=null; S.stDraft=null; render(); return; }
-    if(send) logEvent({k:"equip", a:"count", name:op.name, to:locName(k)});
+    if(send){ pushEvent("st_sent", op.id+"-"+k+"-"+now); logEvent({k:"equip", a:"count", name:op.name, to:locName(k)}); }
     toast(send?"أُرسل الجرد":"حُفظت المسودة"); if(send){ S.stSite=null; S.stDraft=null; } render();
   }catch(e){ toast("لم يُحفظ. حاول مرة أخرى."); }
 }
