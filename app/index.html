@@ -339,6 +339,7 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
 #askDlg[hidden]{display:none}
 #askDlg .ask{width:100%;max-width:420px;max-height:90vh;overflow:auto;background:var(--surface,#fff);color:var(--ink,#222);border-radius:14px;border-top:5px solid var(--accent);padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
 #askDlg b{display:block;font-size:19px;line-height:1.6} #askDlg p{font-size:16px;line-height:1.7;margin:8px 0 0;white-space:pre-line} #askDlg p:empty{display:none}
+#askDlg input{width:100%;box-sizing:border-box;margin-top:12px;min-height:48px;padding:8px 12px;font:inherit;font-size:17px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface,#fff);color:inherit} #askDlg input[hidden]{display:none} #askDlg input:focus{outline:2px solid var(--accent)} #askDlg input.bad{border-color:#C62828;outline-color:#C62828}
 #askDlg .ask-b{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
 #askDlg button{flex:1 1 140px;min-height:48px;padding:8px 12px;border-radius:12px;font:inherit;font-size:16px;font-weight:700;cursor:pointer;border:1.5px solid var(--accent);background:transparent;color:var(--accent)}
 #askDlg button.main{background:var(--accent);color:var(--accent-ink,#fff)} #askDlg button.red{background:#C62828;border-color:#C62828;color:#fff}
@@ -1487,17 +1488,22 @@ function vchDirty(){
 let askEnd=null;
 function askDlg(text, o){
   o=o||{}; if(askEnd) askEnd(false);
-  let d=$("askDlg"); if(!d){ d=document.createElement("div"); d.id="askDlg"; d.hidden=true; d.innerHTML='<div class="ask" role="alertdialog" aria-modal="true" aria-labelledby="askT" aria-describedby="askP"><b id="askT"></b><p id="askP"></p><div class="ask-b"><button type="button" id="askNo"></button><button type="button" id="askYes"></button></div></div>'; document.body.appendChild(d); }
+  let d=$("askDlg"); if(!d){ d=document.createElement("div"); d.id="askDlg"; d.hidden=true; d.innerHTML='<div class="ask" role="alertdialog" aria-modal="true" aria-labelledby="askT" aria-describedby="askP"><b id="askT"></b><p id="askP"></p><input type="text" id="askIn" maxlength="80" autocomplete="off" aria-labelledby="askT" hidden><div class="ask-b"><button type="button" id="askNo"></button><button type="button" id="askYes"></button></div></div>'; document.body.appendChild(d); }
   const i=text.indexOf("\n"), kind=o.kind||"leave", y=$("askYes"), n=$("askNo"); $("askT").textContent=i<0?text:text.slice(0,i); $("askP").textContent=i<0?"":text.slice(i+1).trim();
   y.textContent=o.yes||"نعم"; n.textContent=o.no||"لا"; y.className=kind==="del"?"red":kind==="ok"?"main":""; n.className=kind==="leave"?"main":"";
-  const prev=document.activeElement; d.hidden=false; (kind==="ok"?y:n).focus();
+  const inp=$("askIn"), txt=o.input!=null; inp.hidden=!txt; inp.value=txt?o.input:""; inp.classList.remove("bad");
+  const prev=document.activeElement; d.hidden=false; if(txt){ inp.focus(); inp.select(); } else (kind==="ok"?y:n).focus();
   return new Promise(res=>{ askEnd=v=>{ askEnd=null; d.hidden=true; if(prev && prev.focus && document.body.contains(prev)) prev.focus({preventScroll:true}); res(v); }; });
 }
-window.addEventListener("click", ev=>{ if(!askEnd) return; const t=ev.target; if(!t.closest || !t.closest("#askDlg")) return; ev.preventDefault(); ev.stopImmediatePropagation(); if(t.id==="askYes") askEnd(true); else if(t.id==="askNo") askEnd(false); }, true);
+window.addEventListener("click", ev=>{ if(!askEnd) return; const t=ev.target; if(!t.closest || !t.closest("#askDlg")) return; ev.preventDefault(); ev.stopImmediatePropagation(); if(t.id==="askYes") askYesGo(); else if(t.id==="askNo") askEnd(false); }, true);
 window.addEventListener("keydown", ev=>{
   if(!askEnd) return; const a=document.activeElement, inn=a===$("askYes")||a===$("askNo"); ev.stopImmediatePropagation();
-  if(ev.key==="Escape"){ ev.preventDefault(); askEnd(false); } else if(ev.key==="Tab" || /^Arrow/.test(ev.key)){ ev.preventDefault(); (a===$("askYes")?$("askNo"):$("askYes")).focus(); } else if(!inn || ev.repeat || !(ev.key==="Enter"||ev.key===" ")) ev.preventDefault();
+  if(a===$("askIn")){ if(ev.isComposing) return; if(ev.key==="Enter"){ ev.preventDefault(); if(!ev.repeat) askYesGo(); return; } if(ev.key==="Tab"){ ev.preventDefault(); $("askYes").focus(); return; } if(ev.key!=="Escape"){ if((ev.ctrlKey||ev.metaKey) && /^[sSس]$/.test(ev.key)) ev.preventDefault(); return; } }
+  if(ev.key==="Escape"){ ev.preventDefault(); askEnd(false); } else if(ev.key==="Tab" || /^Arrow/.test(ev.key)){ ev.preventDefault(); (a===$("askYes")?$("askNo"):(a===$("askNo") && ev.key==="Tab" && !$("askIn").hidden)?$("askIn"):$("askYes")).focus(); } else if(!inn || ev.repeat || !(ev.key==="Enter"||ev.key===" ")) ev.preventDefault();
 }, true);
+/* خانة كتابة اسم بدل prompt المتصفح: الاسم المكتوب، أو "" عند الإلغاء. الحفظ والخانة فارغة لا يغلق النافذة. */
+async function askText(title, value){ return await askDlg(title, {kind:"ok", input:value||"", yes:"حفظ", no:"إلغاء"}) ? $("askIn").value.trim() : ""; }
+function askYesGo(){ const i=$("askIn"); if(!i.hidden && !i.value.trim()){ i.classList.add("bad"); i.focus(); return; } askEnd(true); }
 /* ترك الخانة أولاً، حتى لا يكتب المتصفح قيمتها في السند التالي بعد إعادة الرسم */
 function vchLeaveOk(){ const a=document.activeElement; if(a && a.blur && a.closest && a.closest("#vForm")) a.blur(); return vchDirty() ? askDlg("لم تحفظ السند\nإذا خرجت الآن سيضيع ما كتبته. هل تريد الخروج بدون حفظ؟", {yes:"نعم، اخرج بدون حفظ", no:"لا، ابقَ في السند"}) : Promise.resolve(true); }
 /* كل خيار يُخرج من السند يسأل أولاً (طلب صاحب الشركة 26-12-2026)؛ أسهم التنقل ورقم السند داخل vNavGo، و«✕ الرئيسية» والرجوع داخل goHome */
@@ -2021,7 +2027,7 @@ function accOptions(co, root, sel){
 }
 /* حساب جديد من السند: يُحفظ برقمه تحت مجموعته (g) */
 async function accNewFrom(co, g, l){
-  const nm=(prompt("اسم الحساب الجديد في «"+(accById(co,g)||{}).name+"»:")||"").trim();
+  const nm=await askText("اسم الحساب الجديد في «"+(accById(co,g)||{}).name+"»");
   if(!nm){ l.acc=""; render(); return; }
   const ex=accLeaves(co,g).find(a=>a.name===nm); if(ex){ l.acc=ex.id; render(); return; }
   const id=newId("a"); const no=accNextNo(co,g);
@@ -2048,16 +2054,16 @@ async function chartMut(co, fn){ return acctMutate(D=>{ const all={...(D.chart||
 async function chartClick(t){
   const co=entryCo();
   if(/^chCo_/.test(t.id||"")){ S.acCo=t.dataset.co; render(); return; }
-  if(t.dataset.chadd){ const g=t.dataset.chadd; const nm=(prompt("اسم الحساب الجديد في «"+accById(co,g).name+"»:")||"").trim(); if(!nm) return;
+  if(t.dataset.chadd){ const g=t.dataset.chadd; const nm=await askText("اسم الحساب الجديد في «"+accById(co,g).name+"»"); if(!nm) return;
     if(accLeaves(co,g).some(a=>a.name===nm)){ toast("هذا الاسم موجود."); return; }
     const no=accNextNo(co,g); if(await chartMut(co, ch=>{ ch.accts.push({id:newId("a"), name:nm, parent:g, no}); })) toast("أُضيف "+no+" · "+nm); return; }
-  if(t.dataset.chren){ const id=t.dataset.chren; const a=accById(co,id); const nm=(prompt("الاسم الجديد:", a.name)||"").trim(); if(!nm || nm===a.name) return;
+  if(t.dataset.chren){ const id=t.dataset.chren; const a=accById(co,id); const nm=await askText("الاسم الجديد", a.name); if(!nm || nm===a.name) return;
     if(await chartMut(co, ch=>{ ch.accts=ch.accts.map(x=>x.id===id?{...x, name:nm}:x); })) toast("حُفظ"); return; }
   if(t.dataset.chdel){ const id=t.dataset.chdel; const a=accById(co,id); if(!await askDlg("حذف الحساب «"+a.name+"»؟", {kind:"del", yes:"نعم، احذف"})) return;
     if(await chartMut(co, ch=>{ ch.accts=ch.accts.filter(x=>x.id!==id); })) toast("حُذف"); return; }
-  if(t.id==="ccAdd"){ const nm=(prompt("اسم مركز الكلفة الجديد:")||"").trim(); if(!nm) return; if(chartOf(co).ccs.some(c=>c.name===nm)){ toast("هذا الاسم موجود."); return; }
+  if(t.id==="ccAdd"){ const nm=await askText("اسم مركز الكلفة الجديد"); if(!nm) return; if(chartOf(co).ccs.some(c=>c.name===nm)){ toast("هذا الاسم موجود."); return; }
     if(await chartMut(co, ch=>{ ch.ccs.push({id:newId("k"), name:nm}); })) toast("أُضيف «"+nm+"»"); return; }
-  if(t.dataset.ccren){ const id=t.dataset.ccren; const c=chartOf(co).ccs.find(x=>x.id===id); const nm=(prompt("الاسم الجديد:", c.name)||"").trim(); if(!nm || nm===c.name) return;
+  if(t.dataset.ccren){ const id=t.dataset.ccren; const c=chartOf(co).ccs.find(x=>x.id===id); const nm=await askText("الاسم الجديد", c.name); if(!nm || nm===c.name) return;
     if(await chartMut(co, ch=>{ ch.ccs=ch.ccs.map(x=>x.id===id?{...x, name:nm}:x); })) toast("حُفظ"); return; }
   if(t.dataset.ccdel){ const id=t.dataset.ccdel; const c=chartOf(co).ccs.find(x=>x.id===id); if(!await askDlg("حذف مركز الكلفة «"+c.name+"»؟", {kind:"del", yes:"نعم، احذف"})) return;
     if(await chartMut(co, ch=>{ ch.ccs=ch.ccs.filter(x=>x.id!==id); })) toast("حُذف"); return; }
