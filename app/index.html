@@ -2135,7 +2135,7 @@ function voucherForm(co, kind){
     <label class="f" style="min-width:190px">${kind==="pv"?"من صندوق":"إلى صندوق"}<select id="vBox">${D.box?"":'<option value="" selected>اختر…</option>'}${BOXES.map(([k,t])=>`<option value="${k}" ${D.box===k?"selected":""}>${t}</option>`).join("")}</select></label>
     <label class="f" style="flex:2;min-width:200px">وصف عام (اختياري)<input type="text" id="vHNote" value="${esc(D.note||"")}" placeholder="${kind==="pv"?"مثلاً: فواتير بترول الأسبوع":"مثلاً: شيك رقم…"}"></label></div>
   ${D.lines.map((l,i)=>vLineHtml(co,kind,l,i,D.lines.length,pl,vOn)).join("")}
-  <div class="row-tools" style="margin-top:8px"><button type="button" class="btn" id="acVAdd">+ سطر</button>${kind==="pv"&&!ed&&!D.lines.some(l=>l.t==="wage"||l.t==="sal")?'<button type="button" class="btn" id="acVWage">💰 سند رواتب (WPS)</button>':""}</div>
+  <div class="row-tools" style="margin-top:8px"><button type="button" class="btn" id="acVAdd">+ سطر</button></div>
   <div id="vTot" style="margin:8px 0">${vTotHtml(D)}</div>
   <div class="row-tools"><button type="button" class="btn solid" id="${kind==="pv"?"acSavePv":"acSaveRv"}">${ed?"حفظ التعديل":"حفظ السند"}</button></div></div>`;
 }
@@ -2897,7 +2897,6 @@ async function acctClick(t){
   if(/^acView_/.test(t.id)){ S.acView=t.id.slice(7); S.clSel=null; S.ptSel=null; render(); return true; }
   if(t.id==="acEnt_pv"||t.id==="acEnt_rv"){ S.acEntry=t.id.slice(6); S.acEdit=null; S.vD=null; S.vView=null; render(); return true; }
   if(t.id==="acVAdd"){ const D=S.vD; if(D){ D.lines.push(vNewLine(D.kind)); render(); } return true; }
-  if(t.id==="acVWage"){ const D=S.vD; if(!D || D.kind!=="pv") return true; const keep=D.lines.filter(l=>+l.amount>0||l.acc||l.vendor||l.kid||l.payee); const mk=k=>({...vNewLine("pv"), t:k, mon:wageMonDef(D.date)}); D.lines=keep.concat([mk("wage"),mk("sal")]); if(!keep.length) D.box="bank"; render(); return true; }
   if(/^acVLDel_/.test(t.id)){ const D=S.vD; const i=+t.dataset.i; if(D && D.lines[i] && D.lines.length>1){ const l=D.lines[i]; if((+l.amount>0) && !confirm("حذف السطر "+(i+1)+"؟")) return true; D.lines.splice(i,1); render(); } return true; }
   if(/^acVdel_/.test(t.id)){ await delVoucher(t.dataset.vid); return true; }
   if(/^acBx_/.test(t.id)){ S.bx={...(S.bx||{}), box:t.id.slice(5)}; render(); return true; }
