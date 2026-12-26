@@ -81,6 +81,9 @@ body.is-home header{display:none}
 header #langBtn,#fbOut,#fbPw{display:none!important}
 .menuBtn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
 .menuBtn svg{width:24px;height:24px}
+.hdr-row{display:flex;gap:8px;align-items:center}
+.homeX{height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);display:flex;align-items:center;gap:6px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap}
+.homeX[hidden]{display:none} .homeX i{font-style:normal;color:var(--accent)}
 .menuBtn{position:relative}
 .menuBtn[data-n]::after{content:attr(data-n);position:absolute;top:-6px;inset-inline-start:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#D32F2F;color:#fff;font-size:12px;font-weight:700;line-height:20px;text-align:center;box-shadow:0 0 0 2px #fff}
 .hero .menuBtn{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.4);color:#fff}
@@ -311,7 +314,7 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
 </head>
 <body>
 <div class="app">
-  <header><h1><bdi data-raw>شركة الفيحاء لمقاولات البناء ذ م م</bdi><span class="sub">الدوام وتقدم العمل</span></h1><div class="hdr-end"><button type="button" class="menuBtn" id="menuBtn" aria-label="القائمة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><button type="button" id="langBtn" class="chipbtn" data-raw>English</button><span class="who" id="who" data-raw></span></div></header>
+  <header><h1><bdi data-raw>شركة الفيحاء لمقاولات البناء ذ م م</bdi><span class="sub">الدوام وتقدم العمل</span></h1><div class="hdr-end"><div class="hdr-row"><button type="button" class="homeX" id="homeX" hidden><i aria-hidden="true">✕</i><span>الرئيسية</span></button><button type="button" class="menuBtn" id="menuBtn" aria-label="القائمة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div><button type="button" id="langBtn" class="chipbtn" data-raw>English</button><span class="who" id="who" data-raw></span></div></header>
   <div id="banner"></div>
   <main id="main"><div class="empty">جارٍ التحميل…</div></main>
 </div>
@@ -1450,6 +1453,34 @@ function openDrawer(){
   $("dwWho").textContent=($("who")&&$("who").textContent)||"القائمة";
   $("drawer").hidden=false;
 }
+/* ---------- «✕ الرئيسية» وزر الرجوع في الهاتف (طلب صاحب الشركة 26-12-2026) ----------
+   من أي صفحة: الرجوع إلى الرئيسية. من الرئيسية: زر الرجوع يخرج من البرنامج (سلوك الهاتف نفسه). ✕ نافذة الكمبيوتر لا يتحكم بها البرنامج.
+   نضيف خطوة واحدة في سجل المتصفح ما دمنا خارج الرئيسية، ونزيلها عند الرجوع إليها. */
+let navBusy=false;
+function navHomeKey(){ return myTabs()[0]; }
+function navSync(){
+  const away=S.tab!==navHomeKey(); const b=$("homeX"); if(b) b.hidden=!away; if(navBusy) return;
+  try{ const have=!!(history.state && history.state.alf); if(away && !have) history.pushState({alf:1},""); else if(!away && have){ navBusy=true; history.back(); } }catch(e){ navBusy=false; }
+}
+/* تغييرات لم تُحفظ: تسجيل دوام، سند مكتوب أو مفتوح للتعديل، تعديل الرواتب */
+function navDirty(){
+  if(S.tab==="record" && Object.keys(S.pending).length) return true; if(S.tab==="pay" && S.payEdit && S.payDraft) return true;
+  const D=S.vD; return S.tab==="acct" && S.acView==="entry" && !!D && (!!D.vid || !!(D.note||"").trim() || D.lines.some(l=>+l.amount>0 || (l.note||"").trim() || (l.inv||"").trim() || l.vendor || l.kid || l.payee || l.client || vAtts(l).length));
+}
+function goHome(){
+  if(navDirty() && !confirm("عندك تغييرات غير محفوظة. هل تريد الرجوع إلى الرئيسية؟")) return false;
+  if(S.gFull) closeGFull(); S.supSel=null; S.scSel=null; S.eqSel=null; S.eqView=null; S.stSite=null; S.stDraft=null; S.siteSel=null; S.edit=null; S.pv="list"; S.setupSel=null; S.payEdit=false; S.payDraft=null;
+  S.tab=navHomeKey(); render(); window.scrollTo(0,0); return true;
+}
+window.addEventListener("popstate", ()=>{
+  if(navBusy){ navBusy=false; navSync(); return; }
+  if(!S.me || !S.roleKnown || S.tab===navHomeKey()) return;
+  const d=$("drawer"), v=$("viewer"); let stay=false;
+  if(d && !d.hidden){ closeDrawer(); stay=true; } else if(v && !v.hidden){ v.hidden=true; stay=true; } else if(S.gFull){ closeGFull(); stay=true; }
+  else if([...document.querySelectorAll("#bkDlg,#scanDlg,#scDlg,#clDlg,#pyDlg,#fbPwDlg,#rsnBox,#drvWarn")].some(e=>!e.hidden && e.style.display!=="none")) stay=true;
+  if(stay || !goHome()) navSync();
+});
+document.addEventListener("click", ev=>{ const t=ev.target.closest && ev.target.closest("#homeX"); if(t) goHome(); });
 function closeDrawer(){ const d=$("drawer"); if(d) d.hidden=true; }
 document.addEventListener("click", ev=>{
   const t=ev.target.closest && ev.target.closest("button,#dwBack");
@@ -1504,6 +1535,7 @@ function render(){
   const allowed=myTabs(); if(!allowed.includes(S.tab) && !extraTabs().includes(S.tab)) S.tab=allowed[0];
   try{ const o={}; for(const k of LAST_KEYS) if(S[k]===null||["string","number","boolean"].includes(typeof S[k])) o[k]=S[k]; sessionStorage.setItem("alfLast", JSON.stringify(o)); }catch(e){}
   if(S.tab!=="acct") S.eye=false;
+  navSync();
   document.body.classList.toggle("is-home", S.tab==="home");
   if(S.tab==="home") renderHome(m);
   else if(S.tab==="record") renderRecord(m);
