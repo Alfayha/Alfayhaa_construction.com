@@ -1465,10 +1465,25 @@ function navSync(){
 /* تغييرات لم تُحفظ: تسجيل دوام، سند مكتوب أو مفتوح للتعديل، تعديل الرواتب */
 function navDirty(){
   if(S.tab==="record" && Object.keys(S.pending).length) return true; if(S.tab==="pay" && S.payEdit && S.payDraft) return true;
-  const D=S.vD; return S.tab==="acct" && S.acView==="entry" && !!D && (!!D.vid || !!(D.note||"").trim() || D.lines.some(l=>+l.amount>0 || (l.note||"").trim() || (l.inv||"").trim() || l.vendor || l.kid || l.payee || l.client || vAtts(l).length));
+  return vchDirty();
 }
+/* سند مكتوب ولم يُحفظ (السند المفتوح للتعديل: فقط إن تغيّر فيه شيء) */
+function vchDirty(){
+  const D=S.vD; if(S.tab!=="acct" || (S.acView||"entry")!=="entry" || S.vView || !D) return false;
+  if(D.vid) return JSON.stringify(D)!==S.vD0;
+  return !!(D.note||"").trim() || D.lines.some(l=>+l.amount>0 || (l.note||"").trim() || (l.inv||"").trim() || l.vendor || l.kid || l.payee || l.client || vAtts(l).length);
+}
+/* ترك الخانة أولاً، حتى لا يكتب المتصفح قيمتها في السند التالي بعد إعادة الرسم */
+function vchLeaveOk(){ const a=document.activeElement; if(a && a.blur && a.closest && a.closest("#vForm")) a.blur(); return !vchDirty() || confirm("لم تحفظ السند. إذا خرجت الآن سيضيع ما كتبته.\n\nهل تريد الخروج بدون حفظ؟"); }
+/* كل خيار يُخرج من السند يسأل أولاً (طلب صاحب الشركة 26-12-2026)؛ أسهم التنقل ورقم السند داخل vNavGo، و«✕ الرئيسية» والرجوع داخل goHome */
+window.addEventListener("click", ev=>{
+  const t=ev.target.closest && ev.target.closest('[data-tab],[data-acpick],[data-acsel],[data-ngo],[id^="acEnt_"],[id^="acView_"],[id^="acCo_"],[id^="acPick"],[id^="acEdit_v_"],#acEditCancel,#fbOut,#fbOut2'); if(!t || !vchDirty()) return;
+  if(!vchLeaveOk()){ ev.preventDefault(); ev.stopImmediatePropagation(); closeDrawer(); return; }
+  if(!/^(acEditCancel|fbOut2?)$/.test(t.id||"")){ S.vD=null; S.acEdit=null; }
+}, true);
 function goHome(){
-  if(navDirty() && !confirm("عندك تغييرات غير محفوظة. هل تريد الرجوع إلى الرئيسية؟")) return false;
+  if(vchDirty()){ if(!vchLeaveOk()) return false; S.vD=null; S.acEdit=null; }
+  else if(navDirty() && !confirm("عندك تغييرات غير محفوظة. هل تريد الرجوع إلى الرئيسية؟")) return false;
   if(S.gFull) closeGFull(); S.supSel=null; S.scSel=null; S.eqSel=null; S.eqView=null; S.stSite=null; S.stDraft=null; S.siteSel=null; S.edit=null; S.pv="list"; S.setupSel=null; S.payEdit=false; S.payDraft=null;
   S.tab=navHomeKey(); render(); window.scrollTo(0,0); return true;
 }
@@ -2197,12 +2212,13 @@ function vNavBar(co, kind){
 }
 function vNavGo(to){
   const co=entryCo(), kind=(S.acEntry==="pay"||S.acEntry==="rv")?"rv":"pv"; const l=vchList(co,kind), cur=vNavCur(co,kind); let x=null;
-  if(to==="new"){ S.vView=null; S.acEdit=null; if(S.vD && S.vD.vid) S.vD=null; render(); return; }
+  const ask=()=>{ if(!vchDirty()) return true; if(!vchLeaveOk()){ render(); return false; } S.vD=null; return true; };
+  if(to==="new"){ if(!ask()) return; S.vView=null; S.acEdit=null; if(S.vD && S.vD.vid) S.vD=null; render(); return; }
   if(to==="first") x=l[0]; else if(to==="last") x=l[l.length-1];
   else if(to==="prev") x = cur ? l.filter(y=>y.no<cur).pop() : l[l.length-1];
   else if(to==="next"){ x=l.find(y=>y.no>cur); if(!x){ vNavGo("new"); return; } }
   else { const n=vNavParse(to, cur?vNoYear(cur):vYear(vNavDate(co,kind))); x=l.find(y=>y.no===n); if(!x){ toast(n? "لا يوجد "+(kind==="pv"?"سند صرف":"سند قبض")+" بالرقم "+vchNo(n)+(vNoYear(n)?" في سنة "+vNoYear(n):"")+"." : "اكتب رقم السند."); const e=$("vNavNo"); if(e) e.select(); return; } }
-  if(!x) return; S.vView={vid:x.vid}; S.acEdit=null; if(S.vD && S.vD.vid) S.vD=null; render();
+  if(!x || !ask()) return; S.vView={vid:x.vid}; S.acEdit=null; if(S.vD && S.vD.vid) S.vD=null; render();
 }
 function voucherView(h){
   const C=coById(h.co), pv=h.kind==="pv"; const I=(l,v)=>`<div style="min-width:130px"><div class="muted" style="font-size:13px">${l}</div><b>${v}</b></div>`;
@@ -2950,7 +2966,7 @@ async function acctClick(t){
   if(t.id==="acSavePv"){ await saveVoucher("pv"); return true; }
   if(t.id==="acSaveRv"){ await saveVoucher("rv"); return true; }
   if(/^acEdit_/.test(t.id||"")){ const D=vFromRec(t.dataset.vid); if(!D) return true;
-    S.vView=null; S.vD=D; S.acEdit={vid:D.vid}; S.acCo=D.co; S.acPick=D.co; S.acView="entry"; S.acEntry=D.kind; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
+    S.vView=null; S.vD=D; S.vD0=JSON.stringify(D); S.acEdit={vid:D.vid}; S.acCo=D.co; S.acPick=D.co; S.acView="entry"; S.acEntry=D.kind; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
   if(t.id==="acEditCancel"){ S.vView=S.acEdit&&S.acEdit.vid?{vid:S.acEdit.vid}:null; S.acEdit=null; S.vD=null; render(); return true; }
   if(/^acNav_/.test(t.id||"")){ vNavGo(t.id.slice(6)); return true; }
   if(/^acPrintA_/.test(t.id||"")){ const h=vchHead(t.dataset.vid); if(!h) return true; toast("جارٍ تجهيز الفواتير…");
