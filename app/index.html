@@ -308,7 +308,14 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
 
 /* حسابات: نص طويل ينزل سطراً حتى يبقى عمود الأرقام ظاهراً في الهاتف */
 #acctPage .plt table{width:100%} #acctPage .plt td,#acctPage .plt th{white-space:normal;padding-inline:4px} #acctPage .plt td.n{white-space:nowrap}
-#acMenu{display:block;width:100%;max-width:440px;min-height:52px;margin:10px 0;padding:8px 14px;border:2px solid var(--accent);border-radius:12px;background-color:var(--surface);color:var(--accent);font:inherit;font-size:18px;font-weight:700}
+#acMenu{margin:10px 0;border:2px solid var(--accent);border-radius:12px;background:var(--surface);max-width:560px;overflow:hidden}
+#acMenu button{font:inherit;color:var(--ink);background:none;border:0;cursor:pointer;display:flex;align-items:center;gap:10px;text-align:start;min-width:0}
+#acMenu svg{flex:none;color:var(--accent)}
+#acMenuT{width:100%;min-height:52px;padding:8px 14px} #acMenuT b{font-size:18px;color:var(--accent)}
+#acMenuT .ch{margin-inline-start:auto;width:10px;height:10px;margin-inline-end:4px;border:solid var(--accent);border-width:0 2.5px 2.5px 0;transform:translateY(-3px) rotate(45deg)} #acMenuT[aria-expanded="true"] .ch{transform:translateY(3px) rotate(225deg)}
+#acMenuL{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:4px 10px 10px} #acMenuL[hidden]{display:none}
+#acMenuL button{min-height:52px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:15px;line-height:1.3} #acMenuL button[aria-current]{border:2px solid var(--accent);color:var(--accent);font-weight:700}
+#acMenu button:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
 #acctPage .tiles3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))} #acctPage .tiles3 .tile{min-width:0;padding-inline:8px} #acctPage .tiles3 .tile b{font-size:clamp(14px,4.3vw,26px)}
 .controls.hh .f{min-width:0} .controls.hh input{width:100%;min-width:0;box-sizing:border-box}
 </style>
@@ -2812,7 +2819,7 @@ function expOnTxt(x){ if(x.car){ const it=eqById(x.car); return it ? eqIcon(it)+
 /* مصروف عام للشركة = ليس على مشروع (عام، أو المكتب ومواقع غير المشاريع، أو سيارة) */
 function isGenExp(x){ if(x.car || !x.site) return true; const s=siteById(x.site); return !!(s && s.project===false); }
 /* اختيار الشركة قبل الحسابات: S.acPick = معرّف الشركة أو "all" (الشركتان معاً، المشاريع والموردون للمشاهدة) أو null (نافذة الاختيار) */
-function acPickSet(pk, keepView){ S.acPick=pk||null; S.acCo = pk && pk!=="all" ? pk : ""; S.acctSel=null; S.acEdit=null; S.vD=null; S.clSel=null; S.ptSel=null; S.vatPer=""; S.lg={...(S.lg||{}), acc:"", cc:"__all"}; if(pk && pk!=="all" && !keepView) S.acView="entry"; }
+function acPickSet(pk, keepView){ S.acMOpen=false; S.acPick=pk||null; S.acCo = pk && pk!=="all" ? pk : ""; S.acctSel=null; S.acEdit=null; S.vD=null; S.clSel=null; S.ptSel=null; S.vatPer=""; S.lg={...(S.lg||{}), acc:"", cc:"__all"}; if(pk && pk!=="all" && !keepView) S.acView="entry"; }
 function entryCo(){ const cs=companies(); return (cs.find(c=>c.id===S.acCo)||cs[0]).id; }
 function expForm(fixedSite, co){
   co = co || (fixedSite ? coOfSite(fixedSite) : entryCo()); const C=coById(co);
@@ -3076,21 +3083,24 @@ function renderAcctOne(s, prof){
   }
   return h;
 }
-/* قائمة أقسام الحسابات: خانة واحدة بدل الأزرار (طلب صاحب الشركة 27-12-2026). القيمتان pv وrv = تسجيل سند صرف أو قبض. */
+/* قائمة أقسام الحسابات: مطوية تنزل في الصفحة نفسها، قسمان في كل سطر (طلب صاحب الشركة 27-12-2026). pv وrv = تسجيل سند صرف أو قبض. */
+const ACM_IC={pv:'<circle cx="12" cy="12" r="8.5"/><path d="M12 16V8M8.5 11.5 12 8l3.5 3.5"/>', rv:'<circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8.5 12.5 12 16l3.5-3.5"/>', box:'<rect x="3" y="6.5" width="18" height="11" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>', ledger:'<path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M9 11h6.5M9 14.5h6.5M9 7.5h3"/>', clients:'<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M15.5 5.6a3.2 3.2 0 0 1 0 5.8M17 14.4c2.4.6 4 2.5 4 5.1"/>', parties:'<path d="M2.5 6.5H14v10H2.5zM14 10h4l3.5 3.5v3H14z"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>', proj:'<path d="M4 20.5V9l8-5.5L20 9v11.5z"/><path d="M9.5 20.5v-6h5v6"/>', pl:'<path d="M4 4v16.5h16.5M8.5 16.5v-5M13 16.5V8M17.5 16.5v-3"/>'};
+const acmIcon=k=>`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ACM_IC[k]||""}</svg>`;
 function acMenuHtml(pk, v, prof){
   const pl=prof?[["pl","الأرباح والخسائر 🔒"]]:[];
   /* بلا عناوين مجموعات: كانت تظهر في الهاتف كأنها أقسام لا تُختار (27-12-2026) */
   const L = pk==="all" ? [["proj","المشاريع"],...pl,["parties","الموردون والمقاولون"]] : [["pv","سند صرف"],["rv","سند قبض"],["box","الصناديق"],["ledger","كشف الحسابات"],["clients","العملاء"],["parties","الموردون والمقاولون"],["proj","المشاريع"],...pl];
   const cur=v==="entry" ? (S.acEntry==="pay"||S.acEntry==="rv"?"rv":"pv") : v;
-  return `<select id="acMenu" aria-label="القسم">${L.map(([k,t])=>`<option value="${k}" ${cur===k?"selected":""}>${t}</option>`).join("")}</select>`;
+  const nm=(L.find(x=>x[0]===cur)||L[0])[1], op=!!S.acMOpen;
+  return `<div id="acMenu"><button type="button" id="acMenuT" aria-expanded="${op}" aria-controls="acMenuL">${acmIcon(cur)}<b>${nm}</b><span class="ch" aria-hidden="true"></span></button><div id="acMenuL"${op?"":" hidden"}>${L.map(([k,t])=>`<button type="button" id="acMenu_${k}" data-k="${k}"${cur===k?' aria-current="page"':""}>${acmIcon(k)}<span>${t}</span></button>`).join("")}</div></div>`;
 }
 async function acMenuGo(k){
+  S.acMOpen=false; { const c=$("acMenu_"+k); if(c && c.getAttribute("aria-current")){ $("acMenuL").hidden=true; $("acMenuT").setAttribute("aria-expanded","false"); return; } }
   if(vchDirty()){ if(!await vchLeaveOk()){ render(); return; } }
   S.vD=null; S.acEdit=null; S.vView=null; S.clSel=null; S.ptSel=null;
   if(k==="pv"||k==="rv"){ S.acView="entry"; S.acEntry=k; } else S.acView=k;
   render(); window.scrollTo(0,0);
 }
-document.addEventListener("change", ev=>{ if(ev.target && ev.target.id==="acMenu") acMenuGo(ev.target.value); });
 /* قسم «الضريبة» في ☰: S.vatPk = الشركة المختارة (وحدها تُختار إن كانت المسجّلة واحدة) */
 function renderVatPage(m){
   if(!canManage()){ m.innerHTML=""; return; }
@@ -3141,6 +3151,8 @@ function renderAcct(m){
   m.innerHTML=h+`</div>`;
 }
 async function acctClick(t){
+  if(t.id==="acMenuT"){ S.acMOpen=!S.acMOpen; $("acMenuL").hidden=!S.acMOpen; t.setAttribute("aria-expanded", String(S.acMOpen)); return true; }
+  if(/^acMenu_/.test(t.id||"")){ await acMenuGo(t.dataset.k); return true; }
   if(t.id==="acEye"){ S.eye=!S.eye; render(); return true; }
   if(t.id==="acProjLg"){ const id=S.acctSel; if(!id) return true; const co=coOfSite(id); acPickSet(co); S.lg={from:"", to:"", acc:"", cc:"s:"+id, q:""}; S.acView="ledger"; render(); window.scrollTo(0,0); return true; }
   if(t.dataset.acsel){ if(S.acPick==="all") acPickSet(coOfSite(t.dataset.acsel), true); S.acctSel=t.dataset.acsel; render(); window.scrollTo(0,0); return true; }
