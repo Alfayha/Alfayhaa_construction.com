@@ -3079,9 +3079,10 @@ function renderAcctOne(s, prof){
 /* قائمة أقسام الحسابات: خانة واحدة بدل الأزرار (طلب صاحب الشركة 27-12-2026). القيمتان pv وrv = تسجيل سند صرف أو قبض. */
 function acMenuHtml(pk, v, prof){
   const pl=prof?[["pl","الأرباح والخسائر 🔒"]]:[];
-  const G = pk==="all" ? [["",[["proj","المشاريع"],...pl,["parties","الموردون والمقاولون"]]]] : [["السندات",[["pv","سند صرف"],["rv","سند قبض"]]],["الكشوفات",[["box","الصناديق"],["ledger","كشف الحسابات"],["clients","العملاء"],["parties","الموردون والمقاولون"]]],["المشاريع",[["proj","المشاريع"],...pl]]];
-  const cur=v==="entry" ? (S.acEntry==="pay"||S.acEntry==="rv"?"rv":"pv") : v; const os=l=>l.map(([k,t])=>`<option value="${k}" ${cur===k?"selected":""}>${t}</option>`).join("");
-  return `<select id="acMenu" aria-label="القسم">${G.map(([t,l])=>t?`<optgroup label="${t}">${os(l)}</optgroup>`:os(l)).join("")}</select>`;
+  /* بلا عناوين مجموعات: كانت تظهر في الهاتف كأنها أقسام لا تُختار (27-12-2026) */
+  const L = pk==="all" ? [["proj","المشاريع"],...pl,["parties","الموردون والمقاولون"]] : [["pv","سند صرف"],["rv","سند قبض"],["box","الصناديق"],["ledger","كشف الحسابات"],["clients","العملاء"],["parties","الموردون والمقاولون"],["proj","المشاريع"],...pl];
+  const cur=v==="entry" ? (S.acEntry==="pay"||S.acEntry==="rv"?"rv":"pv") : v;
+  return `<select id="acMenu" aria-label="القسم">${L.map(([k,t])=>`<option value="${k}" ${cur===k?"selected":""}>${t}</option>`).join("")}</select>`;
 }
 async function acMenuGo(k){
   if(vchDirty()){ if(!await vchLeaveOk()){ render(); return; } }
