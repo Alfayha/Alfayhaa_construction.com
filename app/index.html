@@ -308,6 +308,7 @@ html[dir="ltr"] .pager button:first-child{direction:ltr}
 
 /* حسابات: نص طويل ينزل سطراً حتى يبقى عمود الأرقام ظاهراً في الهاتف */
 #acctPage .plt table{width:100%} #acctPage .plt td,#acctPage .plt th{white-space:normal;padding-inline:4px} #acctPage .plt td.n{white-space:nowrap}
+#acMenu{display:block;width:100%;max-width:440px;min-height:52px;margin:10px 0;padding:8px 14px;border:2px solid var(--accent);border-radius:12px;background-color:var(--surface);color:var(--accent);font:inherit;font-size:18px;font-weight:700}
 #acctPage .tiles3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))} #acctPage .tiles3 .tile{min-width:0;padding-inline:8px} #acctPage .tiles3 .tile b{font-size:clamp(14px,4.3vw,26px)}
 .controls.hh .f{min-width:0} .controls.hh input{width:100%;min-width:0;box-sizing:border-box}
 </style>
@@ -1350,7 +1351,7 @@ function notifGo(go){
   if(go==="att"){ S.tab="today"; S.date=todayStr(); }
   else if(go==="docs"){ S.tab="settings"; render(); setTimeout(()=>{ const c=$("docsCard"); if(c) c.scrollIntoView({behavior:"smooth"}); },50); return; }
   else if(go==="clients"){ S.tab="acct"; acPickSet("all"); S.acView="proj"; }
-  else if(go.startsWith("vat:")){ const [,co,per]=go.split(":"); S.tab="acct"; acPickSet(co); S.acView="vat"; S.vatPer=per; }
+  else if(go.startsWith("vat:")){ const [,co,per]=go.split(":"); vatOpen(co, per); }
   else if(go==="stock"){ if(canManage()){ S.tab="equip"; S.eqView="stock"; S.stSite=null; S.stDraft=null; } else S.tab="moves"; }
   else if(go==="equip"){ S.tab="equip"; S.eqSel=null; }
   else S.tab=go;
@@ -1382,7 +1383,7 @@ function notifBadge(){ const n=notifList().filter(i=>i.lvl>0).length; document.q
 /* ---------- القائمة الجانبية ☰ ---------- */
 const BAR_ORDER=["home","record","today","progress","sup","extra"];
 function barTabs(keys){ return BAR_ORDER.filter(k=>keys.includes(k)).slice(0,5); }
-function extraTabs(){ const l=[]; if(S.roleKnown && myRole()!=="pending") l.push("notif"); if(lrqCanRequest()) l.push("leave"); if(S.roleKnown && canManage()) l.push("acct","chart","payees","vatset","hours"); if(S.isOwner || hdCan()) l.push("backup"); return l; }
+function extraTabs(){ const l=[]; if(S.roleKnown && myRole()!=="pending") l.push("notif"); if(lrqCanRequest()) l.push("leave"); if(S.roleKnown && canManage()) l.push("acct","vat","chart","payees","vatset","hours"); if(S.isOwner || hdCan()) l.push("backup"); return l; }
 const DW_ICONS={
   hours:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
   backup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v4h16v-4"/></svg>',
@@ -1483,8 +1484,8 @@ function openDrawer(){
   const item=(k,label,icon,attr)=>`<button type="button" class="dw-item" ${attr} ${S.tab===k?'aria-current="page"':""}>${icon}<span>${label}</span></button>`;
   const rest=keys.filter(k=>!bar.includes(k));
   let h="";
-  const exAll=extraTabs(); const ex=exAll.filter(k=>k!=="acct" && k!=="notif" && k!=="leave");
-  if(rest.length || exAll.includes("acct")) h+=`<div class="dw-sec">الأقسام</div>`+(exAll.includes("acct")?companies().map(c=>item("acct_"+c.id,"حسابات "+esc(c.name),DW_ICONS.acct,`data-tab="acct" data-acpick="${c.id}"`)).join("")+item("acct_all","الشركتان معاً (مشاهدة)",DW_ICONS.acct,'data-tab="acct" data-acpick="all"'):"")+rest.map(k=>item(k,TAB_LABELS[k],ICONS[k],`data-tab="${k}"`)).join("");
+  const exAll=extraTabs(); const ex=exAll.filter(k=>k!=="acct" && k!=="vat" && k!=="notif" && k!=="leave");
+  if(rest.length || exAll.includes("acct")) h+=`<div class="dw-sec">الأقسام</div>`+(exAll.includes("acct")?companies().map(c=>item("acct_"+c.id,"حسابات "+esc(c.name),DW_ICONS.acct,`data-tab="acct" data-acpick="${c.id}"`)).join("")+item("acct_all","الشركتان معاً (مشاهدة)",DW_ICONS.acct,'data-tab="acct" data-acpick="all"')+(vatCfg()?item("vat","الضريبة",DW_ICONS.acct,'data-tab="vat"'):""):"")+rest.map(k=>item(k,TAB_LABELS[k],ICONS[k],`data-tab="${k}"`)).join("");
   if(ex.length) h+=`<div class="dw-sec">الإعدادات</div>`+ex.map(k=>item(k,k==="hours"?"أوقات الدوام":k==="vatset"?"الشركات والضريبة":k==="chart"?"شجرة الحسابات":k==="payees"?"الجهات":"النسخ الاحتياطي",DW_ICONS[k]||DW_ICONS.acct,`data-tab="${k}"`)).join("");
   if(exAll.includes("leave")){ const pn=canManage()?lrqList().filter(r=>r.status==="pending").length:0; h=item("leave", "طلبات الإجازة"+(pn?` <b style="background:var(--s3);color:#fff;border-radius:10px;padding:0 8px;font-size:13px">${pn}</b>`:""), DW_ICONS.leave, 'data-tab="leave"')+h; }
   if(exAll.includes("notif")){ const n=notifList().length; h=item("notif", "🔔 الإشعارات"+(n?` <b style="background:var(--s3);color:#fff;border-radius:10px;padding:0 8px;font-size:13px">${n}</b>`:""), DW_ICONS.bell, 'data-tab="notif"')+h; }
@@ -1545,7 +1546,7 @@ function vchLeaveOk(){ const a=document.activeElement; if(a && a.blur && a.close
 /* كل خيار يُخرج من السند يسأل أولاً (طلب صاحب الشركة 26-12-2026)؛ أسهم التنقل ورقم السند داخل vNavGo، و«✕ الرئيسية» والرجوع داخل goHome */
 let vchPass=false;
 window.addEventListener("click", ev=>{
-  if(vchPass) return; const t=ev.target.closest && ev.target.closest('[data-tab],[data-acpick],[data-acsel],[data-ngo],[id^="acEnt_"],[id^="acView_"],[id^="acCo_"],[id^="acPick"],[id^="acEdit_v_"],#acEditCancel,#fbOut,#fbOut2'); if(!t || !vchDirty()) return;
+  if(vchPass) return; const t=ev.target.closest && ev.target.closest('[data-tab],[data-acpick],[data-acsel],[data-ngo],[id^="acCo_"],[id^="acPick"],[id^="acEdit_v_"],#acEditCancel,#fbOut,#fbOut2'); if(!t || !vchDirty()) return;
   ev.preventDefault(); ev.stopImmediatePropagation(); closeDrawer();
   /* قد يُعاد رسم الصفحة والسؤال مفتوح، فيُبحث عن الزر نفسه من جديد */
   const q=t.id ? "#"+CSS.escape(t.id) : ["tab","acpick","acsel","ngo"].filter(k=>t.dataset[k]!==undefined).map(k=>`[data-${k}="${CSS.escape(t.dataset[k])}"]`).join("");
@@ -1601,7 +1602,7 @@ document.addEventListener("change", ev=>{
 document.addEventListener("input", ev=>{ if(ev.target && ev.target.id==="vAmt") vatLive(); });
 document.addEventListener("keydown", ev=>{ if(ev.key==="Escape") closeDrawer(); if(ev.key==="Enter" && ev.target && ev.target.id==="lgQ"){ ev.preventDefault(); const b=$("lgGo"); if(b) b.click(); } });
 
-const LAST_KEYS=["tab","acView","acCo","acPick","acctSel","payCo","month","date","jobFilter","eqSel","vatPer"];
+const LAST_KEYS=["tab","acView","acCo","acPick","acctSel","payCo","month","date","jobFilter","eqSel","vatPer","vatPk","acEntry"];
 function render(){
   S._lm={}; S._gaMemo={};
   renderTabs();
@@ -1637,6 +1638,7 @@ function render(){
   else if(S.tab==="moves") renderMoves(m);
   else if(S.tab==="sup") renderSup(m);
   else if(S.tab==="acct") renderAcct(m);
+  else if(S.tab==="vat") renderVatPage(m);
   else if(S.tab==="hours") m.innerHTML=hoursSection();
   else if(S.tab==="vatset") m.innerHTML=vatSection();
   else if(S.tab==="chart") m.innerHTML=renderChart();
@@ -2286,7 +2288,7 @@ function vLineHtml(co, kind, l, i, n, pl, vOn){
     body=rvType+`<label class="f" style="flex:1;min-width:160px">العميل<select ${F("client")} data-raw><option value="">${l.from&&!l.client?esc(l.from)+" (غير مسجّل)":"— بدون —"}</option>${cls.map(c=>`<option value="${esc(c.id)}" ${l.client===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>
       <label class="f" style="flex:1;min-width:180px">الحساب<select ${F("acc")} data-raw>${accOptions(co,"inc",l.acc||"inc_pay")}</select></label>
       <label class="f" style="flex:1;min-width:180px">المشروع (مركز الكلفة)<select ${F("cc")} data-raw>${ccSel}</select></label>${amt}${note}`;
-    if(!cls.length) hint="لتسجيل العملاء: «العملاء» في أعلى الصفحة.";
+    if(!cls.length) hint="لتسجيل العملاء: اختر «العملاء» من قائمة الأقسام أعلى الصفحة.";
     else if(cs && !cs.length) hint="هذا العميل ليس له مشروع بعد. اختر عميل المشروع من «المشاريع» ← المشروع.";
   } else {
     const type=`<label class="f" style="min-width:150px">النوع<select ${F("t")}>${[["exp","مصروف مباشر"],["sup","سداد لمورد"],["sub","دفعة لمقاول"],["dep","تأمين مسترد"],["wage","رواتب العمال (WPS)"],["sal","رواتب المهندسين والمكتب"]].map(([k,t])=>`<option value="${k}" ${l.t===k?"selected":""}>${t}</option>`).join("")}</select></label>`;
@@ -2810,7 +2812,7 @@ function expOnTxt(x){ if(x.car){ const it=eqById(x.car); return it ? eqIcon(it)+
 /* مصروف عام للشركة = ليس على مشروع (عام، أو المكتب ومواقع غير المشاريع، أو سيارة) */
 function isGenExp(x){ if(x.car || !x.site) return true; const s=siteById(x.site); return !!(s && s.project===false); }
 /* اختيار الشركة قبل الحسابات: S.acPick = معرّف الشركة أو "all" (الشركتان معاً، المشاريع والموردون للمشاهدة) أو null (نافذة الاختيار) */
-function acPickSet(pk, keepView){ S.acPick=pk||null; S.acCo = pk && pk!=="all" ? pk : ""; S.acctSel=null; S.acEdit=null; S.vD=null; S.clSel=null; S.ptSel=null; S.vatPer=""; S.lg={...(S.lg||{}), acc:"", cc:"__all"}; if(pk && pk!=="all" && !keepView && S.acView!=="vat") S.acView="entry"; }
+function acPickSet(pk, keepView){ S.acPick=pk||null; S.acCo = pk && pk!=="all" ? pk : ""; S.acctSel=null; S.acEdit=null; S.vD=null; S.clSel=null; S.ptSel=null; S.vatPer=""; S.lg={...(S.lg||{}), acc:"", cc:"__all"}; if(pk && pk!=="all" && !keepView) S.acView="entry"; }
 function entryCo(){ const cs=companies(); return (cs.find(c=>c.id===S.acCo)||cs[0]).id; }
 function expForm(fixedSite, co){
   co = co || (fixedSite ? coOfSite(fixedSite) : entryCo()); const C=coById(co);
@@ -2847,8 +2849,7 @@ function payForm(co){
 function renderAcctEntry(){
   const co=entryCo(); const tp=S.acEntry==="pay"||S.acEntry==="rv"?"rv":"pv";
   const last=(S.acLast||[]).map(x=>vchHead(x.vid||x.id)).filter(Boolean).slice(0,5);
-  return `<div class="row-tools">${[["pv","سند صرف (مدفوعات)"],["rv","سند قبض (مقبوضات)"]].map(([k,t])=>`<button type="button" class="chipbtn" id="acEnt_${k}" aria-pressed="${tp===k}" style="${tp===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t}</button>`).join("")}</div>
-  <div class="card" style="border-color:var(--accent)">${(()=>{ const bar=vNavBar(co,tp); const h=S.vView?vchHead(S.vView.vid):null; return bar+(h?voucherView(h):voucherForm(co,tp)); })()}</div>
+  return `<div class="card" style="border-color:var(--accent)">${(()=>{ const bar=vNavBar(co,tp); const h=S.vView?vchHead(S.vView.vid):null; return bar+(h?voucherView(h):voucherForm(co,tp)); })()}</div>
   ${last.length?`<div class="card"><h2>آخر ما سجّلته</h2><div class="list">${last.map(h=>`<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><span>${h.kind==="pv"?"صرف":"قبض"} ${vchNo(h.no)} · ${esc(h.date)} · ${esc(boxName(h.box)||"بدون صندوق")} · ${h.lines.length} سطر · <b>${money(h.total)}</b>${h.tax?` <span class="muted">(منها ضريبة ${money(h.tax)})</span>`:""}</span><span style="display:flex;gap:4px"><button type="button" class="ic" id="acEdit_v_${esc(h.vid)}" data-vid="${esc(h.vid)}" aria-label="تعديل">✎</button>${S.downloads?`<button type="button" class="ic" id="acPrint_v_${esc(h.vid)}" data-vid="${esc(h.vid)}" aria-label="طباعة">🖨</button>`:""}<button type="button" class="ic" id="acVdel_${esc(h.vid)}" data-vid="${esc(h.vid)}" aria-label="حذف">✕</button></span></div>`).join("")}</div><div class="muted" style="margin-top:6px">كل السندات في «كشف الحسابات»، وحركات الصندوق والبنك في «الصناديق».</div></div>`:""}`;
 }
 async function acctAddExp(fixedSite){
@@ -3075,6 +3076,30 @@ function renderAcctOne(s, prof){
   }
   return h;
 }
+/* قائمة أقسام الحسابات: خانة واحدة بدل الأزرار (طلب صاحب الشركة 27-12-2026). القيمتان pv وrv = تسجيل سند صرف أو قبض. */
+function acMenuHtml(pk, v, prof){
+  const pl=prof?[["pl","الأرباح والخسائر 🔒"]]:[];
+  const G = pk==="all" ? [["",[["proj","المشاريع"],...pl,["parties","الموردون والمقاولون"]]]] : [["السندات",[["pv","سند صرف"],["rv","سند قبض"]]],["الكشوفات",[["box","الصناديق"],["ledger","كشف الحسابات"],["clients","العملاء"],["parties","الموردون والمقاولون"]]],["المشاريع",[["proj","المشاريع"],...pl]]];
+  const cur=v==="entry" ? (S.acEntry==="pay"||S.acEntry==="rv"?"rv":"pv") : v; const os=l=>l.map(([k,t])=>`<option value="${k}" ${cur===k?"selected":""}>${t}</option>`).join("");
+  return `<select id="acMenu" aria-label="القسم">${G.map(([t,l])=>t?`<optgroup label="${t}">${os(l)}</optgroup>`:os(l)).join("")}</select>`;
+}
+async function acMenuGo(k){
+  if(vchDirty()){ if(!await vchLeaveOk()){ render(); return; } }
+  S.vD=null; S.acEdit=null; S.vView=null; S.clSel=null; S.ptSel=null;
+  if(k==="pv"||k==="rv"){ S.acView="entry"; S.acEntry=k; } else S.acView=k;
+  render(); window.scrollTo(0,0);
+}
+document.addEventListener("change", ev=>{ if(ev.target && ev.target.id==="acMenu") acMenuGo(ev.target.value); });
+/* قسم «الضريبة» في ☰: S.vatPk = الشركة المختارة (وحدها تُختار إن كانت المسجّلة واحدة) */
+function renderVatPage(m){
+  if(!canManage()){ m.innerHTML=""; return; }
+  acctSub(); if(!S.acctLoaded){ m.innerHTML='<div class="empty">جارٍ التحميل…</div>'; return; }
+  const on=companies().filter(c=>c.on); const C=on.find(c=>c.id===S.vatPk) || (on.length===1?on[0]:null);
+  if(!C && on.length){ m.innerHTML=`<div id="acctPage"><div class="card"><h2>الضريبة</h2><div class="muted" style="margin-bottom:10px">اختر الشركة:</div><div class="home-grid">${on.map(c=>`<button type="button" class="home-tile" id="vatPk_${c.id}" data-co="${c.id}" style="border-color:var(--accent)"><span class="hi" style="font-size:28px">🏢</span><b style="font-size:17px">${esc(c.name)}</b><small>${c.trn?"الرقم الضريبي "+esc(c.trn):""}</small></button>`).join("")}</div></div></div>`; return; }
+  if(C) S.acCo=C.id;
+  m.innerHTML=`<div id="acctPage">${on.length>1?`<div class="row-tools" style="justify-content:space-between;align-items:center"><b style="font-size:19px">الضريبة · ${esc(C.name)}</b><button type="button" class="btn" id="vatPk_">تغيير الشركة</button></div>`:""}${renderAcctVat()}</div>`;
+}
+function vatOpen(co, per){ S.tab="vat"; S.vatPk=co; S.acCo=co; S.vatPer=per||""; }
 function renderAcct(m){
   if(!canManage()){ m.innerHTML=""; return; }
   acctSub(); const prof=canSeeProfit();
@@ -3094,17 +3119,15 @@ function renderAcct(m){
   else {
     if(S.acView==="pl" && !prof) S.acView="proj";
     if(pk==="all" && !["proj","parties","pl"].includes(S.acView)) S.acView="proj";
-    if(S.acView==="deps") S.acView="entry"; // تبويب حُذف 27-12-2026
+    if(S.acView==="deps"||S.acView==="vat") S.acView="entry"; // «التأمينات» تبويب حُذف، و«الضريبة» قسم وحدها (27-12-2026)
     const v=S.acView||"entry";
-    const views = pk==="all" ? [["proj","المشاريع"]].concat(prof?[["pl","الأرباح والخسائر"]]:[]).concat([["parties","الموردون والمقاولون"]]) : [["entry","✎ تسجيل"],["box","الصناديق"],["clients","العملاء"],["parties","الموردون والمقاولون"],["ledger","كشف الحسابات"],["proj","المشاريع"]].concat(prof?[["pl","الأرباح والخسائر"]]:[]).concat(vatCfg(pk)?[["vat","الضريبة"]]:[]);
-    h+=`<div class="row-tools">${views.map(([k,t])=>`<button type="button" class="chipbtn" id="acView_${k}" aria-pressed="${v===k}" style="${v===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t}</button>`).join("")}</div>`;
+    h+=acMenuHtml(pk, v, prof);
     if(v==="entry") h+=renderAcctEntry();
     else if(v==="ledger") h+=maskBuild(renderAcctLedger);
     else if(v==="box") h+=maskBuild(renderAcctBox);
     else if(v==="pl") h+=maskBuild(renderAcctPl);
     else if(v==="clients") h+=renderAcctClients();
     else if(v==="parties"){ S.eye=false; h+=renderAcctParties(); }
-    else if(v==="vat") h+=renderAcctVat();
     else h+=maskBuild(()=>{ let h="";
       const l=acctProjects().filter(x=>!S.acCo || coOfSite(x.id)===S.acCo); const T={c:0,g:0,p:0}; l.forEach(x=>{ const a=acctSite(x.id); T.c+=a.contract; T.g+=a.got; if(prof && a.contract) T.p+=acctProfit(x); });
       const withC=l.filter(x=>acctSite(x.id).contract);
@@ -3126,8 +3149,6 @@ async function acctClick(t){
   if(/^acPick_/.test(t.id||"")){ acPickSet(t.id.slice(7)); render(); window.scrollTo(0,0); return true; }
   if(t.id==="acPickBack"){ acPickSet(null); render(); window.scrollTo(0,0); return true; }
   if(/^acCo_/.test(t.id||"")){ S.acEdit=null; S.vD=null; S.clSel=null; S.acCo=t.dataset.co||""; S.vatPer=""; S.lg={...(S.lg||{}), acc:"", cc:"__all"}; render(); return true; }
-  if(/^acView_/.test(t.id)){ S.acView=t.id.slice(7); S.clSel=null; S.ptSel=null; render(); return true; }
-  if(t.id==="acEnt_pv"||t.id==="acEnt_rv"){ S.acEntry=t.id.slice(6); S.acEdit=null; S.vD=null; S.vView=null; render(); return true; }
   if(t.id==="acVAdd"){ const D=S.vD; if(D){ D.lines.push(vNewLine(D.kind)); render(); } return true; }
   if(/^acVLDel_/.test(t.id)){ const D=S.vD; const i=+t.dataset.i; if(D && D.lines[i] && D.lines.length>1){ const l=D.lines[i]; if((+l.amount>0) && !await askDlg("حذف السطر "+(i+1)+"؟", {kind:"del", yes:"نعم، احذف"})) return true; const j=D.lines.indexOf(l); if(S.vD===D && j>=0){ D.lines.splice(j,1); render(); } } return true; }
   if(/^acVdel_/.test(t.id)){ await delVoucher(t.dataset.vid); return true; }
@@ -3344,7 +3365,7 @@ document.addEventListener("click", async ev=>{
   const t=ev.target.closest("button"); if(!t) return;
   if(t.id==="langBtn" || t.id==="langBtn2"){ LANG = LANG==="en" ? "ar" : "en"; try{ localStorage.setItem("fayha-lang",LANG); }catch(e){} applyLang(); render(); return; }
   if(t.dataset.pdf){ exportPdf(t.dataset.pdf); return; }
-  if(t.dataset.tab){ if(t.dataset.tab==="record" && S.tab!=="record" && !Object.keys(S.pending).length){ S.site=""; S.siteWarn=false; } if(S.gFull) closeGFull(); S.supSel=null; S.scSel=null; S.eqSel=null; S.eqView=null; S.stSite=null; S.stDraft=null; S.tab=t.dataset.tab; if(S.tab==="acct") acPickSet(t.dataset.acpick||null); S.siteSel=null; S.edit=null; S.pv="list"; S.setupSel=null; if(S.tab==="people") S.rolesDraft=null; render(); window.scrollTo(0,0); return; }
+  if(t.dataset.tab){ if(t.dataset.tab==="record" && S.tab!=="record" && !Object.keys(S.pending).length){ S.site=""; S.siteWarn=false; } if(S.gFull) closeGFull(); S.supSel=null; S.scSel=null; S.eqSel=null; S.eqView=null; S.stSite=null; S.stDraft=null; S.tab=t.dataset.tab; if(S.tab==="acct") acPickSet(t.dataset.acpick||null); if(S.tab==="vat"){ S.vatPk=null; S.vatPer=""; } S.siteSel=null; S.edit=null; S.pv="list"; S.setupSel=null; if(S.tab==="people") S.rolesDraft=null; render(); window.scrollTo(0,0); return; }
   if(progressClick(t)) return;
   if(t.dataset.w && t.dataset.s){
     if(S.readOnly){ toast("لا تملك صلاحية التسجيل."); return; }
@@ -6064,7 +6085,9 @@ document.addEventListener("click", ev=>{
 });
 document.addEventListener("click", ev=>{
   const t=ev.target.closest("button"); if(!t) return;
-  if(S.tab==="acct" && (t.dataset.acsel||t.dataset.acadd||t.dataset.acdel||/^ac/.test(t.id||"")||t.id==="vatFiled"||t.id==="lgGo")){ acctClick(t); return; }
+  if(/^vatPk_/.test(t.id||"")){ S.vatPk=t.dataset.co||null; S.vatPer=""; render(); window.scrollTo(0,0); return; }
+  if(S.tab==="vat" && t.id==="vatFiled"){ acctClick(t); return; }
+  if(S.tab==="acct" && (t.dataset.acsel||t.dataset.acadd||t.dataset.acdel||/^ac/.test(t.id||"")||t.id==="lgGo")){ acctClick(t); return; }
   if(t.id==="vtSave"){ vatSaveCfg(); return; }
   if(t.dataset.ngo){ notifGo(t.dataset.ngo); return; }
   if(t.dataset.nhide){ notifHidSet(t.dataset.nhide, true); toast("أُخفي الإشعار"); render(); return; }
@@ -6073,7 +6096,7 @@ document.addEventListener("click", ev=>{
   if(S.tab==="leave" && (t.id==="lrqSend"||t.dataset.lrqok||t.dataset.lrqno||t.dataset.lrqdel||t.dataset.lrqrm||t.dataset.lrqconv||t.dataset.lrqconvok)){ lrqClick(t); return; }
   if(S.tab==="payees" && /^py(Add|Ed_|Del_)/.test(t.id||"")){ payeesClick(t); return; }
   if(S.tab==="chart" && (/^chCo_/.test(t.id||"")||t.dataset.chadd||t.dataset.chren||t.dataset.chdel||t.id==="ccAdd"||t.dataset.ccren||t.dataset.ccdel)){ chartClick(t); return; }
-  if(/^goVat_/.test(t.id||"")){ S.tab="acct"; acPickSet(t.dataset.co); S.acView="vat"; S.vatPer=t.dataset.per; render(); window.scrollTo(0,0); return; }
+  if(/^goVat_/.test(t.id||"")){ vatOpen(t.dataset.co, t.dataset.per); render(); window.scrollTo(0,0); return; }
   if(t.id==="hideVatHome"){ S.vatHomeHidden=true; render(); return; }
   if(t.id==="gpsBtn"){ if(!S.gpsBusy) gpsCheckIn(); return; }
   if(t.id==="gpsVisitBtn"){ if(!S.gpsBusy) gpsVisit(); return; }
