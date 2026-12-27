@@ -2300,7 +2300,7 @@ function vLineHtml(co, kind, l, i, n, pl, vOn){
       const ps=siteList().filter(s=>coOfSite(s.id)===co && s.project!==false && !s.done), cur=(l.cc||"").startsWith("s:")?l.cc:"";
       body=type+`<label class="f" style="flex:1;min-width:180px">المشروع<select ${F("cc")} data-raw><option value="">اختر المشروع…</option>${ps.map(s=>`<option value="s:${esc(s.id)}" ${cur==="s:"+s.id?"selected":""}>${esc(s.name)}</option>`).join("")}${cur && !ps.some(s=>"s:"+s.id===cur)?`<option value="${esc(cur)}" selected>${esc(ccName(co,cur))}</option>`:""}</select></label>
         <label class="f" style="flex:1;min-width:170px">الجهة (مثل البلدية)<select ${F("payee")} data-raw><option value="">اختر…</option>${pl.map(p=>`<option value="${esc(p.key)}" ${l.payee===p.key?"selected":""}>${esc(p.name)}</option>`).join("")}<option value="__new">+ جهة جديدة…</option></select></label><label class="f" style="min-width:110px">رقم الإيصال<input type="text" ${F("inv")} value="${esc(l.inv||"")}"></label>${amt}${note}`;
-      hint="يُحسب على كلفة المشروع، ويبقى في «التأمينات المستردة» حتى تسترده بسند قبض، فيُضاف إلى ربح المشروع. بلا ضريبة.";
+      hint="يُحسب على كلفة المشروع، ويظهر في صفحة المشروع «غير مسترد» حتى يرجع بسند قبض، فيُضاف إلى ربح المشروع. بلا ضريبة.";
     } else if(l.t==="wage"||l.t==="sal"){
       if(!l.mon) l.mon=wageMonDef((S.vD||{}).date);
       body=type+`<label class="f" style="min-width:160px">راتب شهر<select ${F("mon")}>${wageMonOpts(l.mon,(S.vD||{}).date)}</select></label>${amt}${note}`;
@@ -3046,28 +3046,6 @@ function acctDepsCard(s){
   const ds=depOfSite(s.id).sort((a,b)=>a.date<b.date?1:-1);
   return `<div class="card"><h2>التأمينات المستردة</h2>${ds.length?depTable(ds,false):'<div class="muted">لا توجد تأمينات على هذا المشروع.</div>'}${s.done?"":'<button type="button" class="btn solid" id="acPreDep" style="margin-top:8px">+ دفع تأمين لهذا المشروع</button>'}</div>`;
 }
-/* تبويب «التأمينات المستردة» لكل شركة: S.dq = {st, q} */
-const DEP_ST=[["open","غير مسترد"],["ret","مسترد"],["part","مسترد جزئياً"],["lost","مخصوم"],["","الكل"]];
-function depRows(co){
-  const q=S.dq||{}, st=q.st!=null?q.st:"open"; const all=depList().filter(d=>d.co===co).map(d=>({d,I:depInfo(d)})); const words=String(q.q||"").trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const l=all.filter(x=>(!st || x.I.k===st) && words.every(w=>(locName(x.d.site)+" "+payeeName(x.d.payee)+" "+(x.d.inv||"")+" "+(x.d.note||"")+" "+x.I.t+" "+x.d.amount+" "+money(+x.d.amount||0)).toLowerCase().includes(w))).sort((a,b)=>a.d.date<b.d.date?1:-1);
-  const sum=(a,f)=>a.reduce((n,x)=>n+f(x),0);
-  return {st, l, all, open:sum(all,x=>x.I.open), got:sum(all,x=>x.I.got), cut:sum(all,x=>x.I.cut)};
-}
-function renderAcctDeps(){
-  const co=entryCo(), C=coById(co), R=depRows(co);
-  return `<div class="tiles tiles3"><div class="tile t2"><b>${money(R.open)}</b><span>عند الجهات، لم يرجع بعد</span></div><div class="tile t1"><b>${money(R.got)}</b><span>رجع</span></div><div class="tile t3"><b>${money(R.cut)}</b><span>مخصوم ولن يرجع</span></div></div>
-  <div class="card"><h2>التأمينات المستردة – ${raw(C.name)}</h2><p class="muted">التأمين يُدفع بسند صرف نوعه «تأمين مسترد» ويُحسب على كلفة المشروع، ويرجع بسند قبض نوعه «استرداد تأمين» فيُضاف إلى ربح المشروع نفسه.</p>
-  <div class="row-tools">${DEP_ST.map(([k,t])=>{ const n=k?R.all.filter(x=>x.I.k===k).length:R.all.length; return `<button type="button" class="chipbtn" id="acDepSt_${k||"all"}" data-st="${k}" aria-pressed="${R.st===k}" style="${R.st===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t} (${n})</button>`; }).join("")}</div>
-  <div class="row-tools" style="align-items:flex-end"><label class="f" style="flex:1;min-width:200px">بحث<input type="search" id="depQ" value="${esc((S.dq||{}).q||"")}" placeholder="المشروع، الجهة، رقم الإيصال، المبلغ…"></label><button type="button" class="btn" id="acDepGo">عرض</button><button type="button" class="btn solid" id="acPreDep">+ دفع تأمين</button>${S.downloads?'<button type="button" class="btn" data-pdf="deps">PDF</button>':""}</div>
-  <div style="margin-top:8px">${R.l.length?depTable(R.l.map(x=>x.d),true):'<div class="muted">لا توجد تأمينات بهذه الشروط.</div>'}</div></div>`;
-}
-document.addEventListener("keydown", ev=>{ if(ev.key==="Enter" && ev.target && ev.target.id==="depQ"){ ev.preventDefault(); const b=$("acDepGo"); if(b) b.click(); } });
-function reportDeps(){
-  const co=entryCo(), C=coById(co), R=depRows(co); const sum=f=>money(R.l.reduce((a,x)=>a+f(x),0));
-  const body=`<div class="rpt-tiles"><div><b>${money(R.open)}</b>لم يرجع بعد</div><div><b>${money(R.got)}</b>رجع</div><div><b>${money(R.cut)}</b>مخصوم</div></div>`+rTable(["التاريخ","السند","المشروع","الجهة","الإيصال","المبلغ","الراجع","الحالة"], R.l.map(({d,I})=>[esc(d.date||""), "ص "+vchNo(d.no), esc(locName(d.site)), esc(payeeName(d.payee)), esc(d.inv||""), money(+d.amount||0), I.got?money(I.got):"", esc(I.t)+(I.last?" · "+esc(I.last):"")]), ["","","<b>المجموع</b>","","",`<b>${sum(x=>+x.d.amount||0)}</b>`,`<b>${sum(x=>x.I.got)}</b>`,""])+`<p class="rpt-note">${esc(C.name)} · المبالغ بالدرهم · حتى ${esc(todayStr())}.</p>`;
-  return {html:rptShell(`التأمينات المستردة – ${esc(C.name)}`, esc((DEP_ST.find(x=>x[0]===R.st)||["",""])[1]), body, "landscape"), orient:"landscape", name:`التأمينات-المستردة-${C.name}-${todayStr()}`};
-}
 /* ما ينقص المشروع قبل أن يصير منجزاً: الباقي على العميل والتأمينات غير المحسومة */
 function closeIssues(s){
   const a=acctSite(s.id), out=[]; if(Math.abs(a.remain)>0.005) out.push(!(a.contract>0) ? `العميل دفع ${money(a.got)} ولم تُسجَّل قيمة العقد` : a.remain>0 ? `باقٍ على العميل ${money(a.remain)} درهم` : `العميل دفع زيادة ${money(-a.remain)} درهم`);
@@ -3116,8 +3094,9 @@ function renderAcct(m){
   else {
     if(S.acView==="pl" && !prof) S.acView="proj";
     if(pk==="all" && !["proj","parties","pl"].includes(S.acView)) S.acView="proj";
+    if(S.acView==="deps") S.acView="entry"; // تبويب حُذف 27-12-2026
     const v=S.acView||"entry";
-    const views = pk==="all" ? [["proj","المشاريع"]].concat(prof?[["pl","الأرباح والخسائر"]]:[]).concat([["parties","الموردون والمقاولون"]]) : [["entry","✎ تسجيل"],["box","الصناديق"],["clients","العملاء"],["parties","الموردون والمقاولون"],["ledger","كشف الحسابات"],["deps","التأمينات المستردة"],["proj","المشاريع"]].concat(prof?[["pl","الأرباح والخسائر"]]:[]).concat(vatCfg(pk)?[["vat","الضريبة"]]:[]);
+    const views = pk==="all" ? [["proj","المشاريع"]].concat(prof?[["pl","الأرباح والخسائر"]]:[]).concat([["parties","الموردون والمقاولون"]]) : [["entry","✎ تسجيل"],["box","الصناديق"],["clients","العملاء"],["parties","الموردون والمقاولون"],["ledger","كشف الحسابات"],["proj","المشاريع"]].concat(prof?[["pl","الأرباح والخسائر"]]:[]).concat(vatCfg(pk)?[["vat","الضريبة"]]:[]);
     h+=`<div class="row-tools">${views.map(([k,t])=>`<button type="button" class="chipbtn" id="acView_${k}" aria-pressed="${v===k}" style="${v===k?"border-color:var(--accent);color:var(--accent);font-weight:700":""}">${t}</button>`).join("")}</div>`;
     if(v==="entry") h+=renderAcctEntry();
     else if(v==="ledger") h+=maskBuild(renderAcctLedger);
@@ -3126,7 +3105,6 @@ function renderAcct(m){
     else if(v==="clients") h+=renderAcctClients();
     else if(v==="parties"){ S.eye=false; h+=renderAcctParties(); }
     else if(v==="vat") h+=renderAcctVat();
-    else if(v==="deps") h+=renderAcctDeps();
     else h+=maskBuild(()=>{ let h="";
       const l=acctProjects().filter(x=>!S.acCo || coOfSite(x.id)===S.acCo); const T={c:0,g:0,p:0}; l.forEach(x=>{ const a=acctSite(x.id); T.c+=a.contract; T.g+=a.got; if(prof && a.contract) T.p+=acctProfit(x); });
       const withC=l.filter(x=>acctSite(x.id).contract);
@@ -3187,8 +3165,6 @@ async function acctClick(t){
   if(t.id==="acPreDep"||/^acDepRet_/.test(t.id||"")){ const d=t.dataset.id&&depById(t.dataset.id); const id=S.acctSel; S.acCo=d?d.co:id?coOfSite(id):entryCo(); S.acPick=S.acCo; S.vD=null; S.acEdit=null; S.vView=null; S.acView="entry"; S.acEntry=d?"rv":"pv"; S.acPre=null;
     const D=vDraft(S.acCo,S.acEntry); D.lines=[vNewLine(D.kind, d?{t:"depr",dep:d.id}:{t:"dep",cc:id?"s:"+id:""})]; if(d) D.lines[0].amount=depInfo(d).rest; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
   if(/^acDepV_/.test(t.id||"")){ const h=vchHead(t.dataset.vid); if(!h) return true; S.acCo=h.co; S.acPick=h.co; S.acView="entry"; S.acEntry=h.kind; S.vD=null; S.acEdit=null; S.vView={vid:h.vid}; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
-  if(/^acDepSt_/.test(t.id||"")){ S.dq={...(S.dq||{}), st:t.dataset.st}; render(); return true; }
-  if(t.id==="acDepGo"){ S.dq={...(S.dq||{}), q:$("depQ").value}; render(); return true; }
   if(/^acDepLost_/.test(t.id||"")){ const d=depById(t.dataset.id); if(!d) return true; const I=depInfo(d); const why=await askText("سبب خصم التأمين ("+money(I.rest)+" درهم)"); if(!why) return true;
     if(await acctMutate(D=>{ if(!(D.deps||[]).some(x=>x.id===d.id)) return false; D.deps=D.deps.map(x=>x.id===d.id?{...x, lost:{note:why, date:todayStr(), by:S.me}}:x); }, {k:"acct", a:"dep-lost", co:coName(d.co), site:locName(d.site), amount:I.rest})) toast("سُجّل التأمين مخصوماً، ويبقى كلفة على المشروع"); return true; }
   if(/^acDepUnl_/.test(t.id||"")){ const d=depById(t.dataset.id); if(!d || !await askDlg("إلغاء علامة «مخصوم»؟\nيرجع التأمين إلى «غير مسترد».", {kind:"ok"})) return true;
@@ -5429,7 +5405,7 @@ html,body{background:#fff!important;margin:0!important;padding:0!important;min-h
 }
 async function exportPdf(kind){
   if(!S.downloads){ toast("تحميل الملفات غير متاح هنا. افتح التطبيق من متصفح Chrome."); return; }
-  const rep = ({today:reportToday, month:reportMonth, pay:reportPay, project:reportProject, projects:reportProjects, subc:reportSubc, subcOne:reportSubcOne, vat:reportVat, ledger:reportLedger, voucher:reportVoucher, box:reportBox, client:reportClient, pl:reportPl, ptStmt:reportPtStmt, deps:reportDeps, leave:reportLeave, ended:reportEnded, equip:reportEquip, stock:reportStock, sup:reportSup, supV:reportSupV})[kind]();
+  const rep = ({today:reportToday, month:reportMonth, pay:reportPay, project:reportProject, projects:reportProjects, subc:reportSubc, subcOne:reportSubcOne, vat:reportVat, ledger:reportLedger, voucher:reportVoucher, box:reportBox, client:reportClient, pl:reportPl, ptStmt:reportPtStmt, leave:reportLeave, ended:reportEnded, equip:reportEquip, stock:reportStock, sup:reportSup, supV:reportSupV})[kind]();
   if(!rep) return;
   if(IS_DESK){ try{ await printRep(rep); return; }catch(e){} }
   toast("جارٍ تجهيز ملف PDF…");
