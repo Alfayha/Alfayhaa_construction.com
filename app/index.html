@@ -3604,6 +3604,11 @@ async function saveLists(){
   catch(e){ toast(e&&e.code==="invalid_argument" ? "لا تملك صلاحية تعديل القوائم." : "لم تُحفظ القوائم. حاول مرة أخرى."); }
 }
 
+/* من 01-01-2027 (قرار صاحب الشركة 30-12-2026): يوم «مقطوعية» للحضور فقط ومبلغه صفر في الرواتب وفي كلفة المشروع، لعامل المقطوعية ولصاحب الراتب الشهري (يُخصم يومه من راتبه).
+   أجر المقطوعية حسبة المهندس (بالمتر) تُسجَّل بسند صرف على المشروع. يوم «شهري» لعامل المقطوعية = أجرة يومه. */
+function pieceZero(mon){ return mon>=WAGE_FROM; }
+function payFormula(mon){ return "الصافي = الراتب − (أيام المقطوعية + أيام الغياب + أيام الإجازة بدون راتب) × أجر اليوم"+(pieceZero(mon)?"":" + أيام المقطوعية × أجرة المقطوعية")+"."; }
+function pieceNote(mon){ return pieceZero(mon) ? "يوم «مقطوعية» للحضور فقط ومبلغه صفر، وأجر المقطوعية يُسجَّل بسند صرف على المشروع حسب حسبة المهندس. عامل المقطوعية (بلا راتب شهري) يأخذ أجرة يومه عن أيام «شهري» فقط." : "عامل المقطوعية (بلا راتب شهري) يأخذ أجرة المقطوعية عن كل يوم حضور، شهري أو مقطوعية."; }
 /* ---------- payroll: rates in box/pay (owner writes; owner and full-access read). Daily rate = salary / 30.
    Net = salary − (piecework days + absent days) × daily + piecework days × piecework rate. Leave is paid. ---------- */
 const money = n => S.mask ? "••••" : (Math.round(n*100)/100).toLocaleString("en-US",{minimumFractionDigits:0,maximumFractionDigits:2});
@@ -3618,13 +3623,13 @@ function payRowsBase(mon){
   let ws=workers().filter(w=>showInMonth(w,mon,per[w.id])); if(S.jobFilter!=="الكل") ws=ws.filter(w=>(w.job||"عامل")===S.jobFilter);
   return ws.map(w=>{ const p=per[w.id]||{"شهري":0,"مقطوعية":0,"غائب":0,"إجازة":0,L:0}; const r=rates[w.id]||{};
     const en=endedOf(w.id); const endM = en && mon >= en.date.slice(0,7) ? en.date : "";
-    const sal=+r.salary||0, rate=+r.piece||0, M=p["شهري"], P=p["مقطوعية"], A=p["غائب"], F=p.F||0;
+    const sal=+r.salary||0, rate=+r.piece||0, M=p["شهري"], P=p["مقطوعية"], A=p["غائب"], F=p.F||0, pr=pieceZero(mon)?0:rate;   // pr = أجرة يوم «مقطوعية»
     const L = (w.job==="مهندس" ? 0 : (p.L||0)) + (p.UL||0);   // long leave: unpaid for workers, paid for engineers; + approved short leave without pay
     // piecework worker (no monthly salary): every present day, monthly or piecework, is paid at the piecework rate
-    if(!sal && rate){ const add=(M+P)*rate; return {w,F,sal,rate,daily:rate,P,M,A,L,dedP:0,dedA:0,dedL:0,add,net:add,piece:true,missing:false,endM}; }
+    if(!sal && rate){ const add=M*rate+P*pr; return {w,F,sal,rate,daily:rate,P,M,A,L,dedP:0,dedA:0,dedL:0,add,net:add,piece:true,missing:false,endM}; }
     // month the contract ended: paid only for the days actually worked
-    if(endM){ const daily=sal/30, add=P*rate, net=M*daily+add; return {w,F,sal,rate,daily,P,M,A,L:0,dedP:0,dedA:0,dedL:0,add,net,piece:false,missing:!r.salary && !r.piece,endM}; }
-    const daily=sal/30, dedP=P*daily, dedA=A*daily, dedL=L*daily, add=P*rate, net=sal-dedP-dedA-dedL+add;
+    if(endM){ const daily=sal/30, add=P*pr, net=M*daily+add; return {w,F,sal,rate,daily,P,M,A,L:0,dedP:0,dedA:0,dedL:0,add,net,piece:false,missing:!r.salary && !r.piece,endM}; }
+    const daily=sal/30, dedP=P*daily, dedA=A*daily, dedL=L*daily, add=P*pr, net=sal-dedP-dedA-dedL+add;
     return {w,F,sal,rate,daily,P,M,A,L:Math.round(L*100)/100,dedP,dedA,dedL,add,net,piece:false,missing:!r.salary && !r.piece,endM}; });
 }
 function renderPay(m){
@@ -3639,16 +3644,16 @@ function renderPay(m){
     return;
   }
   const frz=!!frozenRates(S.month);
-  const rows=payRowsCo(S.month); const tot=rows.reduce((a,r)=>a+r.net,0); const missing=rows.filter(r=>r.missing).length; const noRate=rows.filter(r=>!r.piece && r.sal && r.P && !r.rate);
+  const rows=payRowsCo(S.month); const tot=rows.reduce((a,r)=>a+r.net,0); const missing=rows.filter(r=>r.missing).length; const noRate=pieceZero(S.month)?[]:rows.filter(r=>!r.piece && r.sal && r.P && !r.rate);
   m.innerHTML = head+payCoBar()+`${loaded?"":'<div class="muted">جارٍ تحميل تسجيلات الشهر…</div>'}
   ${frz?'<div class="banner">رواتب هذا الشهر مثبّتة كما كانت عند نهايته. تعديل الرواتب يؤثر على الشهر الحالي وما بعده فقط.</div>':""}
   ${noRate.length?`<div class="banner err">عمال بالراتب الشهري عندهم أيام مقطوعية وأجرة المقطوعية عندهم صفر، فيُخصم يومهم ولا يُضاف لهم شيء: ${noRate.map(r=>raw(r.w.name)).join("، ")}.${S.isOwner?" اضغط «تعديل الرواتب» وأدخل أجرة المقطوعية لهم.":""}</div>`:""}
   ${missing?`<div class="banner">${missing} بدون راتب مسجّل.${S.isOwner?" اضغط «تعديل الرواتب» لإدخالها.":""}</div>`:""}
   <div class="tiles"><div class="tile t5"><b>${money(tot)}</b><span>مجموع الصافي (درهم)</span></div><div class="tile t2"><b>${money(rows.reduce((a,r)=>a+r.add,0))}</b><span>أجرة المقطوعية</span></div><div class="tile t3"><b>${money(rows.reduce((a,r)=>a+r.dedA,0))}</b><span>خصم الغياب</span></div></div>
   <div class="card"><div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th class="n">الراتب</th><th class="n">أجر اليوم</th><th class="n">أيام شهري</th><th class="n">أيام مقطوعية</th><th class="n">خصم المقطوعية</th><th class="n">أيام غياب</th><th class="n">خصم الغياب</th><th class="n">إجازة بدون راتب</th><th class="n">خصم الإجازة</th><th class="n">أجرة المقطوعية</th><th class="n">ساعات إضافي</th><th class="n">مبلغ الإضافي</th><th class="n">الخصومات</th><th class="n">الصافي</th></tr></thead>
-  <tbody>${rows.map(r=>`<tr><td>${numName(r.w)}${r.endM?`<br><span class="muted" style="font-size:11px;color:var(--s3)">أُلغي عقده في ${esc(r.endM)} · يُحسب له أيام العمل الفعلي</span>`:""}</td><td class="n">${r.missing?'<span class="muted">–</span>':money(r.sal)}</td><td class="n">${money(r.daily)}</td><td class="n">${r.M}</td><td class="n">${r.P}</td><td class="n">${r.dedP?"−"+money(r.dedP):0}</td><td class="n">${r.A}${friTxt(r.F)}</td><td class="n">${r.dedA?"−"+money(r.dedA):0}</td><td class="n">${r.L}</td><td class="n">${r.dedL?"−"+money(r.dedL):0}</td><td class="n">${(!r.piece && r.sal && r.P && !r.rate)?'<b style="color:var(--s3)">؟ 0</b>':(r.add?"+"+money(r.add):0)}</td><td class="n">${r.otH||0}</td><td class="n">${r.otAmt?"+"+money(r.otAmt):0}</td><td class="n">${r.pen?"−"+money(r.pen):0}</td><td class="n"><b>${money(r.net)}</b></td></tr>`).join("")}
+  <tbody>${rows.map(r=>`<tr><td>${numName(r.w)}${r.endM?`<br><span class="muted" style="font-size:11px;color:var(--s3)">أُلغي عقده في ${esc(r.endM)} · يُحسب له أيام العمل الفعلي</span>`:""}</td><td class="n">${r.missing?'<span class="muted">–</span>':money(r.sal)}</td><td class="n">${money(r.daily)}</td><td class="n">${r.M}</td><td class="n">${r.P}</td><td class="n">${r.dedP?"−"+money(r.dedP):0}</td><td class="n">${r.A}${friTxt(r.F)}</td><td class="n">${r.dedA?"−"+money(r.dedA):0}</td><td class="n">${r.L}</td><td class="n">${r.dedL?"−"+money(r.dedL):0}</td><td class="n">${(!pieceZero(S.month) && !r.piece && r.sal && r.P && !r.rate)?'<b style="color:var(--s3)">؟ 0</b>':(r.add?"+"+money(r.add):0)}</td><td class="n">${r.otH||0}</td><td class="n">${r.otAmt?"+"+money(r.otAmt):0}</td><td class="n">${r.pen?"−"+money(r.pen):0}</td><td class="n"><b>${money(r.net)}</b></td></tr>`).join("")}
   <tr><td><b>المجموع</b></td><td class="n"><b>${money(rows.reduce((a,r)=>a+r.sal,0))}</b></td><td></td><td class="n">${rows.reduce((a,r)=>a+r.M,0)}</td><td class="n">${rows.reduce((a,r)=>a+r.P,0)}</td><td class="n">−${money(rows.reduce((a,r)=>a+r.dedP,0))}</td><td class="n">${rows.reduce((a,r)=>a+r.A,0)}</td><td class="n">−${money(rows.reduce((a,r)=>a+r.dedA,0))}</td><td class="n">${Math.round(rows.reduce((a,r)=>a+r.L,0)*100)/100}</td><td class="n">−${money(rows.reduce((a,r)=>a+r.dedL,0))}</td><td class="n">+${money(rows.reduce((a,r)=>a+r.add,0))}</td><td class="n">${rows.reduce((a,r)=>a+r.otH,0)}</td><td class="n">+${money(rows.reduce((a,r)=>a+r.otAmt,0))}</td><td class="n">−${money(rows.reduce((a,r)=>a+r.pen,0))}</td><td class="n"><b>${money(tot)}</b></td></tr></tbody></table></div>
-  <p class="muted" style="margin:8px 0 0">الصافي = الراتب − (أيام المقطوعية + أيام الغياب + أيام الإجازة بدون راتب) × أجر اليوم + أيام المقطوعية × أجرة المقطوعية. أجر اليوم = الراتب ÷ 30. من 2027: الجمعة بين غياب الخميس وغياب السبت تُحسب غياباً للعمال. إجازة الساعات بدون راتب تُخصم بالساعة (أجر اليوم ÷ 8). من أُلغي عقده يُحسب له في شهر الإلغاء أيام العمل الفعلي فقط (أيام شهري × أجر اليوم + أيام المقطوعية × أجرتها). الإجازة اليومية مدفوعة، والإجازة الطويلة (بدء إجازة) بدون راتب للعمال ومدفوعة للمهندسين، والأيام غير المسجّلة لا تُخصم. عامل المقطوعية (بلا راتب شهري) يأخذ أجرة المقطوعية عن كل يوم حضور، شهري أو مقطوعية.</p></div>
+  <p class="muted" style="margin:8px 0 0">${payFormula(S.month)} أجر اليوم = الراتب ÷ 30. من 2027: الجمعة بين غياب الخميس وغياب السبت تُحسب غياباً للعمال. إجازة الساعات بدون راتب تُخصم بالساعة (أجر اليوم ÷ 8). من أُلغي عقده يُحسب له في شهر الإلغاء أيام العمل الفعلي فقط (أيام شهري × أجر اليوم${pieceZero(S.month)?"":" + أيام المقطوعية × أجرتها"}). الإجازة اليومية مدفوعة، والإجازة الطويلة (بدء إجازة) بدون راتب للعمال ومدفوعة للمهندسين، والأيام غير المسجّلة لا تُخصم. ${pieceNote(S.month)}</p></div>
   <div class="row-tools">${S.isOwner?'<button type="button" class="btn" id="payEdit">تعديل الرواتب</button>':""}${S.downloads?'<button type="button" class="btn" data-pdf="pay">تحميل PDF للطباعة</button>':""}<button type="button" class="btn" id="copyPay">نسخ كشف الرواتب</button></div>
   <textarea id="copyBox" hidden readonly aria-label="الجدول للنسخ"></textarea>`;
 }
@@ -4156,7 +4161,7 @@ function reportPay(){
   const body=rTable(["رقم","الاسم","الراتب","أجر اليوم","أيام شهري","أيام مقطوعية","خصم المقطوعية","أيام غياب","خصم الغياب","إجازة بدون راتب","خصم الإجازة","أجرة المقطوعية","ساعات إضافي","مبلغ الإضافي","الخصومات","الصافي"],
     rows.map(r=>[numOf(r.w), esc(r.w.name)+(r.endM?`<br><small>أُلغي عقده في ${esc(r.endM)} · أيام العمل الفعلي</small>`:""), money(r.sal), money(r.daily), r.M, r.P, r.dedP?"−"+money(r.dedP):0, r.A+(r.F?`<br><small>منها ${r.F===1?"جمعة":r.F+" جمع"} بين غيابين</small>`:""), r.dedA?"−"+money(r.dedA):0, r.L, r.dedL?"−"+money(r.dedL):0, r.add?"+"+money(r.add):0, r.otH||0, r.otAmt?"+"+money(r.otAmt):0, r.pen?"−"+money(r.pen):0, `<b>${money(r.net)}</b>`]),
     ["","<b>المجموع</b>",`<b>${money(sum("sal"))}</b>`,"",sum("M"),sum("P"),"−"+money(sum("dedP")),sum("A"),"−"+money(sum("dedA")),sum("L"),"−"+money(sum("dedL")),"+"+money(sum("add")),sum("otH"),"+"+money(sum("otAmt")),"−"+money(sum("pen")),`<b>${money(sum("net"))}</b>`])
-    +`<p class="rpt-note">الصافي = الراتب − (أيام المقطوعية + أيام الغياب + أيام الإجازة بدون راتب) × أجر اليوم + أيام المقطوعية × أجرة المقطوعية. يُضاف الإضافي (الساعات × أجر الساعة = أجر اليوم ÷ 8) وتُخصم العقوبات المعتمدة. أجر اليوم = الراتب ÷ 30. من 2027: الجمعة بين غياب الخميس وغياب السبت تُحسب غياباً للعمال. عامل المقطوعية (بلا راتب شهري) يأخذ أجرة المقطوعية عن كل يوم حضور، شهري أو مقطوعية. المبالغ بالدرهم.</p>
+    +`<p class="rpt-note">${payFormula(S.month)} يُضاف الإضافي (الساعات × أجر الساعة = أجر اليوم ÷ 8) وتُخصم العقوبات المعتمدة. أجر اليوم = الراتب ÷ 30. من 2027: الجمعة بين غياب الخميس وغياب السبت تُحسب غياباً للعمال. ${pieceNote(S.month)} المبالغ بالدرهم.</p>
     <div class="rpt-sign"><div>المحاسب<br><br>..................</div><div>المدير<br><br>..................</div></div>`;
   return {html:rptShell("كشف الرواتب", `الشهر: ${esc(S.month)}${S.jobFilter!=="الكل"?` · ${esc(S.jobFilter)}`:""}${payCoSub()}`, body, "landscape"), orient:"landscape", name:`كشف-الرواتب-${payCoSel()?payCoSel().name.replace(/\s+/g,"-")+"-":""}${S.month}`};
 }
@@ -5652,7 +5657,7 @@ function laborMap(mon){
   const out={sites:{}, leave:{}};
   for(const w of workers()){ const x=per[w.id]; if(!x || w.job==="مهندس") continue; const r=rates[w.id]||{}, sal=+r.salary||0, pc=+r.piece||0; const en=endedOf(w.id);
     const daily = en && mon>=en.date.slice(0,7) ? sal/30 : sal/Math.max(W, x.p.length+x.a+x.l, 1);
-    for(const e of x.p){ const k=e.site||""; const o=out.sites[k]||(out.sites[k]={days:0,cost:0,ppl:new Set()}); o.days++; o.ppl.add(w.id); o.cost += (e.status==="مقطوعية" || !sal) ? pc : daily; }
+    for(const e of x.p){ const k=e.site||""; const o=out.sites[k]||(out.sites[k]={days:0,cost:0,ppl:new Set()}); o.days++; o.ppl.add(w.id); o.cost += e.status==="مقطوعية" ? 0 : (sal ? daily : pc); }
     if(sal && x.l){ const c=payCoOf(w.id); out.leave[c]=(out.leave[c]||0)+x.l*daily; } }
   return memo[mon]=out;
 }
