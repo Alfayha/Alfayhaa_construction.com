@@ -160,6 +160,24 @@ th{font-size:12px;color:var(--muted);font-weight:600}
 td.n,th.n{text-align:center}
 tr:last-child td{border-bottom:0}
 .names{display:flex;flex-wrap:wrap;gap:6px}
+/* الفاتورة الإلكترونية */
+#einvPage,#eiList{display:flex;flex-direction:column;gap:12px} #einvPage .banner{margin:0}
+#einvPage .ei-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:10px} .ei-f .f{min-width:0} .ei-f input,.ei-f select{width:100%;min-width:0;box-sizing:border-box}
+.ei-f .f:last-child{grid-column:1/-1} @media (min-width:700px){.ei-f .f:last-child{grid-column:auto}}
+.ei-seg{display:flex;flex-wrap:wrap;gap:6px}
+.ei-seg button{all:unset;box-sizing:border-box;flex:1 1 auto;text-align:center;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:14px;cursor:pointer}
+.ei-seg button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.ei-seg button:focus-visible,.ei-row:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.ei-b{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:var(--s3);color:#fff;font-size:13px;font-weight:700}
+.ei-row{all:unset;box-sizing:border-box;display:flex;width:100%;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.ei-n,.ei-a{display:flex;flex-direction:column;gap:2px;min-width:0} .ei-a{text-align:left;flex-shrink:0} .ei-a b{font-size:17px;font-variant-numeric:tabular-nums}
+.ei-row small{color:var(--muted);font-size:13px}
+.ei-tot{display:flex;flex-wrap:wrap;gap:4px 18px;padding-top:12px;font-variant-numeric:tabular-nums}
+.ei-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:10px 0} .ei-kv>div{display:flex;flex-direction:column;overflow-wrap:anywhere} .ei-kv .muted{font-size:13px}
+.ei-sum{border-block:1px solid var(--line);padding:8px 0;margin-bottom:10px;font-variant-numeric:tabular-nums} .ei-sum>div{display:flex;justify-content:space-between;padding:3px 0} .ei-sum .big{font-size:18px}
+.ei-o{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)} .ei-o label{display:flex;gap:10px;align-items:center;min-height:44px;flex:1 1 180px;cursor:pointer} .ei-o label span{display:flex;flex-direction:column} .ei-o small{color:var(--muted)} .ei-o input[type=checkbox]{width:20px;height:20px;flex-shrink:0}
+.ei-o input[type=number]{width:130px;box-sizing:border-box;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-size:15px}
+.ei-chk{margin-top:10px;padding:10px 12px;border-radius:10px} .ei-chk.ok{background:var(--s1-bg);color:var(--s1)} .ei-chk.no{background:var(--s3-bg);color:var(--s3)}
 .pill{padding:4px 10px;border-radius:999px;font-size:13px;background:var(--bg);border:1px solid var(--line)}
 .pill.abs{background:var(--s3-bg);color:var(--s3);border-color:transparent}
 .muted{color:var(--muted);font-size:13px}
@@ -1313,6 +1331,7 @@ const NOTIF_TYPES=[
   {k:"lic", t:"رخص المقاولين"},
   {k:"rent", t:"معدات مستأجرة لم تُرجَع"},
   {k:"vat", t:"إقرارات الضريبة"},
+  {k:"einv", t:"الفواتير الإلكترونية"},
   {k:"clients", t:"عملاء متأخرون في الدفع"},
   {k:"backup", t:"تذكير النسخة الاحتياطية"},
   {k:"leave", t:"طلبات الإجازة"}
@@ -1351,6 +1370,7 @@ function notifAll(){
   }
   if(S.subcLoaded && myTabs().includes("subc")) for(const c of scData().list){ const s=licState(c); if(s) add("lic", s==="expired"?2:1, `رخصة ${c.name}: ${s==="expired"?"منتهية منذ":"تنتهي"} ${c.licExp}`, "subc"); }
   if(S.equipLoaded && myTabs().includes("equip")) for(const it of eqAlerts()) add("rent",1,`${it.name} مستأجرة منذ ${it.rent.from} ولم تُرجَع`,"equip");
+  if(einvOn() && einvNew().length) add("einv",1,`${einvNew().length===1?"فاتورة إلكترونية واحدة":einvNew().length+" فواتير إلكترونية"} بانتظار المراجعة`,"einv");
   if(canManage() && vatCfg() && S.acctLoaded) for(const c of companies().filter(c=>c.on)){ for(const p of vatPeriods(c.id).filter(p=>t>p.end && !vatFiledRec(c.id,p.key))) add("vat", t>p.due?2:1, `${c.name}: إقرار ${vatPeriodLabel(p)}، ${t>p.due?"تجاوز آخر موعد":"آخر موعد"} ${p.due}`, "vat:"+c.id+":"+p.key); }
   if(canManage() && S.acctLoaded) for(const s of acctProjects()){ const a=acctSite(s.id); if(!a.contract) continue; const o=Math.round(overall(s)), pp=acPct(a.got,a.contract); if(o-pp>=15) add("clients",1,`${s.name}: الإنجاز ${o}% والمدفوع ${pp}%`,"clients"); }
   if(lrqCanRequest()){ if(canManage()){ const n=lrqList().filter(r=>r.status==="pending").length; if(n) add("leave",1,`${n} طلب إجازة بانتظار موافقتك`,"leave"); }
@@ -1366,6 +1386,7 @@ function notifGo(go){
   else if(go==="clients"){ S.tab="acct"; acPickSet("all"); S.acView="proj"; }
   else if(go.startsWith("vat:")){ const [,co,per]=go.split(":"); vatOpen(co, per); }
   else if(go==="stock"){ if(canManage()){ S.tab="equip"; S.eqView="stock"; S.stSite=null; S.stDraft=null; } else S.tab="moves"; }
+  else if(go==="einv"){ if(!canManage()) return; S.einvOn=true; S.tab="einv"; S.eU=null; einvSync(true); }
   else if(go==="equip"){ S.tab="equip"; S.eqSel=null; }
   else S.tab=go;
   render(); window.scrollTo(0,0);
@@ -1386,7 +1407,7 @@ function notifAllowed(k){
   if(k==="backup") return S.isOwner; if(k==="leave") return lrqCanRequest(); return canManage();
 }
 function notifHomeCard(){
-  const l=notifList().filter(i=>["count","att","lic","rent","clients","backup","leave"].includes(i.k) && notifOn(i.k)); if(!l.length || S.notifHomeHidden) return "";
+  const l=notifList().filter(i=>["count","att","einv","lic","rent","clients","backup","leave"].includes(i.k) && notifOn(i.k)); if(!l.length || S.notifHomeHidden) return "";
   const bad=l.some(i=>i.lvl===2);
   return `<div class="card" role="status" style="border-color:${bad?"var(--s3)":"var(--s4)"}"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="color:${bad?"var(--s3)":"var(--s4)"}">🔔 تنبيهات (${l.length})</b><button type="button" class="btn" data-tab="notif" style="padding:4px 12px">الكل</button></div>
   <div class="list" style="margin-top:6px">${l.slice(0,5).map(i=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:14px;color:${i.lvl===2?"var(--s3)":"var(--ink)"}">${raw(i.text)}</span><span style="display:flex;gap:2px;flex-shrink:0"><button type="button" class="ic" data-ngo="${esc(i.go)}" aria-label="فتح">›</button><button type="button" class="ic" data-nhide="${esc(notifKey(i))}" aria-label="إخفاء">✕</button></span></div>`).join("")}${l.length>5?`<div class="muted">و${l.length-5} أخرى…</div>`:""}</div></div>`;
@@ -1396,7 +1417,7 @@ function notifBadge(){ const n=notifList().filter(i=>i.lvl>0).length; document.q
 /* ---------- القائمة الجانبية ☰ ---------- */
 const BAR_ORDER=["home","record","today","progress","sup","extra"];
 function barTabs(keys){ return BAR_ORDER.filter(k=>keys.includes(k)).slice(0,5); }
-function extraTabs(){ const l=[]; if(S.roleKnown && myRole()!=="pending") l.push("notif"); if(lrqCanRequest()) l.push("leave"); if(S.roleKnown && canManage()) l.push("acct","vat","chart","payees","vatset","hours"); if(S.isOwner || hdCan()) l.push("backup"); return l; }
+function extraTabs(){ const l=[]; if(S.roleKnown && myRole()!=="pending") l.push("notif"); if(lrqCanRequest()) l.push("leave"); if(S.roleKnown && canManage()) l.push("acct","vat",...(einvOn()?["einv"]:[]),"chart","payees","vatset","hours"); if(S.isOwner || hdCan()) l.push("backup"); return l; }
 const DW_ICONS={
   hours:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
   backup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v4h16v-4"/></svg>',
@@ -1476,8 +1497,8 @@ async function pushBack(){
   if(!want || S.pushBusy) return; S.pushBusy=true; if(S.tab==="notif") render();
   try{ await pushSub(); }catch(e){} S.pushBusy=false; if(S.tab==="notif") render(); }
 // الضغط على الإشعار يفتح قسمه
-S.pushGo=(()=>{ try{ const u=new URL(location.href), g=u.searchParams.get("go"); if(!g) return null; u.searchParams.delete("go"); history.replaceState(null,"",u.pathname+u.search+u.hash); return /^(home|sup|leave|equip|stock|moves|att|notif)$/.test(g)?g:null; }catch(e){ return null; } })();
-if("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e=>{ const g=e.data&&e.data.go; if(/^(home|sup|leave|equip|stock|moves|att|notif)$/.test(g||"")){ S.pushGo=g; render(); } });
+S.pushGo=(()=>{ try{ const u=new URL(location.href), g=u.searchParams.get("go"); if(!g) return null; u.searchParams.delete("go"); history.replaceState(null,"",u.pathname+u.search+u.hash); return /^(home|sup|leave|equip|stock|moves|att|notif|einv)$/.test(g)?g:null; }catch(e){ return null; } })();
+if("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e=>{ const g=e.data&&e.data.go; if(/^(home|sup|leave|equip|stock|moves|att|notif|einv)$/.test(g||"")){ S.pushGo=g; render(); } });
 function isInstalled(){ return (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone===true; }
 async function doInstall(){
   if(installEvt){ installEvt.prompt(); try{ await installEvt.userChoice; }catch(e){} installEvt=null; return; }
@@ -1497,8 +1518,8 @@ function openDrawer(){
   const item=(k,label,icon,attr)=>`<button type="button" class="dw-item" ${attr} ${S.tab===k?'aria-current="page"':""}>${icon}<span>${label}</span></button>`;
   const rest=keys.filter(k=>!bar.includes(k));
   let h="";
-  const exAll=extraTabs(); const ex=exAll.filter(k=>k!=="acct" && k!=="vat" && k!=="notif" && k!=="leave");
-  if(rest.length || exAll.includes("acct")) h+=`<div class="dw-sec">الأقسام</div>`+(exAll.includes("acct")?companies().map(c=>item("acct_"+c.id,"حسابات "+esc(c.name),DW_ICONS.acct,`data-tab="acct" data-acpick="${c.id}"`)).join("")+item("acct_all","الشركتان معاً (مشاهدة)",DW_ICONS.acct,'data-tab="acct" data-acpick="all"')+(vatCfg()?item("vat","الضريبة",DW_ICONS.acct,'data-tab="vat"'):""):"")+rest.map(k=>item(k,TAB_LABELS[k],ICONS[k],`data-tab="${k}"`)).join("");
+  const exAll=extraTabs(); const ex=exAll.filter(k=>k!=="acct" && k!=="vat" && k!=="einv" && k!=="notif" && k!=="leave");
+  if(rest.length || exAll.includes("acct")) h+=`<div class="dw-sec">الأقسام</div>`+(exAll.includes("acct")?companies().map(c=>item("acct_"+c.id,"حسابات "+esc(c.name),DW_ICONS.acct,`data-tab="acct" data-acpick="${c.id}"`)).join("")+item("acct_all","الشركتان معاً (مشاهدة)",DW_ICONS.acct,'data-tab="acct" data-acpick="all"')+(vatCfg()?item("vat","الضريبة",DW_ICONS.acct,'data-tab="vat"'):"")+(exAll.includes("einv")?item("einv","الفاتورة الإلكترونية"+(einvNew().length?` <b style="background:var(--s3);color:#fff;border-radius:10px;padding:0 8px;font-size:13px">${einvNew().length}</b>`:""),DW_ICONS.acct,'data-tab="einv"'):""):"")+rest.map(k=>item(k,TAB_LABELS[k],ICONS[k],`data-tab="${k}"`)).join("");
   if(ex.length) h+=`<div class="dw-sec">الإعدادات</div>`+ex.map(k=>item(k,k==="hours"?"أوقات الدوام":k==="vatset"?"الشركات والضريبة":k==="chart"?"شجرة الحسابات":k==="payees"?"الجهات":"النسخ الاحتياطي",DW_ICONS[k]||DW_ICONS.acct,`data-tab="${k}"`)).join("");
   if(exAll.includes("leave")){ const pn=canManage()?lrqList().filter(r=>r.status==="pending").length:0; h=item("leave", "طلبات الإجازة"+(pn?` <b style="background:var(--s3);color:#fff;border-radius:10px;padding:0 8px;font-size:13px">${pn}</b>`:""), DW_ICONS.leave, 'data-tab="leave"')+h; }
   if(exAll.includes("notif")){ const n=notifList().length; h=item("notif", "🔔 الإشعارات"+(n?` <b style="background:var(--s3);color:#fff;border-radius:10px;padding:0 8px;font-size:13px">${n}</b>`:""), DW_ICONS.bell, 'data-tab="notif"')+h; }
@@ -1652,6 +1673,7 @@ function render(){
   else if(S.tab==="sup") renderSup(m);
   else if(S.tab==="acct") renderAcct(m);
   else if(S.tab==="vat") renderVatPage(m);
+  else if(S.tab==="einv") renderEinv(m);
   else if(S.tab==="hours") m.innerHTML=hoursSection();
   else if(S.tab==="vatset") m.innerHTML=vatSection();
   else if(S.tab==="chart") m.innerHTML=renderChart();
@@ -2262,7 +2284,7 @@ function vFromRec(vid){
     if(L.src==="sup") return {id:r.id, t:"sup", vendor:r.vendor||"", amount:+r.amount||0, inv:r.inv||"", note:r.note||""};
     return {id:r.id, t:"sub", kid:r.kid||"", amount:+r.amount||0, vat:vatSPay(r), note:r.note||""}; });
   lines.forEach((l,i)=>{ l.atts=vAtts(h.lines[i].r); });
-  return {kind:h.kind, co:h.co, vid, no:h.no, date:h.date, box:h.box, note:h.note, lines, by:h.by, at:h.at};
+  return {kind:h.kind, co:h.co, vid, no:h.no, date:h.date, box:h.box, note:h.note, lines, by:h.by, at:h.at, ...(h.lines[0].r.einv?{einv:h.lines[0].r.einv}:{})};
 }
 function vlTax(l, co, kind){
   if(l.t==="dep"||l.t==="depr") return 0;
@@ -2337,7 +2359,7 @@ function vLineHtml(co, kind, l, i, n, pl, vOn){
 }
 function voucherForm(co, kind){
   const C=coById(co); const D=vDraft(co,kind); const ed=!!D.vid; const vOn=!!vatCfg(co); const pl=payeeList();
-  return `<div id="vForm"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:2px solid var(--accent);padding-bottom:6px;margin-bottom:4px;flex-wrap:wrap"><b style="font-size:17px">${ed?"تعديل ":""}${kind==="pv"?"سند صرف":"سند قبض"} رقم <span id="vTitleNo">${vchNo(vDraftNo(D))}</span></b><span class="muted">${raw(C.name)}</span>${ed?'<button type="button" class="btn" id="acEditCancel">إلغاء التعديل</button>':""}</div>
+  return `<div id="vForm"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:2px solid var(--accent);padding-bottom:6px;margin-bottom:4px;flex-wrap:wrap"><b style="font-size:17px">${ed?"تعديل ":""}${kind==="pv"?"سند صرف":"سند قبض"} رقم <span id="vTitleNo">${vchNo(vDraftNo(D))}</span></b><span class="muted">${raw(C.name)}</span>${ed?'<button type="button" class="btn" id="acEditCancel">إلغاء التعديل</button>':""}</div>${D.einv&&!ed?`<div class="muted" style="margin:4px 0">📄 من الفاتورة الإلكترونية رقم ${raw(D.lines[0]&&D.lines[0].inv||"")}. تُعتمد عند حفظ السند.</div>`:""}
   <div class="row-tools" style="align-items:flex-end">
     <label class="f" style="min-width:140px">التاريخ<input type="date" id="vDate" value="${esc(D.date)}"></label>
     <label class="f" style="min-width:190px">${kind==="pv"?"من صندوق":"إلى صندوق"}<select id="vBox">${D.box?"":'<option value="" selected>اختر…</option>'}${BOXES.map(([k,t])=>`<option value="${k}" ${D.box===k?"selected":""}>${t}</option>`).join("")}</select></label>
@@ -2513,6 +2535,7 @@ async function vchWrite(vid, kind, co, build, ev){
     const A={...a, pays:arrOf(a.pays), exp:arrOf(a.exp), payees:arrOf(a.payees), wages:arrOf(a.wages), deps:arrOf(a.deps), depRef:arrOf(a.depRef), vat:{...((a.vat&&typeof a.vat==="object")?a.vat:{})}, seq:{...(a.seq||{})}};
     const Sx={...s, pays:arrOf(s.pays)}, K={...k, pays:arrOf(k.pays)};
     const mine=r=>(r.vid||r.id)===vid; const hadS=Sx.pays.some(r=>r.vid===vid), hadK=K.pays.some(r=>r.vid===vid);
+    const eiOf=v=>(([A.exp,A.pays,A.wages,A.deps,A.depRef,Sx.pays,K.pays].flat().find(r=>r.vid===v && r.einv))||{}).einv||null; const eiWas=vid?eiOf(vid):null;
     if(vid){ A.exp=A.exp.filter(r=>!mine(r)); A.pays=A.pays.filter(r=>!mine(r)); A.wages=A.wages.filter(r=>!mine(r)); A.deps=A.deps.filter(r=>!mine(r)); A.depRef=A.depRef.filter(r=>!mine(r)); Sx.pays=Sx.pays.filter(r=>r.vid!==vid); K.pays=K.pays.filter(r=>r.vid!==vid); }
     const res=build ? build(A, Sx, K) : {};
     if(res===false) return false;
@@ -2525,6 +2548,7 @@ async function vchWrite(vid, kind, co, build, ev){
     b.set(rA, {...A, updatedAt:now});
     if(hadS || Sx.pays.some(r=>r.vid===(res.vid||vid))) b.set(rS, {...Sx, updatedAt:now});
     if(hadK || K.pays.some(r=>r.vid===(res.vid||vid))) b.set(rK, {...K, updatedAt:now});
+    if(!await einvWithVch(b, res.vid||vid, eiWas, build?eiOf(res.vid||vid):null, res.no, A)) return false;
     await b.commit(); S.acct=A; S.supPriv=Sx; S.subc=K; if(ev) logEvent({...ev, no:res.no||ev.no});
     return res;
   }catch(e){ toast(e&&e.code==="permission_denied" ? "قاعدة البيانات رفضت الحفظ. أخبر Claude بهذه الرسالة." : "لم يُحفظ. تحقق من الإنترنت وحاول مرة أخرى."); return false; }
@@ -2551,7 +2575,7 @@ async function saveVoucher(kind){
   const vid=D.vid||newId("v"); const total=L.reduce((a,l)=>a+(+l.amount||0),0);
   const res=await vchWrite(ed?vid:"", kind, co, (A,Sx,K)=>{
     let no=D.no; if(!ed || renum){ const q=vSeqNext(A,Sx,K,co,kind,D.date); no=q.no; A.seq[q.key]=q.n; }
-    const now=Date.now(); const H={vid, no, co, date:D.date, box:D.box, vnote:(D.note||"").trim(), by:ed?(D.by||S.me):S.me, at:ed?(D.at||now):now, ...(ed?{editBy:S.me, editAt:now}:{})};
+    const now=Date.now(); const H={vid, no, co, date:D.date, box:D.box, vnote:(D.note||"").trim(), ...(D.einv?{einv:D.einv}:{}), by:ed?(D.by||S.me):S.me, at:ed?(D.at||now):now, ...(ed?{editBy:S.me, editAt:now}:{})};
     const spay={...(A.vat.spay||{})};
     for(const l0 of L){ const l=l0; const amount=+l.amount, note=(l.note||"").trim(); const H0=H; { const a=vAtts(l); var H1=a.length?{...H0, atts:a}:H0; }
       if(l.t==="depr"){ A.depRef.push({...H1, id:l.id||newId("dr"), dep:l.dep, amount, final:!!l.final, note}); continue; }
@@ -2707,6 +2731,8 @@ function stmtTable(t, R){
   <tr style="font-weight:700"><td colspan="4">المجموع</td><td class="n">${money(R.cr)}</td><td class="n">${money(R.dr)}</td><td class="n">${money(R.bal)}</td></tr></tbody></table></div>`;
 }
 function stmtRpt(t, R){ return rTable(stmtHead(t), R.rows.map(r=>[esc(r.date), esc(r.no), esc(r.text), esc(r.box||""), r.cr?money(r.cr):"", r.dr?money(r.dr):"", money(r.bal)]), ["","","<b>المجموع</b>","",`<b>${money(R.cr)}</b>`,`<b>${money(R.dr)}</b>`,`<b>${money(R.bal)}</b>`]); }
+function einvSubHtml(cid, co){ const ks=scData().contracts.filter(k=>k.cid===cid && (!co||coOfSite(k.site)===co)); const l=((S.subc&&Array.isArray(S.subc.einv))?S.subc.einv:[]).filter(e=>ks.some(k=>k.id===e.kid)).sort((a,b)=>a.date<b.date?1:-1); if(!l.length) return "";
+  return `<div class="card"><h2>فواتيره الإلكترونية المعتمدة</h2><p class="muted">للمقارنة مع المدفوع له. لا تغيّر الباقي له.</p><div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>الرقم</th><th>المشروع</th><th class="n">المجموع</th><th class="n">منها ضريبة</th></tr></thead><tbody>${l.map(e=>`<tr><td>${esc(e.date)}</td><td>${raw(e.no)}</td><td>${raw(locName((kById(e.kid)||{}).site))}</td><td class="n">${money(e.total)}</td><td class="n">${money(e.tax)}</td></tr>`).join("")}<tr style="font-weight:700"><td colspan="3">المجموع</td><td class="n">${money(l.reduce((a,e)=>a+e.total,0))}</td><td class="n">${money(l.reduce((a,e)=>a+e.tax,0))}</td></tr></tbody></table></div></div>`; }
 function renderAcctParties(){
   const co=S.acCo||""; const sel=S.ptSel;
   if(sel){ const sup=sel.t==="sup"; const P=sup?supVendor(sel.id):scById(sel.id);
@@ -2714,7 +2740,7 @@ function renderAcctParties(){
       return `<div class="row-tools"><button type="button" class="btn" id="acPtBack">› كل الموردين والمقاولين</button>${S.downloads?'<button type="button" class="btn" data-pdf="ptStmt">PDF</button>':""}</div>
       <div class="card"><h2>كشف حساب ${sup?"المورد":"المقاول"} «${raw(P.name)}»</h2><div class="muted">${co?esc(coName(co)):"الشركتان"}${co&&sup?" · الدفعات القديمة المسجّلة من قسم الموردين تظهر في «الشركتان» فقط.":""}</div></div>
       <div class="tiles"><div class="tile t5"><b>${money(R.cr)}</b><span>${sup?"قيمة الفواتير":"قيمة العقود"}</span></div><div class="tile t1"><b>${money(R.dr)}</b><span>المدفوع</span></div><div class="tile t2"><b>${money(R.bal)}</b><span>الباقي له</span></div>${!sup&&R.due?`<div class="tile t3"><b>${money(R.due)}</b><span>المستحق حسب الإنجاز</span></div>`:""}</div>
-      <div class="card">${stmtTable(sel.t, R)}</div>`; }
+      <div class="card">${stmtTable(sel.t, R)}</div>${sup?"":einvSubHtml(P.id,co)}`; }
     S.ptSel=null; }
   const vs=supData().vendors.map(v=>({v, R:supStmt(v.id,co)})).filter(x=>!co || x.R.rows.length).sort((a,b)=>b.R.bal-a.R.bal);
   const cs=scData().list.map(c=>({c, R:subStmt(c.id,co)})).filter(x=>!co || x.R.rows.length).sort((a,b)=>b.R.bal-a.R.bal);
@@ -3117,6 +3143,149 @@ function renderVatPage(m){
   m.innerHTML=`<div id="acctPage">${on.length>1?`<div class="row-tools" style="justify-content:space-between;align-items:center"><b style="font-size:19px">الضريبة · ${esc(C.name)}</b><button type="button" class="btn" id="vatPk_">تغيير الشركة</button></div>`:""}${renderAcctVat()}</div>`;
 }
 function vatOpen(co, per){ S.tab="vat"; S.vatPk=co; S.acCo=co; S.vatPer=per||""; }
+/* ---------- الفاتورة الإلكترونية (31-12-2026): فواتير الموردين والمقاولين من المزوّد المعتمد.
+   الخادم (alfayha-notify، ‎/einv) يستلمها، والبرنامج ينقلها إلى acct/einv = {list:[بانتظار المراجعة], seen:[معرّفات], map:{رقم المورد الضريبي:{t, vendor|kid|payee, acc, cc}}}.
+   بعد القرار تنتقل إلى acct/einv_YYYY-MM (شهر الفاتورة) بـ st:"ok"|"rej" و act:"sup"|"sub"|"exp"|"seen". لا شيء يدخل الحسابات قبل الاعتماد. الأسعار شاملة الضريبة كباقي البرنامج. */
+const EINV_T={new:"بانتظار المراجعة", ok:"المعتمدة", rej:"المرفوضة"}, EINV_ACT={sup:"طلب مواد", sub:"مقاول", exp:"سند صرف", seen:"تمت مراجعتها"};
+function einvOn(){ if(S.einvOn==null){ try{ S.einvOn=localStorage.getItem("einvOn")==="1"; }catch(e){ S.einvOn=false; } } return canManage() && (S.einvOn || einvNew().length>0 || !!((S.einv&&S.einv.seen)||[]).length); }
+function einvNew(){ return (S.einv&&Array.isArray(S.einv.list))?S.einv.list:[]; }
+function einvU(){ return S.eU||(S.eU={v:"new", mon:todayStr().slice(0,7), co:"", q:"", id:"", act:"", f:{}}); }
+function einvArc(m){ S.eArc=S.eArc||{}; if(!S.eArc[m] && S.db && /^\d{4}-\d{2}$/.test(m||"")){ S.eArc[m]={list:[], wait:true}; S.db.doc("acct/einv_"+m).onSnapshot(sn=>{ S.eArc[m]={list:(sn.exists&&Array.isArray(sn.data().list))?sn.data().list:[]}; softRender(); }, ()=>{ S.eArc[m]={list:[], err:true}; softRender(); }); } return S.eArc[m]||{list:[]}; }
+function einvFocused(){ const a=document.activeElement; return S.tab==="einv" && !!(a && a.closest && a.closest("#einvPage") && /INPUT|SELECT|TEXTAREA/.test(a.tagName)); }
+const einvMon=x=>/^\d{4}-\d{2}/.test(x.date||"")?x.date.slice(0,7):todayStr().slice(0,7);
+const einvNo=s=>String(s||"").replace(/\s/g,"").toLowerCase();
+const einvSgn=x=>x.type==="cr"?-1:1;
+/* الشركة من الرقم الضريبي للمشتري؛ رقم Peppol (0235:…) هو أول 10 أرقام من الرقم الضريبي */
+function einvCo(x){ if(x.co) return x.co; const n=String(x.bTrn||"").replace(/\D/g,""), t=String(x.bId||"").split(":").pop().replace(/\D/g,""); const c=companies().find(c=>{ const k=String(c.trn||"").replace(/\D/g,""); return k.length===15 && (k===n || (t.length>=10 && k.startsWith(t.slice(0,10)))); }); return c?c.id:""; }
+function einvKey(x){ return String(x.sTrn||"").replace(/\D/g,"") || String(x.sId||"").replace(/\D/g,"") || einvNo(x.sName); }
+function einvDup(x){ const same=y=>y.id!==x.id && einvNo(y.no)===einvNo(x.no) && einvKey(y)===einvKey(x) && y.type===x.type; return einvNew().find(same) || einvArc(einvMon(x)).list.find(y=>y.st==="ok" && same(y)) || null; }
+/* جلب الجديد من الخادم وحفظه في قاعدة البرنامج، ثم إبلاغ الخادم */
+async function einvSync(force){
+  if(!canManage() || !S.db || S.einvBusy || (!force && Date.now()-(S.einvAt||0)<3e5)) return; S.einvBusy=true; S.einvAt=Date.now();
+  try{ let r=await pushApi("/einv",{});
+    if(!!r.on!==!!S.einvOn){ S.einvOn=!!r.on; try{ localStorage.setItem("einvOn", r.on?"1":"0"); }catch(e){} }
+    if(r.items && r.items.length){ const ref=S.db.doc("acct/einv");
+      await ref.firestore.runTransaction(async tx=>{ const s=await tx.get(ref); const d=s.exists?s.data():{}; const list=Array.isArray(d.list)?d.list:[], seen=Array.isArray(d.seen)?d.seen:[]; const have=new Set(seen.concat(list.map(x=>x.id))); const add=r.items.filter(x=>x&&x.id&&!have.has(x.id));
+        if(add.length) tx.set(ref, {...d, list:list.concat(add), seen:seen.concat(add.map(x=>x.id)).slice(-600), updatedAt:Date.now()}); });
+      await pushApi("/einv",{ack:r.items.map(x=>x.id)}); if(r.items.length>=40){ S.einvAt=0; setTimeout(einvSync, 500); } }
+    softRender(); S.einvErr=false;
+  }catch(e){ S.einvErr=true; } S.einvBusy=false; }
+document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible" && S.roleKnown && S.rolesLoaded) einvSync(); });
+/* مطابقة المورد: ما اختير له آخر مرة، ثم الاسم */
+function einvGuess(x){ const m=((S.einv&&S.einv.map)||{})[einvKey(x)]; if(m) return m; const n=einvNo(x.sName); if(!n) return {}; const eq=y=>{ const k=einvNo(y); return k && (k===n || (k.length>4 && (n.includes(k)||k.includes(n)))); };
+  const v=supData().vendors.find(v=>eq(v.name)); if(v) return {t:"sup", vendor:v.id}; const c=scData().list.find(c=>eq(c.name)); if(c){ const ks=scData().contracts.filter(k=>k.cid===c.id && coOfSite(k.site)===einvCo(x)); return {t:"sub", kid:ks.length===1?ks[0].id:""}; } const p=payeeList().find(p=>eq(p.name)); return p?{t:"exp", payee:p.key}:{}; }
+/* توريدات المورد القابلة للربط: بلا سعر، أو سُعّرت باليد من الفاتورة نفسها */
+function einvOrders(x, vendor){ const co=einvCo(x); return supData().orders.filter(o=>o.vendor===vendor && o.status==="received" && !o.einv && coOfSite(o.site)===co && (!supPriced(o) || einvNo(o.invNo)===einvNo(x.no))).sort((a,b)=>((a.rec&&a.rec.date)||"")<((b.rec&&b.rec.date)||"")?-1:1); }
+/* سعر الوحدة شامل الضريبة: من سطر الفاتورة إن طابقت الكمية سطراً واحداً، أو المجموع ÷ الكمية إن كان توريداً واحداً */
+function einvFill(x, F){ const ids=Object.keys(F.on||{}).filter(k=>F.on[k]); const r=x.net>0?x.total/x.net:1; F.pr=F.pr||{};
+  for(const id of ids){ if(F.man&&F.man[id]) continue; const o=supData().orders.find(o=>o.id===id), q=o?supQty(o):0; if(!(q>0)) continue; if(ids.length===1){ F.pr[id]=Math.round(x.total/q*1e4)/1e4; continue; } if(+o.price>0){ F.pr[id]=+o.price; continue; } const L=(x.lines||[]).filter(l=>+l.q===q); F.pr[id]=L.length===1?Math.round(L[0].a*r/q*1e4)/1e4:""; } }
+function einvSum(F){ return Object.keys(F.on||{}).filter(k=>F.on[k]).reduce((a,id)=>{ const o=supData().orders.find(o=>o.id===id); return a+(o?supQty(o)*(+F.pr[id]||0):0); },0); }
+function einvOpen(id, act){ const U=einvU(); U.id=id; U.act=""; U.f={}; const x=einvNew().find(y=>y.id===id); if(x && act!==false){ const g=einvGuess(x); if(x.type!=="cr" && g.t) einvAct(g.t); } render(); window.scrollTo(0,0); }
+function einvAct(a){ const U=einvU(), x=einvNew().find(y=>y.id===U.id); U.act=a; U.f={}; if(!x) return; const g=einvGuess(x);
+  if(a==="sup"){ U.f={vendor:g.vendor||"", on:{}, pr:{}, man:{}}; einvPick(x); } if(a==="sub") U.f={kid:g.kid && kById(g.kid) && coOfSite(kById(g.kid).site)===einvCo(x)?g.kid:""}; }
+function einvPick(x){ const F=einvU().f, l=F.vendor?einvOrders(x,F.vendor):[]; F.on={}; F.pr={}; F.man={}; const same=l.filter(supPriced); if(same.length) same.forEach(o=>F.on[o.id]=true); else if(l.length===1) F.on[l[0].id]=true; einvFill(x,F); }
+
+function einvRowsOf(){ const U=einvU(), q=einvNo(U.q); let l=U.v==="new"?einvNew():einvArc(U.mon).list.filter(x=>x.st===U.v);
+  l=l.filter(x=>(!U.co||einvCo(x)===U.co||!einvCo(x)) && (!q||einvNo(x.sName).includes(q)||einvNo(x.no).includes(q))); return l.slice().sort((a,b)=>a.date===b.date?(b.at||0)-(a.at||0):a.date<b.date?1:-1); }
+function einvListHtml(){
+  const U=einvU(), l=einvRowsOf(), A=U.v==="new"?null:einvArc(U.mon); if(A&&A.wait) return '<div class="card"><div class="empty">جارٍ التحميل…</div></div>'; if(A&&A.err) return '<div class="card"><div class="empty">تعذّر فتح هذا الشهر. تحقق من الإنترنت.</div></div>';
+  if(!l.length) return `<div class="card"><div class="empty">${U.q?"لا توجد فاتورة بهذا البحث.":U.v==="new"?"✓ لا توجد فواتير تنتظر المراجعة.":U.v==="ok"?"لا توجد فواتير معتمدة في هذا الشهر.":"لا توجد فواتير مرفوضة في هذا الشهر."}</div></div>`;
+  const T=l.reduce((a,x)=>({t:a.t+einvSgn(x)*(+x.total||0), v:a.v+einvSgn(x)*(+x.tax||0)}),{t:0,v:0});
+  return `<div class="card"><div class="ei-list">${l.map(x=>`<button type="button" class="ei-row" data-ei="${esc(x.id)}"><span class="ei-n"><b>${raw(x.sName||"مورد غير معروف")}</b><small>${x.type==="cr"?"إشعار دائن ":"رقم "}${raw(x.no||"—")} · ${esc(x.date||"")}${multiCo()?" · "+raw(einvCo(x)?coName(einvCo(x)):"شركة غير معروفة"):""}</small>${x.env==="test"?'<small style="color:var(--s4)">تجربة</small>':""}${U.v!=="new"?`<small>${esc(einvDone(x))}</small>`:""}</span><span class="ei-a"><b dir="ltr">${x.type==="cr"?"−":""}${money(x.total)}</b><small>الضريبة ${money(x.tax)}</small></span></button>`).join("")}</div>
+  <div class="ei-tot"><span>${l.length} ${l.length===1?"فاتورة":l.length===2?"فاتورتان":l.length<11?"فواتير":"فاتورة"}</span><span>المجموع <b dir="ltr">${money(T.t)}</b> درهم</span><span>منها ضريبة <b>${money(T.v)}</b></span></div></div>`;
+}
+function einvDone(x){ if(x.st==="rej") return "مرفوضة: "+(x.why||""); if(x.act==="sup") return `رُبطت مع ${(x.orders||[]).length===1?"توريد واحد":(x.orders||[]).length===2?"توريدين":(x.orders||[]).length+" توريدات"}`; if(x.act==="sub"){ const k=kById(x.kid); return k?"مقاول · "+[(scById(k.cid)||{}).name, locName(k.site)].filter(Boolean).join(" · "):"مقاول"; } if(x.act==="exp") return "سند صرف رقم "+vchNo(x.vno||0); return EINV_ACT[x.act]||""; }
+function renderEinv(m){
+  if(!canManage()){ m.innerHTML=""; return; } acctSub(); einvSync(); if(!S.acctLoaded || !S.supLoaded){ m.innerHTML='<div class="empty">جارٍ التحميل…</div>'; return; }
+  const U=einvU(); if(U.id){ const x=einvNew().find(y=>y.id===U.id)||einvArc(U.mon).list.find(y=>y.id===U.id); if(x){ m.innerHTML=`<div id="einvPage">${einvOneHtml(x)}</div>`; return; } U.id=""; }
+  const n=einvNew().filter(x=>!U.co||einvCo(x)===U.co||!einvCo(x)).length;
+  m.innerHTML=`<div id="einvPage"><div class="card"><h2>الفاتورة الإلكترونية</h2><p class="muted" style="margin:0 0 10px">فواتير الموردين والمقاولين كما وصلت من المزوّد المعتمد. لا تدخل الحسابات قبل اعتمادها.</p>
+  <div class="ei-seg" role="group" aria-label="الحالة">${Object.entries(EINV_T).map(([k,t])=>`<button type="button" data-eiv="${k}" aria-pressed="${U.v===k}">${t}${k==="new"&&n?` <span class="ei-b">${n}</span>`:""}</button>`).join("")}</div>
+  <div class="ei-f">${multiCo()?`<label class="f">الشركة<select id="eiCo"><option value="">الشركتان</option>${companies().map(c=>`<option value="${c.id}" ${U.co===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>`:""}${U.v==="new"?"":`<label class="f">الشهر<input type="month" id="eiMon" value="${esc(U.mon)}"></label>`}<label class="f">بحث<input type="search" id="eiQ" value="${esc(U.q)}" placeholder="اسم المورد أو رقم الفاتورة" autocomplete="off"></label></div>
+  ${S.einvErr?'<div class="muted" style="margin-top:8px;color:var(--s4)">تعذّر الاتصال بالخادم الآن. المعروض آخر ما حُفظ.</div>':""}</div><div id="eiList">${einvListHtml()}</div></div>`;
+}
+function einvOneHtml(x){
+  const U=einvU(), F=U.f, co=einvCo(x), isNew=!x.st, dup=isNew&&einvDup(x);
+  const kv=(k,v)=>v?`<div><span class="muted">${k}</span><b>${v}</b></div>`:"";
+  let h=`<div class="row-tools"><button type="button" class="btn" id="eiBack">› كل الفواتير</button></div>
+  <div class="card"><h2>${raw(x.sName||"مورد غير معروف")}</h2><div class="ei-kv">${kv(x.type==="cr"?"إشعار دائن رقم":"رقم الفاتورة",raw(x.no||"—"))}${kv("التاريخ",esc(x.date||""))}${kv("الشركة",co?raw(coName(co)):"")}${kv("الرقم الضريبي للمورد",esc(x.sTrn||""))}${kv("على الفاتورة رقم",x.ref?raw(x.ref):"")}</div>
+  <div class="ei-sum"><div><span>بدون الضريبة</span><b>${money(x.net)}</b></div><div><span>الضريبة</span><b>${money(x.tax)}</b></div><div class="big"><span>المجموع (${x.cur==="AED"||!x.cur?"درهم":esc(x.cur)})</span><b>${money(x.total)}</b></div></div>
+  ${(x.lines||[]).length?`<div class="tbl-wrap"><table><thead><tr><th>البند</th><th class="n">الكمية</th><th class="n">السعر</th><th class="n">المبلغ</th></tr></thead><tbody>${x.lines.map(l=>`<tr><td>${raw(l.n)}</td><td class="n">${money(+l.q||0)}</td><td class="n">${money(+l.p||0)}</td><td class="n">${money(+l.a||0)}</td></tr>`).join("")}</tbody></table></div>`:""}
+  ${x.note?`<div class="muted" style="margin-top:8px">${raw(x.note)}</div>`:""}</div>`;
+  if(x.env==="test") h+='<div class="banner">هذه فاتورة تجربة من المزوّد وليست حقيقية. ارفضها بعد التجربة.</div>';
+  if(x.bad) h+='<div class="banner err">لم يصل ملف هذه الفاتورة كاملاً. راجعها في موقع المزوّد قبل اعتمادها.</div>';
+  if(dup) h+=`<div class="banner err">توجد فاتورة أخرى بالرقم نفسه من المورد نفسه (${dup.st?"معتمدة":"بانتظار المراجعة"}، ${money(dup.total)} درهم). تأكد أنها ليست مكررة.</div>`;
+  if(!isNew){ h+=`<div class="card"><h2>${EINV_T[x.st]}</h2><div>${raw(einvDone(x))}</div><div class="muted" style="margin:4px 0 10px">${raw(personName(x.dBy))} · ${fmtDT(x.dAt)}</div><div class="row-tools">${x.act==="exp"&&x.st==="ok"?`<button type="button" class="btn" id="eiVch">فتح سند الصرف</button><span class="muted">لإرجاعها للمراجعة احذف السند.</span>`:'<button type="button" class="btn" id="eiUndo">إرجاع للمراجعة</button>'}</div></div>`; return h; }
+  if(!co) return h+`<div class="card"><h2>هذه الفاتورة لأي شركة؟</h2><p class="muted">الرقم الضريبي للمشتري${x.bTrn?" ("+esc(x.bTrn)+")":""} لا يطابق رقم أي شركة في «الشركات والضريبة».</p><div class="row-tools">${companies().map(c=>`<button type="button" class="btn" data-eico="${c.id}">${esc(c.name)}</button>`).join("")}<button type="button" class="btn" data-eia="rej">رفض</button></div>${U.act==="rej"?einvRejHtml(F):""}</div>`;
+  const opts=x.type==="cr"?[["seen","تمت مراجعته"],["rej","رفض"]]:[["sup","طلب مواد"],["sub","مقاول"],["exp","مصروف آخر"],["rej","رفض"]];
+  h+=`<div class="card"><h2>${x.type==="cr"?"ماذا نفعل بهذا الإشعار؟":"هذه الفاتورة عن ماذا؟"}</h2>${x.type==="cr"?'<p class="muted">الإشعار الدائن ينقص من فاتورة سابقة. عدّل سعر التوريد أو السند باليد، ثم اضغط «تمت مراجعته».</p>':""}<div class="ei-seg">${opts.map(([k,t])=>`<button type="button" data-eia="${k}" aria-pressed="${U.act===k}">${t}</button>`).join("")}</div>`;
+  if(U.act==="sup"){ const l=F.vendor?einvOrders(x,F.vendor):[];
+    h+=`<div style="margin-top:12px"><label class="f">المورد<select id="eiVen" data-raw><option value="">اختر المورد…</option>${supData().vendors.map(v=>`<option value="${esc(v.id)}" ${F.vendor===v.id?"selected":""}>${esc(v.name)}</option>`).join("")}</select></label>`;
+    if(F.vendor) h+= l.length?`<div class="muted" style="margin:12px 0 4px">اختر التوريدات التي في هذه الفاتورة. سعر الوحدة شامل الضريبة.</div>${l.map(o=>`<div class="ei-o"><label><input type="checkbox" data-eio="${esc(o.id)}" ${F.on[o.id]?"checked":""}><span><b>${raw(o.mat||"")} · ${supQty(o)} ${esc(o.unit||"")}</b><small>${raw(locName(o.site))} · ${esc((o.rec&&o.rec.date)||"")}${supPriced(o)?" · مسعّر من قبل":""}</small></span></label>${F.on[o.id]?`<input type="number" data-eip="${esc(o.id)}" min="0" step="any" inputmode="decimal" value="${F.pr[o.id]===""||F.pr[o.id]==null?"":esc(F.pr[o.id])}" aria-label="سعر الوحدة شامل الضريبة" placeholder="سعر الوحدة">`:""}</div>`).join("")}<div id="eiChk">${einvChkHtml(x)}</div><button type="button" class="btn solid" id="eiSave" style="margin-top:10px">اعتماد وتسجيل السعر</button>`
+      :'<div class="muted" style="margin-top:10px">لا يوجد لهذا المورد توريد مستلم بلا سعر في هذه الشركة. إذا لم يسجّل المهندس الاستلام بعد، اترك الفاتورة هنا حتى يسجّله، أو اختر «مصروف آخر».</div>'; h+="</div>"; }
+  if(U.act==="sub") h+=`<div style="margin-top:12px"><label class="f">العقد (المقاول · المشروع)<select id="eiKid" data-raw>${vSubOpts(co,F.kid)}</select></label><p class="muted" style="margin:8px 0">تُحفظ الفاتورة في كشف المقاول. كلفة المشروع لا تتغير الآن، وتُحسب عند الدفع بسند الصرف.</p><button type="button" class="btn solid" id="eiSave">اعتماد وحفظ عند المقاول</button></div>`;
+  if(U.act==="exp") h+=`<div style="margin-top:12px"><p class="muted" style="margin:0 0 8px">يفتح سند صرف فيه المورد ورقم الفاتورة والمبلغ والضريبة. تختار الصندوق والحساب ومركز الكلفة، وعند حفظ السند تُعتمد الفاتورة.</p><button type="button" class="btn solid" id="eiSave">فتح سند الصرف</button></div>`;
+  if(U.act==="seen") h+='<div style="margin-top:12px"><button type="button" class="btn solid" id="eiSave">تأكيد المراجعة</button></div>';
+  if(U.act==="rej") h+=einvRejHtml(F);
+  return h+"</div>";
+}
+function einvRejHtml(F){ return `<div style="margin-top:12px"><label class="f">سبب الرفض<input type="text" id="eiWhy" maxlength="160" value="${esc(F.why||"")}" placeholder="مثلاً: ليست لنا، أو المبلغ خطأ"></label><button type="button" class="btn solid" id="eiSave" style="margin-top:10px">رفض الفاتورة</button><p class="muted" style="margin:8px 0 0">الرفض هنا للبرنامج فقط. أخبر المورد ليصدر إشعاراً دائناً.</p></div>`; }
+function einvChkHtml(x){ const F=einvU().f; if(!Object.values(F.on||{}).some(Boolean)) return ""; const s=einvSum(F), d=s-x.total; return `<div class="ei-chk ${Math.abs(d)<=1?"ok":"no"}">${Math.abs(d)<=1?"✓ مجموع التوريدات يطابق الفاتورة":`مجموع التوريدات <b>${money(s)}</b> والفاتورة <b>${money(x.total)}</b> · الفرق ${money(Math.abs(d))}`}</div>`; }
+/* نقل الفاتورة من «بانتظار المراجعة» إلى شهرها، مع تعديل الوثائق الأخرى في العملية نفسها. fn(D) تعدّل D وتعيد حقول القرار أو false */
+async function einvDecide(id, st, fn, map){
+  if(S.einvSaving) return false; S.einvSaving=true;
+  try{ await privMigrate(); const x0=einvNew().find(y=>y.id===id); if(!x0){ toast("هذه الفاتورة رُوجعت من جهاز آخر."); return false; }
+    const R={e:S.db.doc("acct/einv"), a:S.db.doc("acct/einv_"+einvMon(x0)), t:S.db.doc("team/supply"), s:S.db.doc("acct/sup"), m:S.db.doc("acct/main"), k:S.db.doc("acct/subc")}; let err="";
+    const ok=await R.e.firestore.runTransaction(async tx=>{ const D={}; for(const k of Object.keys(R)){ const s=await tx.get(R[k]); D[k]=s.exists?JSON.parse(JSON.stringify(s.data())):{}; }
+      const x=(D.e.list||[]).find(y=>y.id===id); if(!x){ err="هذه الفاتورة رُوجعت من جهاز آخر."; return false; }
+      const ch=new Set(); const r=fn(D, x, ch); if(typeof r==="string"){ err=r; return false; } const now=Date.now();
+      D.e.list=D.e.list.filter(y=>y.id!==id); if(map) D.e.map={...(D.e.map||{}), [einvKey(x)]:map};
+      D.a.list=(Array.isArray(D.a.list)?D.a.list:[]).filter(y=>y.id!==id).concat([{...x, co:einvCo(x)||x.co||"", st, ...r, dBy:S.me, dAt:now}]);
+      for(const k of ["e","a",...ch]) tx.set(R[k], {...D[k], updatedAt:now}); return true; });
+    if(!ok){ toast(err||"لم يُحفظ."); return false; } logEvent({k:"einv", a:st, co:coName(einvCo(x0)), w:x0.sName||"", no:x0.no||"", amount:x0.total}); return true;
+  }catch(e){ toast(e&&/permission/.test(e.code||"")?"قاعدة البيانات رفضت الحفظ. أخبر Claude بهذه الرسالة.":"لم يُحفظ. تحقق من الإنترنت وحاول مرة أخرى."); return false; } finally{ S.einvSaving=false; } }
+async function einvSave(){
+  const U=einvU(), F=U.f, x=einvNew().find(y=>y.id===U.id); if(!x) return; const co=einvCo(x); let ok=false;
+  if(U.act!=="rej" && x.env==="test" && !await askDlg("فاتورة تجربة\nهذه ليست فاتورة حقيقية. اعتمادها يُدخلها في الحسابات. هل تريد المتابعة؟", {kind:"leave", yes:"نعم، اعتمدها"})) return;
+  if(!["rej","seen"].includes(U.act)){ if(x.cur && x.cur!=="AED"){ toast("الفاتورة ليست بالدرهم. سجّلها بسند صرف عادي بالمبلغ المدفوع."); return; } if(einvDup(x) && !await askDlg("فاتورة مكررة؟\nتوجد فاتورة أخرى بالرقم نفسه من المورد نفسه. هل تريد اعتماد هذه أيضاً؟", {kind:"leave", yes:"نعم، اعتمدها"})) return; }
+  if(U.act==="exp"){ const g=einvGuess(x), k=(g.t==="exp"&&g)||{}; S.acctSel=null; S.acEdit=null; S.vView=null; S.acPick=co; S.acCo=co; S.acView="entry"; S.acEntry="pv"; S.vD=null; S.acPre=null; const D=vDraft(co,"pv"); D.einv={id:x.id, m:einvMon(x)}; D.lines=[{...vNewLine("pv"), payee:g.payee||(g.vendor?"sv:"+g.vendor:""), acc:k.acc&&accById(co,k.acc)?k.acc:"", cc:k.cc&&(!k.cc.startsWith("s:")||(siteById(k.cc.slice(2))&&!siteById(k.cc.slice(2)).done&&coOfSite(k.cc.slice(2))===co))?k.cc:"", amount:x.total, vat:x.tax>0, inv:x.no, note:((x.lines||[])[0]||{}).n||""}]; if(!D.lines[0].cc && k.cc) D.lines[0].acc=""; S.tab="acct"; render(); window.scrollTo(0,0); return; }
+  if(U.act==="rej"){ const why=(F.why||"").trim(); if(!why){ toast("اكتب سبب الرفض."); const e=$("eiWhy"); if(e) e.focus(); return; } ok=await einvDecide(x.id,"rej",()=>({why})); if(ok) toast("رُفضت الفاتورة"); }
+  else if(U.act==="seen"){ ok=await einvDecide(x.id,"ok",()=>({act:"seen"})); if(ok) toast("✓ تمت المراجعة"); }
+  else if(U.act==="sub"){ if(!F.kid){ toast("اختر عقد المقاول."); return; }
+    ok=await einvDecide(x.id,"ok",(D,x,ch)=>{ if(!(D.k.contracts||[]).some(k=>k.id===F.kid)) return "هذا العقد حُذف."; D.k.einv=(Array.isArray(D.k.einv)?D.k.einv:[]).filter(e=>e.id!==x.id).concat([{id:x.id, kid:F.kid, no:x.no, date:x.date, total:x.total, tax:x.tax}]); ch.add("k"); return {act:"sub", kid:F.kid}; }, {t:"sub", kid:F.kid}); if(ok) toast("✓ حُفظت الفاتورة عند المقاول"); }
+  else if(U.act==="sup"){ const ids=Object.keys(F.on).filter(k=>F.on[k]); if(!ids.length){ toast("اختر توريداً واحداً على الأقل."); return; } if(ids.some(id=>!(+F.pr[id]>0))){ toast("اكتب سعر الوحدة لكل توريد اخترته."); return; }
+    const d=einvSum(F)-x.total; if(Math.abs(d)>1 && !await askDlg(`المجموع لا يطابق الفاتورة\nالتوريدات ${money(einvSum(F))} والفاتورة ${money(x.total)}، والفرق ${money(Math.abs(d))} درهم. هل تريد الاعتماد؟`, {kind:"leave", yes:"نعم، اعتمد", no:"لا، سأراجع"})) return;
+    ok=await einvDecide(x.id,"ok",(D,x,ch)=>{ const J=supJoin(D.t, D.s); const out=[]; const ord={...(((D.m.vat||{}).ord)||{})}; for(const id of ids){ const o=J.orders.find(o=>o.id===id); if(!o || o.status!=="received" || o.einv) return "تغيّر أحد التوريدات من جهاز آخر. افتح الفاتورة من جديد."; out.push({id, price:+F.pr[id], was:{price:o.price??null, invNo:o.invNo??null, pBy:o.pBy??null, pAt:o.pAt??null, ord:ord[id]??null}}); Object.assign(o,{price:+F.pr[id], invNo:x.no, pBy:S.me, pAt:Date.now(), einv:x.id}); ord[id]=x.tax>0; }
+      const Z=supSplit(J, D.t, D.s); D.t=Z.T; D.s=Z.P; D.m.vat={...(D.m.vat||{}), ord}; ["t","s","m"].forEach(k=>ch.add(k)); return {act:"sup", vendor:F.vendor, orders:out}; }, {t:"sup", vendor:F.vendor}); if(ok) toast("✓ اعتُمدت وسُجّل السعر"); }
+  if(ok){ U.id=""; U.act=""; U.f={}; render(); window.scrollTo(0,0); }
+}
+/* إرجاع للمراجعة: يلغي ما سجّلته الفاتورة (السعر، أو حفظها عند المقاول) */
+async function einvUndo(id){
+  const U=einvU(), x0=einvArc(U.mon).list.find(y=>y.id===id); if(!x0 || S.einvSaving) return; if(!await askDlg("إرجاع الفاتورة للمراجعة؟\n"+(x0.act==="sup"&&x0.st==="ok"?"سيرجع سعر التوريدات كما كان قبل الاعتماد.":x0.act==="sub"&&x0.st==="ok"?"ستُزال من كشف المقاول.":"ترجع إلى قائمة «بانتظار المراجعة»."), {kind:"ok", yes:"نعم، أرجعها"})) return; S.einvSaving=true;
+  try{ const R={e:S.db.doc("acct/einv"), a:S.db.doc("acct/einv_"+U.mon), t:S.db.doc("team/supply"), s:S.db.doc("acct/sup"), m:S.db.doc("acct/main"), k:S.db.doc("acct/subc")};
+    const ok=await R.e.firestore.runTransaction(async tx=>{ const D={}; for(const k of Object.keys(R)){ const s=await tx.get(R[k]); D[k]=s.exists?JSON.parse(JSON.stringify(s.data())):{}; } const x=(D.a.list||[]).find(y=>y.id===id); if(!x) return false; const ch=["e","a"];
+      if(x.st==="ok" && x.act==="sup"){ const J=supJoin(D.t,D.s), ord={...(((D.m.vat||{}).ord)||{})}; for(const w of x.orders||[]){ const o=J.orders.find(o=>o.id===w.id); if(!o || o.einv!==id) continue; delete o.einv; for(const k of SUP_PF) if(k!=="einv"){ const v=(w.was||{})[k]; if(v==null) delete o[k]; else o[k]=v; } if((w.was||{}).ord==null) delete ord[w.id]; else ord[w.id]=w.was.ord; } const Z=supSplit(J,D.t,D.s); D.t=Z.T; D.s=Z.P; D.m.vat={...(D.m.vat||{}), ord}; ch.push("t","s","m"); }
+      if(x.st==="ok" && x.act==="sub"){ D.k.einv=(D.k.einv||[]).filter(e=>e.id!==id); ch.push("k"); }
+      D.a.list=D.a.list.filter(y=>y.id!==id); D.e.list=(D.e.list||[]).filter(y=>y.id!==id).concat([einvClean(x)]); const now=Date.now(); for(const k of ch) tx.set(R[k], {...D[k], updatedAt:now}); return true; });
+    if(ok){ logEvent({k:"einv", a:"undo", w:x0.sName||"", no:x0.no||"", amount:x0.total}); toast("رجعت إلى المراجعة"); U.id=""; U.v="new"; } else toast("لم تُوجد. حدّث الصفحة."); }catch(e){ toast("لم يُحفظ. تحقق من الإنترنت وحاول مرة أخرى."); }
+  S.einvSaving=false; render(); }
+function einvClean(x){ const y={...x}; for(const k of ["st","act","why","kid","vendor","orders","vid","vno","dBy","dAt"]) delete y[k]; return y; }
+/* سند الصرف المفتوح من فاتورة: الاعتماد مع حفظ السند، والرجوع للمراجعة مع حذفه (داخل vchWrite وفي الدفعة نفسها). E = {id, m} */
+async function einvWithVch(b, vid, was, now, no, A){
+  const same=was && now && was.id===now.id, rE=S.db.doc("acct/einv"); if((!was && !now) || same) return true; const E=now||was, rA=S.db.doc("acct/einv_"+E.m); const [sE,sA]=await Promise.all([rE.get(), rA.get()]); const e=sE.exists?sE.data():{}, a=sA.exists?sA.data():{}; const el=Array.isArray(e.list)?e.list:[], al=Array.isArray(a.list)?a.list:[]; const t=Date.now();
+  if(now){ const x=el.find(y=>y.id===E.id); if(!x){ toast("هذه الفاتورة رُوجعت من جهاز آخر. لم يُحفظ السند."); return false; } const l=A.exp.find(r=>r.vid===vid); const map=l?{t:"exp", payee:l.payee||"", acc:l.acc||"", cc:l.cc||""}:null;
+    b.set(rE,{...e, list:el.filter(y=>y.id!==E.id), ...(map?{map:{...(e.map||{}), [einvKey(x)]:map}}:{}), updatedAt:t}); b.set(rA,{...a, list:al.filter(y=>y.id!==E.id).concat([{...x, co:einvCo(x)||x.co||"", st:"ok", act:"exp", vid, vno:no, dBy:S.me, dAt:t}]), updatedAt:t}); }
+  else { const x=al.find(y=>y.id===E.id); if(!x) return true; b.set(rE,{...e, list:el.filter(y=>y.id!==E.id).concat([einvClean(x)]), updatedAt:t}); b.set(rA,{...a, list:al.filter(y=>y.id!==E.id), updatedAt:t}); }
+  return true; }
+document.addEventListener("click", ev=>{ const t=ev.target.closest&&ev.target.closest("button"); if(!t || S.tab!=="einv" || !t.closest("#einvPage")) return; const U=einvU(), d=t.dataset;
+  if(d.eiv){ U.v=d.eiv; U.id=""; render(); } else if(d.ei) einvOpen(d.ei); else if(d.eia){ einvAct(d.eia); render(); }
+  else if(d.eico){ const id=U.id; S.db.doc("acct/einv").firestore.runTransaction(async tx=>{ const r=S.db.doc("acct/einv"), s=await tx.get(r), v=s.data(); tx.set(r,{...v, list:v.list.map(y=>y.id===id?{...y, co:d.eico}:y)}); }).then(()=>setTimeout(()=>einvOpen(id),50)).catch(()=>toast("لم يُحفظ.")); }
+  else if(t.id==="eiBack"){ U.id=""; U.act=""; render(); window.scrollTo(0,0); } else if(t.id==="eiSave") einvSave(); else if(t.id==="eiUndo") einvUndo(U.id);
+  else if(t.id==="eiVch"){ const x=einvArc(U.mon).list.find(y=>y.id===U.id), h=x&&vchHead(x.vid); if(!h){ toast("السند غير موجود."); return; } S.acctSel=null; S.acEdit=null; S.vD=null; S.acPick=h.co; S.acCo=h.co; S.acView="entry"; S.acEntry=h.kind; S.vView={vid:h.vid}; S.tab="acct"; render(); window.scrollTo(0,0); } });
+document.addEventListener("input", ev=>{ const t=ev.target; if(S.tab!=="einv" || !t.closest || !t.closest("#einvPage")) return; const U=einvU(), F=U.f;
+  if(t.id==="eiQ"){ U.q=t.value; $("eiList").innerHTML=einvListHtml(); } else if(t.id==="eiWhy") F.why=t.value; else if(t.dataset.eip){ F.pr[t.dataset.eip]=t.value===""?"":+t.value; F.man[t.dataset.eip]=true; const x=einvNew().find(y=>y.id===U.id); if(x) $("eiChk").innerHTML=einvChkHtml(x); } });
+document.addEventListener("change", ev=>{ const t=ev.target; if(S.tab!=="einv" || !t.closest || !t.closest("#einvPage")) return; const U=einvU(), F=U.f, x=einvNew().find(y=>y.id===U.id);
+  if(t.id==="eiCo"){ U.co=t.value; render(); } else if(t.id==="eiMon"){ if(t.value){ U.mon=t.value; render(); } } else if(t.id==="eiVen"){ F.vendor=t.value; if(x) einvPick(x); render(); } else if(t.id==="eiKid") F.kid=t.value; else if(t.dataset.eio){ F.on[t.dataset.eio]=t.checked; if(x) einvFill(x,F); render(); } });
 function renderAcct(m){
   if(!canManage()){ m.innerHTML=""; return; }
   acctSub(); const prof=canSeeProfit();
@@ -3298,6 +3467,7 @@ function describe(e){
   if(e.k==="site") return `${e.action==="delete"?"حذف الموقع":e.action==="add"?"أضاف الموقع":e.action==="done"?"سجّل تسليم المشروع":e.action==="reopen"?"أعاد فتح المشروع":"عدّل الموقع"} ${raw(e.site||"")}${e.date?` · ${esc(e.date)}`:""}`;
   if(e.k==="acct"){ const L={pv:"سجّل سند صرف","edit-pv":"عدّل سند صرف","del-pv":"حذف سند صرف",rv:"سجّل سند قبض","edit-rv":"عدّل سند قبض","del-rv":"حذف سند قبض",exp:"سجّل مصروفاً",pay:"سجّل دفعة عميل",contract:"حفظ قيمة عقد","dep-lost":"سجّل تأميناً مخصوماً","dep-unlost":"ألغى خصم تأمين","var-cut":"سجّل أعمالاً مسحوبة من العقد","var-add":"سجّل أعمالاً إضافية على العقد","var-del":"حذف تعديل عقد",open:"عدّل الأرصدة الافتتاحية"};
     return `${L[e.a]||"عدّل الحسابات"}${e.no?` رقم ${esc(vchNo(e.no))}`:""}${e.co?` · ${raw(e.co)}`:""}${e.site?` · ${raw(e.site)}`:""}${e.amount?` · ${money(e.amount)} درهم`:""}${e.acc?` · ${esc(e.acc)}`:""}${e.note?`<div class="muted" style="margin-top:4px">${esc(e.note)}</div>`:""}`; }
+  if(e.k==="einv") return `${({ok:"اعتمد فاتورة إلكترونية",rej:"رفض فاتورة إلكترونية",undo:"أرجع فاتورة إلكترونية للمراجعة"})[e.a]||"فاتورة إلكترونية"}${e.no?" رقم "+raw(e.no):""} · ${raw(e.w||"")}${e.co?` · ${raw(e.co)}`:""}${e.amount?` · ${money(e.amount)} درهم`:""}`;
   if(e.k==="leaveReq") return `${({send:"طلب إجازة",approve:"وافق على إجازة",reject:"رفض إجازة",cancel:"ألغى إجازة",remove:"حذف طلب إجازة نهائياً",hours:"حوّل إجازة يوم إلى إجازة ساعات"})[e.a]||"طلبات الإجازة"}: ${raw(e.w||"")}${e.type?` · ${esc(e.type)}`:""}${e.from?` · ${esc(lrqWhen(e))}`:""}`;
   if(e.k==="backup") return `أخذ نسخة احتياطية${e.hd?` على الهارد (${esc(e.hd)})`:""}${e.n?` · ${esc(e.n)} سجلاً`:""}`;
   if(e.k==="restore") return `استعاد نسخة احتياطية${e.n?` · ${esc(e.n)} سجلاً`:""}`;
@@ -3731,7 +3901,7 @@ const pctTxt = n => Math.round(n) + "%";
 function fmtDT(t){ try{ return new Date(t).toLocaleString(LANG==="en"?"en-GB":"ar-AE",{timeZone:TZ,day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}); }catch(e){ return ""; } }
 const prevMonth = m => { const [y,mo]=m.split("-").map(Number); const d=new Date(Date.UTC(y,mo-2,1)); return d.toISOString().slice(0,7); };
 const photoUrl = id => window.__assetUrl(id);
-function softRender(){ if(!lvFocused() && !S.edit && !S.schedEdit && !(S.stSite && S.stDraft) && !vFocused()) render(); }
+function softRender(){ if(!lvFocused() && !S.edit && !S.schedEdit && !(S.stSite && S.stDraft) && !vFocused() && !einvFocused()) render(); }
 
 /* labour linked from attendance: present days at a site in a month, people, and cost from salaries */
 /* ---------- monthly pay snapshots: box/payhist = {m:{"YYYY-MM":{rates, at}}}. Each ended month is frozen with the rates
@@ -5154,7 +5324,7 @@ const SUP_UNITS=['سيارة','م³','طن','عدد'];
 const SUP_DUE=30;
 /* الأسعار والدفعات في acct/sup = {prices:{orderId:{price,invNo,pBy,pAt}}, pays:[...]} (لا يقرؤه إلا صاحب الشركة والصلاحيات الكاملة)؛
    team/supply يبقى للطلب والاعتماد والاستلام، والطلب المسعّر يحمل priced:true فقط. */
-const SUP_PF=['price','invNo','pBy','pAt'];
+const SUP_PF=['price','invNo','pBy','pAt','einv'];
 function supJoin(t, p){ t=t||{}; p=p||{}; const P=(p.prices&&typeof p.prices==='object')?p.prices:{}; const A=x=>Array.isArray(x)?x:[];
   const pays=A(p.pays).slice(); const have=new Set(pays.map(x=>x.id)); for(const x of A(t.pays)) if(!have.has(x.id)) pays.push(x);
   return {vendors:A(t.vendors), orders:A(t.orders).map(o=>P[o.id]?{...o, ...P[o.id]}:o), pays}; }
@@ -6220,6 +6390,7 @@ render();
       S.subs.pay=S.db.doc("box/pay").onSnapshot(snap=>{ S.pay=snap.exists?snap.data():{rates:{}}; if(!snap.metadata.fromCache) S.payLoaded=true; maybeFreeze(); if(!S.payEdit) render(); }, ()=>{ delete S.subs.pay; });
       privMigrate();
       S.subs.subc=S.db.doc("acct/subc").onSnapshot(snap=>{ S.subc=snap.exists?snap.data():{}; S.subcLoaded=true; if(!S.scForm) softRender(); }, ()=>{ S.subcLoaded=true; delete S.subs.subc; });
+      S.subs.einv=S.db.doc("acct/einv").onSnapshot(snap=>{ S.einv=snap.exists?snap.data():{}; softRender(); }, ()=>{ delete S.subs.einv; }); setTimeout(einvSync, 2500);
       S.subs.supPriv=S.db.doc("acct/sup").onSnapshot(snap=>{ S.supPriv=snap.exists?snap.data():{}; softRender(); }, ()=>{ delete S.subs.supPriv; });
       S.subs.payHist=S.db.doc("box/payhist").onSnapshot(snap=>{ S.payHist=snap.exists?snap.data():{m:{}}; if(!snap.metadata.fromCache) S.payHistLoaded=true; maybeFreeze(); if(!S.payEdit) softRender(); }, ()=>{ delete S.subs.payHist; });
     }
