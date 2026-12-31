@@ -2,6 +2,24 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
+<script>
+/* 31-12-2026: انتقل البرنامج إلى app.fayhabldg.com. العنوان القديم يعرض رسالة الانتقال فقط، ويلغي إشعارات التثبيت القديم حتى لا تصل مرتين */
+if(location.hostname==="alfayha.github.io"){
+  window.stop();
+  document.documentElement.lang="ar"; document.documentElement.dir="rtl";
+  document.documentElement.innerHTML='<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>انتقل البرنامج</title></head>'
+  +'<body style="margin:0;font-family:sans-serif;background:#F6F4F1;color:#222;text-align:center;padding:48px 20px;line-height:1.8">'
+  +'<h1 style="color:#C9480C;font-size:26px;margin:0 0 8px">انتقل برنامج الفيحاء إلى عنوان جديد</h1>'
+  +'<p style="margin:0 0 24px;font-size:17px">The program has moved to a new address</p>'
+  +'<a href="https://app.fayhabldg.com/" target="_blank" rel="noopener" style="display:inline-block;background:#C9480C;color:#fff;text-decoration:none;font-size:20px;font-weight:700;padding:14px 28px;border-radius:10px">افتح البرنامج الجديد<br><span style="font-size:15px;font-weight:400">Open the new program</span></a>'
+  +'<p dir="ltr" style="font-size:18px;font-weight:700;margin:20px 0">app.fayhabldg.com</p>'
+  +'<div style="max-width:420px;margin:0 auto;text-align:start;background:#fff;border-radius:10px;padding:14px 18px;font-size:16px">'
+  +'1. افتح الرابط من Chrome.<br>2. ادخل باسمك وكلمة المرور نفسها.<br>3. من ☰ ثبّت البرنامج على الشاشة.<br>4. من ☰ فعّل الإشعارات.<br>5. احذف الأيقونة القديمة.</div>'
+  +'<div dir="ltr" style="max-width:420px;margin:12px auto 0;text-align:left;background:#fff;border-radius:10px;padding:14px 18px;font-size:15px">'
+  +'1. Open the link in Chrome.<br>2. Log in with the same name and password.<br>3. From ☰ install the program.<br>4. From ☰ turn on notifications.<br>5. Delete the old icon.</div></body>';
+  if("serviceWorker" in navigator) navigator.serviceWorker.getRegistrations().then(async l=>{ for(const r of l){ try{ const s=await r.pushManager.getSubscription(); if(s) await s.unsubscribe(); }catch(e){} try{ await r.unregister(); }catch(e){} } }).catch(()=>{});
+}
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>شركة الفيحاء لمقاولات البناء</title>
 <style>
