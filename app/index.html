@@ -195,6 +195,7 @@ tr:last-child td{border-bottom:0}
 .ei-sum{border-block:1px solid var(--line);padding:8px 0;margin-bottom:10px;font-variant-numeric:tabular-nums} .ei-sum>div{display:flex;justify-content:space-between;padding:3px 0} .ei-sum .big{font-size:18px}
 .ei-o{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)} .ei-o label{display:flex;gap:10px;align-items:center;min-height:44px;flex:1 1 180px;cursor:pointer} .ei-o label span{display:flex;flex-direction:column} .ei-o small{color:var(--muted)} .ei-o input[type=checkbox]{width:20px;height:20px;flex-shrink:0}
 .ei-o input[type=number]{width:130px;box-sizing:border-box;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-size:15px}
+.ei-x{all:unset;cursor:pointer;color:var(--muted);text-decoration:underline;font-size:14px;padding:12px 4px} .ei-x:focus-visible{outline:3px solid var(--accent)}
 .ei-chk{margin-top:10px;padding:10px 12px;border-radius:10px} .ei-chk.ok{background:var(--s1-bg);color:var(--s1)} .ei-chk.no{background:var(--s3-bg);color:var(--s3)}
 .pill{padding:4px 10px;border-radius:999px;font-size:13px;background:var(--bg);border:1px solid var(--line)}
 .pill.abs{background:var(--s3-bg);color:var(--s3);border-color:transparent}
@@ -3184,8 +3185,8 @@ async function einvSync(force){
     if(!!r.on!==!!S.einvOn){ S.einvOn=!!r.on; try{ localStorage.setItem("einvOn", r.on?"1":"0"); }catch(e){} }
     if(r.items && r.items.length){ const ref=S.db.doc("acct/einv");
       await ref.firestore.runTransaction(async tx=>{ const s=await tx.get(ref); const d=s.exists?s.data():{}; const list=Array.isArray(d.list)?d.list:[], seen=Array.isArray(d.seen)?d.seen:[]; const have=new Set(seen.concat(list.map(x=>x.id))); const add=r.items.filter(x=>x&&x.id&&!have.has(x.id));
-        if(add.length) tx.set(ref, {...d, list:list.concat(add), seen:seen.concat(add.map(x=>x.id)).slice(-600), updatedAt:Date.now()}); });
-      await pushApi("/einv",{ack:r.items.map(x=>x.id)}); if(r.items.length>=40){ S.einvAt=0; setTimeout(einvSync, 500); } }
+        for(const x of add) if(x.xz) tx.set(S.db.doc("acct/einvx_"+x.id), {xz:x.xz, no:x.no||"", at:Date.now()}); if(add.length) tx.set(ref, {...d, list:list.concat(add.map(({xz,...x})=>({...x, ...(xz?{xf:true}:{})}))), seen:seen.concat(add.map(x=>x.id)).slice(-600), updatedAt:Date.now()}); });
+      await pushApi("/einv",{ack:r.items.map(x=>x.id)}); if(r.more){ S.einvAt=0; setTimeout(einvSync, 500); } }
     softRender(); S.einvErr=false;
   }catch(e){ S.einvErr=true; } S.einvBusy=false; }
 document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible" && S.roleKnown && S.rolesLoaded) einvSync(); });
@@ -3210,8 +3211,21 @@ function einvListHtml(){
   if(!l.length) return `<div class="card"><div class="empty">${U.q?"لا توجد فاتورة بهذا البحث.":U.v==="new"?"✓ لا توجد فواتير تنتظر المراجعة.":U.v==="ok"?"لا توجد فواتير معتمدة في هذا الشهر.":"لا توجد فواتير مرفوضة في هذا الشهر."}</div></div>`;
   const T=l.reduce((a,x)=>({t:a.t+einvSgn(x)*(+x.total||0), v:a.v+einvSgn(x)*(+x.tax||0)}),{t:0,v:0});
   return `<div class="card"><div class="ei-list">${l.map(x=>`<button type="button" class="ei-row" data-ei="${esc(x.id)}"><span class="ei-n"><b>${raw(x.sName||"مورد غير معروف")}</b><small>${x.type==="cr"?"إشعار دائن ":"رقم "}${raw(x.no||"—")} · ${esc(x.date||"")}${multiCo()?" · "+raw(einvCo(x)?coName(einvCo(x)):"شركة غير معروفة"):""}</small>${x.env==="test"?'<small style="color:var(--s4)">تجربة</small>':""}${U.v!=="new"?`<small>${esc(einvDone(x))}</small>`:""}</span><span class="ei-a"><b dir="ltr">${x.type==="cr"?"−":""}${money(x.total)}</b><small>الضريبة ${money(x.tax)}</small></span></button>`).join("")}</div>
-  <div class="ei-tot"><span>${l.length} ${l.length===1?"فاتورة":l.length===2?"فاتورتان":l.length<11?"فواتير":"فاتورة"}</span><span>المجموع <b dir="ltr">${money(T.t)}</b> درهم</span><span>منها ضريبة <b>${money(T.v)}</b></span></div></div>`;
+  <div class="ei-tot"><span>${l.length} ${l.length===1?"فاتورة":l.length===2?"فاتورتان":l.length<11?"فواتير":"فاتورة"}</span><span>المجموع <b dir="ltr">${money(T.t)}</b> درهم</span><span>منها ضريبة <b>${money(T.v)}</b></span></div><div class="row-tools" style="margin-top:10px"><button type="button" class="btn" data-pdf="einvL">${IS_DESK?"طباعة الكشف / PDF":"تنزيل الكشف"}</button></div></div>`;
 }
+/* التنزيل: PDF للقراءة (طباعة على الكمبيوتر)، والملف الأصلي XML كما وصل من acct/einvx_<id> */
+const einvFn=s=>String(s||"").replace(/[\\/:*?"<>|\s]+/g,"-").slice(0,60);
+function einvCur(){ const U=einvU(); return einvNew().find(y=>y.id===U.id)||einvArc(U.mon).list.find(y=>y.id===U.id)||null; }
+function reportEinv(){ const x=einvCur(); if(!x) return null; const co=einvCo(x), C=co?coById(co):null, kv=[["المورد",esc(x.sName||"")],["الرقم الضريبي للمورد",esc(x.sTrn||"")],["المشتري",C?esc(C.name):""],["الرقم الضريبي للمشتري",esc(x.bTrn||(C&&C.trn)||"")],[x.type==="cr"?"رقم الإشعار":"رقم الفاتورة",esc(x.no||"")],["التاريخ",esc(x.date||"")],["تاريخ الاستحقاق",esc(x.due||"")],["على الفاتورة رقم",esc(x.ref||"")]].filter(r=>r[1]);
+  const body=rTable(["البيان",""], kv.map(r=>[r[0],`<b>${r[1]}</b>`]))+((x.lines||[]).length?rTable(["البند","الكمية","السعر","المبلغ بدون الضريبة"], x.lines.map(l=>[esc(l.n),money(+l.q||0),money(+l.p||0),money(+l.a||0)])):"")+rTable(["المجموع",x.cur&&x.cur!=="AED"?esc(x.cur):"درهم"], [["بدون الضريبة",money(x.net)],["الضريبة",money(x.tax)]], ["<b>المجموع شامل الضريبة</b>",`<b>${money(x.total)}</b>`])+`<p class="rpt-note">الحالة في البرنامج: ${EINV_T[x.st||"new"]}${x.st?" · "+esc(einvDone(x)):""}.</p><p class="rpt-note">هذه نسخة للقراءة. الفاتورة الإلكترونية الرسمية هي الملف الأصلي (XML).</p>`;
+  return {html:rptShell(x.type==="cr"?"إشعار دائن إلكتروني":"فاتورة إلكترونية", `رقم ${esc(x.no||"—")} · ${esc(x.sName||"")}`, body, "portrait", C?C.name:undefined), orient:"portrait", name:`${x.type==="cr"?"إشعار-دائن":"فاتورة"}-${einvFn(x.no)}-${einvFn(x.sName)}`}; }
+function reportEinvL(){ const U=einvU(), l=einvRowsOf().slice().reverse(); if(!l.length){ toast("لا توجد فواتير في المعروض."); return null; } const C=U.co?coById(U.co):null, all=!U.co&&multiCo(), s=(x,k)=>einvSgn(x)*(+x[k]||0), sum=k=>money(l.reduce((a,x)=>a+s(x,k),0));
+  const rows=l.map(x=>[esc(x.date||""),(x.type==="cr"?"دائن ":"")+esc(x.no||""),esc(x.sName||""),esc(x.sTrn||""),...(all?[esc(einvCo(x)?coName(einvCo(x)):"")]:[]),...(U.v==="new"?[]:[esc(einvDone(x))]),`<span dir="ltr">${money(s(x,"net"))}</span>`,`<span dir="ltr">${money(s(x,"tax"))}</span>`,`<span dir="ltr">${money(s(x,"total"))}</span>`]); const n=rows[0].length;
+  const body=rTable(["التاريخ","الرقم","المورد","الرقم الضريبي",...(all?["الشركة"]:[]),...(U.v==="new"?[]:["القرار"]),"بدون الضريبة","الضريبة","المجموع"], rows, ["<b>المجموع</b>",...Array(n-4).fill(""),`<b dir="ltr">${sum("net")}</b>`,`<b dir="ltr">${sum("tax")}</b>`,`<b dir="ltr">${sum("total")}</b>`])+`<p class="rpt-note">${C?esc(C.name)+(C.trn?" · TRN "+esc(C.trn):"")+" · ":""}${l.length} مستند · المبالغ كما في الفواتير، والإشعار الدائن بالناقص.${U.q?" · البحث: "+esc(U.q):""}</p>`;
+  const per=U.v==="new"?"حتى "+todayStr():monthLabel(U.mon); return {html:rptShell(`كشف الفواتير الإلكترونية – ${EINV_T[U.v]}`, esc(per), body, "landscape", C?C.name:undefined), orient:"landscape", name:`كشف-الفواتير-الإلكترونية-${EINV_T[U.v].replace(/ /g,"-")}-${U.v==="new"?todayStr():U.mon}`}; }
+async function einvXml(){ const x=einvCur(); if(!x) return; if(!S.downloads){ toast("التنزيل غير متاح هنا."); return; }
+  try{ const s=await S.db.doc("acct/einvx_"+x.id).get(); if(!s.exists){ toast("الملف الأصلي غير محفوظ. يوجد في موقع المزوّد."); return; } const u=Uint8Array.from(atob(s.data().xz),c=>c.charCodeAt(0)); const b=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).blob();
+    await S.downloads.save({filename:`${einvFn(x.no)||"invoice"}-${einvFn(x.sName)}.xml`, data:new Blob([b],{type:"application/xml"})}); toast("حُفظ الملف الأصلي"); }catch(e){ if(!(e&&e.code==="declined")) toast("تعذّر تنزيل الملف. تحقق من الإنترنت."); } }
 function einvDone(x){ if(x.st==="rej") return "مرفوضة: "+(x.why||""); if(x.act==="sup") return `رُبطت مع ${(x.orders||[]).length===1?"توريد واحد":(x.orders||[]).length===2?"توريدين":(x.orders||[]).length+" توريدات"}`; if(x.act==="sub"){ const k=kById(x.kid); return k?"مقاول · "+[(scById(k.cid)||{}).name, locName(k.site)].filter(Boolean).join(" · "):"مقاول"; } if(x.act==="exp") return "سند صرف رقم "+vchNo(x.vno||0); return EINV_ACT[x.act]||""; }
 function renderEinv(m){
   if(!canManage()){ m.innerHTML=""; return; } acctSub(); einvSync(); if(!S.acctLoaded || !S.supLoaded){ m.innerHTML='<div class="empty">جارٍ التحميل…</div>'; return; }
@@ -3225,7 +3239,7 @@ function renderEinv(m){
 function einvOneHtml(x){
   const U=einvU(), F=U.f, co=einvCo(x), isNew=!x.st, dup=isNew&&einvDup(x);
   const kv=(k,v)=>v?`<div><span class="muted">${k}</span><b>${v}</b></div>`:"";
-  let h=`<div class="row-tools"><button type="button" class="btn" id="eiBack">› كل الفواتير</button></div>
+  let h=`<div class="row-tools"><button type="button" class="btn" id="eiBack">› كل الفواتير</button><button type="button" class="btn" data-pdf="einv">${IS_DESK?"طباعة / PDF":"تنزيل الفاتورة"}</button>${x.xf?'<button type="button" class="ei-x" id="eiXml">الملف الأصلي (XML)</button>':""}</div>
   <div class="card"><h2>${raw(x.sName||"مورد غير معروف")}</h2><div class="ei-kv">${kv(x.type==="cr"?"إشعار دائن رقم":"رقم الفاتورة",raw(x.no||"—"))}${kv("التاريخ",esc(x.date||""))}${kv("الشركة",co?raw(coName(co)):"")}${kv("الرقم الضريبي للمورد",esc(x.sTrn||""))}${kv("على الفاتورة رقم",x.ref?raw(x.ref):"")}</div>
   <div class="ei-sum"><div><span>بدون الضريبة</span><b>${money(x.net)}</b></div><div><span>الضريبة</span><b>${money(x.tax)}</b></div><div class="big"><span>المجموع (${x.cur==="AED"||!x.cur?"درهم":esc(x.cur)})</span><b>${money(x.total)}</b></div></div>
   ${(x.lines||[]).length?`<div class="tbl-wrap"><table><thead><tr><th>البند</th><th class="n">الكمية</th><th class="n">السعر</th><th class="n">المبلغ</th></tr></thead><tbody>${x.lines.map(l=>`<tr><td>${raw(l.n)}</td><td class="n">${money(+l.q||0)}</td><td class="n">${money(+l.p||0)}</td><td class="n">${money(+l.a||0)}</td></tr>`).join("")}</tbody></table></div>`:""}
@@ -3298,7 +3312,7 @@ async function einvWithVch(b, vid, was, now, no, A){
 document.addEventListener("click", ev=>{ const t=ev.target.closest&&ev.target.closest("button"); if(!t || S.tab!=="einv" || !t.closest("#einvPage")) return; const U=einvU(), d=t.dataset;
   if(d.eiv){ U.v=d.eiv; U.id=""; render(); } else if(d.ei) einvOpen(d.ei); else if(d.eia){ einvAct(d.eia); render(); }
   else if(d.eico){ const id=U.id; S.db.doc("acct/einv").firestore.runTransaction(async tx=>{ const r=S.db.doc("acct/einv"), s=await tx.get(r), v=s.data(); tx.set(r,{...v, list:v.list.map(y=>y.id===id?{...y, co:d.eico}:y)}); }).then(()=>setTimeout(()=>einvOpen(id),50)).catch(()=>toast("لم يُحفظ.")); }
-  else if(t.id==="eiBack"){ U.id=""; U.act=""; render(); window.scrollTo(0,0); } else if(t.id==="eiSave") einvSave(); else if(t.id==="eiUndo") einvUndo(U.id);
+  else if(t.id==="eiBack"){ U.id=""; U.act=""; render(); window.scrollTo(0,0); } else if(t.id==="eiSave") einvSave(); else if(t.id==="eiUndo") einvUndo(U.id); else if(t.id==="eiXml") einvXml();
   else if(t.id==="eiVch"){ const x=einvArc(U.mon).list.find(y=>y.id===U.id), h=x&&vchHead(x.vid); if(!h){ toast("السند غير موجود."); return; } S.acctSel=null; S.acEdit=null; S.vD=null; S.acPick=h.co; S.acCo=h.co; S.acView="entry"; S.acEntry=h.kind; S.vView={vid:h.vid}; S.tab="acct"; render(); window.scrollTo(0,0); } });
 document.addEventListener("input", ev=>{ const t=ev.target; if(S.tab!=="einv" || !t.closest || !t.closest("#einvPage")) return; const U=einvU(), F=U.f;
   if(t.id==="eiQ"){ U.q=t.value; $("eiList").innerHTML=einvListHtml(); } else if(t.id==="eiWhy") F.why=t.value; else if(t.dataset.eip){ F.pr[t.dataset.eip]=t.value===""?"":+t.value; F.man[t.dataset.eip]=true; const x=einvNew().find(y=>y.id===U.id); if(x) $("eiChk").innerHTML=einvChkHtml(x); } });
@@ -5670,7 +5684,7 @@ html,body{background:#fff!important;margin:0!important;padding:0!important;min-h
 }
 async function exportPdf(kind){
   if(!S.downloads){ toast("تحميل الملفات غير متاح هنا. افتح التطبيق من متصفح Chrome."); return; }
-  const rep = ({today:reportToday, month:reportMonth, pay:reportPay, project:reportProject, projects:reportProjects, subc:reportSubc, subcOne:reportSubcOne, vat:reportVat, ledger:reportLedger, voucher:reportVoucher, box:reportBox, client:reportClient, pl:reportPl, ptStmt:reportPtStmt, leave:reportLeave, ended:reportEnded, equip:reportEquip, stock:reportStock, sup:reportSup, supV:reportSupV})[kind]();
+  const rep = ({today:reportToday, month:reportMonth, pay:reportPay, project:reportProject, projects:reportProjects, subc:reportSubc, subcOne:reportSubcOne, vat:reportVat, ledger:reportLedger, voucher:reportVoucher, box:reportBox, client:reportClient, pl:reportPl, ptStmt:reportPtStmt, leave:reportLeave, ended:reportEnded, equip:reportEquip, stock:reportStock, sup:reportSup, supV:reportSupV, einv:reportEinv, einvL:reportEinvL})[kind]();
   if(!rep) return;
   if(IS_DESK){ try{ await printRep(rep); return; }catch(e){} }
   toast("جارٍ تجهيز ملف PDF…");
