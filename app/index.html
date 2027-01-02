@@ -1563,7 +1563,7 @@ function askDlg(text, o){
   let d=$("askDlg"); if(!d){ d=document.createElement("div"); d.id="askDlg"; d.hidden=true; d.innerHTML='<div class="ask" role="alertdialog" aria-modal="true" aria-labelledby="askT" aria-describedby="askP"><b id="askT"></b><p id="askP"></p><input type="text" id="askIn" maxlength="80" autocomplete="off" aria-labelledby="askT" hidden><div class="ask-b"><button type="button" id="askNo"></button><button type="button" id="askYes"></button></div></div>'; document.body.appendChild(d); }
   const i=text.indexOf("\n"), kind=o.kind||"leave", y=$("askYes"), n=$("askNo"); $("askT").textContent=i<0?text:text.slice(0,i); $("askP").textContent=i<0?"":text.slice(i+1).trim();
   y.textContent=o.yes||"نعم"; n.textContent=o.no||"لا"; y.className=kind==="del"?"red":kind==="ok"?"main":""; n.className=kind==="leave"?"main":"";
-  const inp=$("askIn"), txt=o.input!=null; inp.hidden=!txt; inp.value=txt?o.input:""; inp.classList.remove("bad");
+  const inp=$("askIn"), txt=o.input!=null; inp.hidden=!txt; inp.value=txt?o.input:""; inp.maxLength=o.max||80; inp.classList.remove("bad");
   const prev=document.activeElement; d.hidden=false; if(txt){ inp.focus(); inp.select(); } else (kind==="ok"?y:n).focus();
   return new Promise(res=>{ askEnd=v=>{ askEnd=null; d.hidden=true; if(prev && prev.focus && document.body.contains(prev)) prev.focus({preventScroll:true}); res(v); }; });
 }
@@ -2433,11 +2433,11 @@ async function vNavGo(to){
 function voucherView(h){
   const C=coById(h.co), pv=h.kind==="pv"; const I=(l,v)=>`<div style="min-width:130px"><div class="muted" style="font-size:13px">${l}</div><b>${v}</b></div>`;
   const rows=h.lines.map((L,i)=>{ const d=vchLineTxt(L); return `<tr><td>${i+1}</td><td>${esc(d.who||"—")}</td><td>${esc(d.what)}</td><td>${esc(d.on||"")}</td><td>${esc(L.r.inv||"")}</td><td class="n">${money(+L.r.amount||0)}</td><td class="n">${d.tax?money(d.tax):""}</td><td>${vAtts(L.r).map((id,j)=>`<button type="button" class="ic" data-vph="${esc(id)}" title="عرض الفاتورة${vAtts(L.r).length>1?" "+(j+1):""}" aria-label="عرض الفاتورة">📎</button>`).join("")}</td></tr>`; }).join(""); const nAtt=h.lines.reduce((a,L)=>a+vAtts(L.r).length,0);
-  return `<div id="vView"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:2px solid var(--accent);padding-bottom:6px;margin-bottom:8px;flex-wrap:wrap"><b style="font-size:17px">${pv?"سند صرف":"سند قبض"} رقم ${vchNo(h.no)}</b><span class="muted">${raw(C.name)}</span><span class="pill">🔒 محفوظ · للعرض فقط</span></div>
+  return `<div id="vView"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:2px solid var(--accent);padding-bottom:6px;margin-bottom:8px;flex-wrap:wrap"><b style="font-size:17px">${pv?"سند صرف":"سند قبض"} رقم ${vchNo(h.no)}</b><span class="muted">${raw(C.name)}</span><span class="pill">🔒 محفوظ · للعرض فقط</span>${tinvOf(h.vid)?`<span class="pill">صدرت فاتورة ضريبية رقم <span dir="ltr">${esc(tinvOf(h.vid).no)}</span></span>`:""}</div>
   <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px">${I("التاريخ",esc(h.date))}${I(pv?"من صندوق":"إلى صندوق",esc(boxName(h.box)||"بدون صندوق"))}${h.note?I("الوصف",esc(h.note)):""}${I("أدخله",esc(personName(h.by)))}</div>
   <div class="tbl-wrap"><table><thead><tr><th>#</th><th>${pv?"الجهة":"العميل"}</th><th>البيان</th><th>مركز الكلفة</th><th>رقم الفاتورة</th><th class="n">المبلغ</th><th class="n">الضريبة</th><th>الفاتورة</th></tr></thead><tbody>${rows}</tbody>
   <tfoot><tr><td></td><td colspan="4"><b>المجموع (${h.lines.length} سطر)</b></td><td class="n"><b>${money(h.total)}</b></td><td class="n">${h.tax?`<b>${money(h.tax)}</b>`:""}</td><td></td></tr></tfoot></table></div>
-  <div class="row-tools" style="margin-top:12px"><button type="button" class="btn solid" id="acEdit_v_${esc(h.vid)}" data-vid="${esc(h.vid)}">✎ تعديل</button>${S.downloads?`<button type="button" class="btn" id="acPrint_v_${esc(h.vid)}" data-vid="${esc(h.vid)}" title="طباعة السند">🖨 مستند</button>${nAtt?`<button type="button" class="btn" id="acPrintA_${esc(h.vid)}" data-vid="${esc(h.vid)}" title="طباعة صور الفواتير فقط، بدون السند">🖨 ${nAtt>1?`الفواتير (${nAtt})`:"فاتورة"}</button>`:""}`:""}<button type="button" class="btn" id="acVdel_${esc(h.vid)}" data-vid="${esc(h.vid)}" style="margin-inline-start:auto">✕ حذف</button></div></div>`;
+  <div class="row-tools" style="margin-top:12px">${tinvOf(h.vid)?"":`<button type="button" class="btn solid" id="acEdit_v_${esc(h.vid)}" data-vid="${esc(h.vid)}">✎ تعديل</button>`}${S.downloads&&(tinvOf(h.vid)||tinvCan(h))?`<button type="button" class="btn${tinvOf(h.vid)?" solid":""}" id="acTinv_${esc(h.vid)}" data-vid="${esc(h.vid)}">🖨 فاتورة ضريبية</button>`:""}${S.downloads?`<button type="button" class="btn" id="acPrint_v_${esc(h.vid)}" data-vid="${esc(h.vid)}" title="طباعة السند">🖨 مستند</button>${nAtt?`<button type="button" class="btn" id="acPrintA_${esc(h.vid)}" data-vid="${esc(h.vid)}" title="طباعة صور الفواتير فقط، بدون السند">🖨 ${nAtt>1?`الفواتير (${nAtt})`:"فاتورة"}</button>`:""}`:""}${tinvOf(h.vid)?(S.isOwner?`<button type="button" class="btn" id="acTinvDel_${esc(h.vid)}" data-vid="${esc(h.vid)}" style="margin-inline-start:auto">إلغاء الفاتورة</button>`:""):`<button type="button" class="btn" id="acVdel_${esc(h.vid)}" data-vid="${esc(h.vid)}" style="margin-inline-start:auto">✕ حذف</button>`}</div></div>`;
 }
 document.addEventListener("focusin", ev=>{ const t=ev.target; if(t && t.id==="vNavNo") setTimeout(()=>t.select(),0); });
 document.addEventListener("keydown", ev=>{
@@ -2561,6 +2561,7 @@ async function vchWrite(vid, kind, co, build, ev){
     const a=sA.exists?sA.data():{}, s=sS.exists?sS.data():{}, k=sK.exists?sK.data():{};
     const A={...a, pays:arrOf(a.pays), exp:arrOf(a.exp), payees:arrOf(a.payees), wages:arrOf(a.wages), deps:arrOf(a.deps), depRef:arrOf(a.depRef), vat:{...((a.vat&&typeof a.vat==="object")?a.vat:{})}, seq:{...(a.seq||{})}};
     const Sx={...s, pays:arrOf(s.pays)}, K={...k, pays:arrOf(k.pays)};
+    if(vid && a.tinv && a.tinv[vid]){ S.acct=a; tinvLocked(vid); return false; }
     const mine=r=>(r.vid||r.id)===vid; const hadS=Sx.pays.some(r=>r.vid===vid), hadK=K.pays.some(r=>r.vid===vid);
     const eiOf=v=>(([A.exp,A.pays,A.wages,A.deps,A.depRef,Sx.pays,K.pays].flat().find(r=>r.vid===v && r.einv))||{}).einv||null; const eiWas=vid?eiOf(vid):null;
     if(vid){ A.exp=A.exp.filter(r=>!mine(r)); A.pays=A.pays.filter(r=>!mine(r)); A.wages=A.wages.filter(r=>!mine(r)); A.deps=A.deps.filter(r=>!mine(r)); A.depRef=A.depRef.filter(r=>!mine(r)); Sx.pays=Sx.pays.filter(r=>r.vid!==vid); K.pays=K.pays.filter(r=>r.vid!==vid); }
@@ -2658,15 +2659,72 @@ function reportReceiptForm(h, C, F){
   ${h.box?R("طريقة الدفع", h.box==="bank"?"عن طريق البنك":"نقداً"):""}${R("المشروع", esc(on.join("، ")))}${many||P[0].txt==="—"?"":R("البيان", esc(P[0].txt))}${h.note?R("الوصف", esc(h.note)):""}${h.tax?R("منها الضريبة", money(h.tax)+" درهم"):""}${who.length===1&&P[0].trn?R("الرقم الضريبي للعميل", `<span dir="ltr">${esc(P[0].trn)}</span>`):""}</tbody></table>
   ${many?`<table style="width:100%;border-collapse:collapse;margin-top:14px"><thead><tr>${th("#","6%")}${who.length>1?th("العميل"):""}${th("المشروع")}${th("البيان")}${th("المبلغ","18%")}</tr></thead><tbody>${P.map((x,i)=>`<tr style="break-inside:avoid"><td style="${b};text-align:center">${i+1}</td>${who.length>1?`<td style="${b}">${esc(x.who)}${x.trn?`<div dir="ltr" style="font-size:11px;text-align:right">TRN ${esc(x.trn)}</div>`:""}</td>`:""}<td style="${b}">${esc(x.on)}</td><td style="${b}">${esc(x.txt)}</td><td style="${b};text-align:center">${money(x.amt)}</td></tr>`).join("")}</tbody></table>`:""}
   <table style="width:100%;margin-top:46px;break-inside:avoid"><tr>${["الدافع","المحاسب","المدير"].map(t=>`<td style="border:0;text-align:center;font-size:14px;color:#111">${t}<br><br><br>.........................</td>`).join("")}</tr></table>`;
-  const lh=(k,css)=>`<img src="${new URL("lh/"+h.co+"-"+k+".svg", location.href.split(/[?#]/)[0]).href}" alt="" style="left:8mm;width:197.89mm;display:block;${css}">`;
+  return lhWrap(h.co, F, body, `سند-قبض-${C.name}-${vchNo(h.no)}`);
+}
+/* ترويسة الشركة وتذييلها حول أي مستند: سند القبض والفاتورة الضريبية */
+function lhWrap(co, F, body, name){
+  const lh=(k,css)=>`<img src="${new URL("lh/"+co+"-"+k+".svg", location.href.split(/[?#]/)[0]).href}" alt="" style="left:8mm;width:197.89mm;display:block;${css}">`;
   /* المبايل: ملف PDF، صفحة واحدة بارتفاع 1067 بكسل بعد هامش 28 يضيفه exportPdf فوق وتحت */
   if(!IS_DESK) return {html:`<div class="rpt" style="width:${RPT_W.portrait}px;padding:0"><div style="position:relative;box-sizing:border-box;min-height:1066px;padding:${Math.round(F.top*3.78)-28}px ${F.side}mm ${Math.round(F.bottom*3.78)-28}px">${lh("head","position:absolute;top:2px;height:32.02mm")}${lh("foot","position:absolute;bottom:0;height:22.03mm")}${body}</div></div>`,
-    orient:"portrait", noNum:true, name:`سند-قبض-${C.name}-${vchNo(h.no)}`};
+    orient:"portrait", noNum:true, name};
   /* رأس الجدول وذيله الفارغان يتكرران في كل صفحة فلا يُكتب فوق الترويسة ولا التذييل */
   const gap=mm=>`<tr><td style="border:0;padding:0;height:${mm}mm"></td></tr>`;
   return {html:`<div class="rpt" style="width:${RPT_W.portrait}px">${lh("head","position:fixed;top:8mm;height:32.02mm")}${lh("foot","position:fixed;bottom:3mm;height:22.03mm")}<table style="width:100%;border-collapse:collapse"><thead style="display:table-header-group">${gap(F.top)}</thead><tfoot style="display:table-footer-group">${gap(F.bottom)}</tfoot><tbody><tr><td style="border:0;padding:0 ${F.side}mm;white-space:normal;vertical-align:top;color:#111">${body}</td></tr></tbody></table></div>`,
-    orient:"portrait", margin:"0", name:`سند-قبض-${C.name}-${vchNo(h.no)}`};
+    orient:"portrait", margin:"0", name};
 }
+/* ---------- الفاتورة الضريبية للعميل (طلب صاحب الشركة 02-01-2027، بشكل نموذجه) ----------
+   رقمها = السنة-رقم سند القبض. تصدر من السند المحفوظ وتُحفظ نسختها في acct/main.tinv[vid]، فتُطبع دائماً كما صدرت.
+   بعد الإصدار لا يُعدَّل السند ولا يُحذف؛ الإلغاء لصاحب الشركة وحده. العنوان لكل عقد: projects[id].addr أو c2.addr. */
+function tinvOf(vid){ const t=S.acct&&S.acct.tinv; return (t&&typeof t==="object"&&t[vid])||null; }
+function tinvLocked(vid){ const t=vid&&tinvOf(vid); if(t) toast("صدرت فاتورة ضريبية رقم "+t.no+" من هذا السند، فلا يُعدَّل ولا يُحذف."); return !!t; }
+function tinvCan(h){ return h.kind==="rv" && !!vatCfg(h.co) && !!RV_FORM[h.co] && h.lines.some(L=>L.src==="pays"); }
+function tinvMake(h){
+  const C=coById(h.co), bad=m=>({bad:m}); if(h.lines.some(L=>L.src!=="pays")) return bad("في السند استرداد تأمين. اعمل سنداً وحده لدفعة العميل.");
+  if(!h.no || !h.date) return bad("هذا سند قديم بلا رقم. افتحه للتعديل واحفظه أولاً."); if(!C.trn) return bad("اكتب الرقم الضريبي للشركة أولاً في «الشركات والضريبة».");
+  const r0=h.lines[0].r, site=r0.site; if(!site || h.lines.some(L=>L.r.site!==site)) return bad("في السند أكثر من مشروع. اعمل سنداً لكل مشروع لتصدر له فاتورة.");
+  const part=r=>acctSite(site).parts.find(x=>x.pays.some(q=>q.id===r.id)); const x=part(r0), cid=r0.client||(x&&x.client)||"";
+  if(h.lines.some(L=>{ const y=part(L.r); return (L.r.client||(y&&y.client)||"")!==cid; })) return bad("في السند أكثر من عميل. اعمل سنداً لكل عميل لتصدر له فاتورة.");
+  const cl=clientById(cid); if(!cl) return bad("اختر العميل في السند أو في صفحة المشروع أولاً."); if(!vatContract(site)) return bad("عقد هذا المشروع مسجّل بلا ضريبة، فلا تصدر له فاتورة ضريبية.");
+  const r2=v=>Math.round(v*100)/100, rate=vatRate(h.co);
+  const lines=h.lines.map(L=>{ const a=r2(+L.r.amount||0), acc=payAcc(L.r), net=r2(a*100/(100+rate)); return {txt:(L.r.note||"").trim()||(h.lines.length===1&&(h.note||"").trim())||(acc==="inc_pay"?"دفعة من عقد مشروع "+locName(site):accLabel(h.co,acc).replace(/^\d+\s*·\s*/,"")), net, tot:a}; });
+  const total=r2(lines.reduce((a,l)=>a+l.tot,0)), net=r2(lines.reduce((a,l)=>a+l.net,0)), P=acctData().projects[site]||{}, two=!!(x&&x.n==="2");
+  return {no:h.date.slice(0,4)+"-"+vchNo(h.no), co:h.co, ctrn:C.trn, date:h.date, site, two, client:cid, name:cl.name, trn:cl.trn||"", addr:(two?(P.c2||{}).addr:P.addr)||"", lines:lines.map(l=>({txt:l.txt, net:l.net})), net, tax:r2(total-net), rate, total};
+}
+async function tinvGo(vid){
+  if(!tinvOf(vid)){
+    const h=vchHead(vid); if(!h || !tinvCan(h)) return; const T=tinvMake(h); if(T.bad){ toast(T.bad); return; }
+    if(!await askDlg(`إصدار فاتورة ضريبية رقم ${T.no}\nباسم «${T.name}» بمبلغ ${money(T.total)} درهم. بعد الإصدار لا يُعدَّل السند ولا يُحذف. اكتب عنوان العميل:`, {kind:"ok", input:T.addr, max:160, yes:"إصدار وطباعة", no:"إلغاء"})) return;
+    T.addr=$("askIn").value.trim(); let chg=false;
+    const ok=await acctMutate(D=>{ const t=(D.tinv&&typeof D.tinv==="object")?D.tinv:{}; if(t[vid]) return; const ps=D.pays.filter(x=>x.vid===vid);
+      if(!ps.length || ps.some(x=>x.date!==T.date || (x.client||T.client)!==T.client) || Math.abs(ps.reduce((a,x)=>a+(+x.amount||0),0)-T.total)>0.005){ chg=true; return false; }
+      D.tinv={...t, [vid]:{...T, by:S.me, at:Date.now()}}; const p={...(D.projects[T.site]||{})}; if(T.two) p.c2={...(p.c2||{}), addr:T.addr}; else p.addr=T.addr; D.projects[T.site]=p; }, {k:"acct", a:"tinv", co:coName(T.co), site:locName(T.site), amount:T.total, note:T.no});
+    if(!ok){ if(chg) toast("تغيّر السند من جهاز آخر. افتحه من جديد."); return; }
+  }
+  S.tinvPrint=vid; await exportPdf("tinv");
+}
+async function tinvDel(vid){
+  const t=tinvOf(vid); if(!t || !S.isOwner) return;
+  if(!await askDlg(`إلغاء الفاتورة الضريبية رقم ${t.no}؟\nألغِها فقط إذا لم تُسلَّم للعميل (تجربة أو خطأ في الكتابة). إذا استلمها العميل فاسأل المدقق عن الإشعار الدائن.`, {kind:"del", yes:"نعم، ألغِ الفاتورة"})) return;
+  if(await acctMutate(D=>{ const x={...(D.tinv||{})}; delete x[vid]; D.tinv=x; }, {k:"acct", a:"tinv-del", co:coName(t.co), site:locName(t.site), amount:t.total, note:t.no})) toast("أُلغيت الفاتورة، ويمكن تعديل السند");
+}
+function reportTinv(){
+  const t=tinvOf(S.tinvPrint); if(!t) return null; const C=coById(t.co), F=RV_FORM[t.co]; if(!F) return null;
+  const d=t.date.split("-"), dt=`${+d[2]}/${+d[1]}/${d[0]}`, m=v=>`<span dir="ltr">${money2(v)}</span> د.إ.`;
+  const b="border:1.5px solid #222;padding:9px 10px;white-space:normal;color:#111;font-size:14.5px;text-align:center;vertical-align:middle", g="background:#f0f0f0;";
+  const lab=(a,e)=>`<td style="border:0;padding:5px 0;width:24%;vertical-align:top;color:#111;font-size:14.5px;white-space:normal"><b>${a}</b><div dir="ltr" style="text-align:right;font-size:13px;color:#333">${e}</div></td>`;
+  const row=(a,e,v)=>`<tr>${lab(a,e)}<td style="border:0;padding:5px 0;vertical-align:top;color:#111;font-size:15px;font-weight:700;white-space:normal">${v}</td></tr>`;
+  const body=`<div style="text-align:center;margin:0 auto 18px;width:56%;${g}padding:8px 0;color:#111"><div style="font-size:19px;font-weight:700">فاتورة ضريبية / <span dir="ltr">TAX INVOICE</span></div><div dir="ltr" style="font-size:15px;font-weight:700;margin-top:3px">TRN# ${esc(t.ctrn)}</div></div>
+  <table style="width:100%;border-collapse:collapse"><tbody>${row("رقم الفاتورة","Invoice Number",`<span dir="ltr">${esc(t.no)}</span>`)}${row("تاريخ الفاتورة","Invoice Date",`<span dir="ltr">${dt}</span>`)}${row("اسم العميل","Customer Name",esc(t.name))}${row("عنوان العميل","Customer Address",esc(t.addr))}${t.trn?row("الرقم الضريبي للعميل","Customer TRN",`<span dir="ltr">${esc(t.trn)}</span>`):""}</tbody></table>
+  <table style="width:100%;border-collapse:collapse;margin-top:18px"><thead><tr>${[["التسلسل","Serial","14%"],["الوصف","Description",""],["العدد","Qty","11%"],["المبلغ بالدرهم","Amount (AED)","27%"]].map(([a,e,w])=>`<th style="${b};${g}font-weight:700${w?";width:"+w:""}">${a}<div dir="ltr" style="font-size:12.5px">${e}</div></th>`).join("")}</tr></thead>
+  <tbody>${t.lines.map((l,i)=>`<tr style="break-inside:avoid"><td style="${b}">${i+1}</td><td style="${b}">${esc(l.txt)}</td><td style="${b}">1</td><td style="${b}">${m(l.net)}</td></tr>`).join("")}
+  <tr><td colspan="4" style="${b};height:${Math.max(20,110-30*(t.lines.length-1))}px"></td></tr>
+  <tr style="break-inside:avoid"><td colspan="2" style="${b};${g}font-weight:700">ضريبة القيمة المضافة <span dir="ltr">VAT</span></td><td style="${b}"><span dir="ltr">${t.rate}%</span></td><td style="${b}">${m(t.tax)}</td></tr>
+  <tr style="break-inside:avoid"><td colspan="3" style="${b};${g}font-weight:700">الإجمالي النهائي <span dir="ltr">Total</span></td><td style="${b};font-weight:700;font-size:16px">${m(t.total)}</td></tr></tbody></table>
+  <table style="width:100%;margin-top:16px;break-inside:avoid;border-collapse:collapse"><tr><td style="border:0;width:45%;text-align:center;vertical-align:middle"><span dir="ltr" style="font-family:Arial,sans-serif;font-size:46px;font-weight:900;letter-spacing:3px;color:#c62828">PAID</span></td><td style="border:0;text-align:center;vertical-align:bottom;height:150px;color:#111;font-size:14.5px;font-weight:700;white-space:normal">${esc(TINV_NAME[t.co]||C.name)}</td></tr></table>`;
+  return lhWrap(t.co, F, body, `فاتورة-ضريبية-${C.name}-${t.no}`);
+}
+const TINV_NAME={shj:"شركة الفيحاء لمقاولات البناء ذ م م", dxb:"شركة الفيحاء الحديثة لمقاولات البناء ش.ذ.م.م"};
+function money2(v){ return (+v||0).toLocaleString("en-US",{minimumFractionDigits:2, maximumFractionDigits:2}); }
 function reportVoucher(){
   const v=S.vchPrint||{}; const h=vchHead(v.vid); if(!h) return null; const C=coById(h.co); const pv=h.kind==="pv";
   /* زر «فاتورة»: صور الفواتير وحدها، كل صورة في صفحة A4، بلا سند ولا ترويسة */
@@ -3141,7 +3199,7 @@ async function acctC2Save(id){
     const ex=clientsOf(co).find(c=>c.name.trim().replace(/\s+/g," ")===nm); if(ex) cid=ex.id; else { add={id:newId("cl"), name:nm, co}; cid=add.id; }
     if(cid===cl1){ toast("هذا هو عميل العقد الأول. اكتب اسم المالك الثاني."); return; } }
   if(!(v>0)){ toast("اكتب قيمة العقد الثاني."); return; }
-  if(await acctMutate(D=>{ if(add) D.clients=[...(Array.isArray(D.clients)?D.clients:[]), add]; const p={...(D.projects[id]||{}), c2:{client:cid, contract:v, lic}}; if(lic1) p.lic=lic1; else delete p.lic; D.projects[id]=p; }, {k:"acct", a:"contract", site:locName(id), amount:v, note:"العقد الثاني"})){ S.c2Open=""; toast("حُفظ العقد الثاني"); render(); }
+  if(await acctMutate(D=>{ if(add) D.clients=[...(Array.isArray(D.clients)?D.clients:[]), add]; const p={...(D.projects[id]||{}), c2:{...((D.projects[id]||{}).c2||{}), client:cid, contract:v, lic}}; if(lic1) p.lic=lic1; else delete p.lic; D.projects[id]=p; }, {k:"acct", a:"contract", site:locName(id), amount:v, note:"العقد الثاني"})){ S.c2Open=""; toast("حُفظ العقد الثاني"); render(); }
 }
 async function acctC2Del(id){
   if(!await askDlg("حذف العقد الثاني من المشروع؟\nيبقى اسم العميل في «العملاء».", {kind:"del", yes:"نعم، احذف"})) return;
@@ -3421,7 +3479,9 @@ async function acctClick(t){
   if(/^acCo_/.test(t.id||"")){ S.acEdit=null; S.vD=null; S.clSel=null; S.acCo=t.dataset.co||""; S.vatPer=""; S.lg={...(S.lg||{}), acc:"", cc:"__all"}; render(); return true; }
   if(t.id==="acVAdd"){ const D=S.vD; if(D){ D.lines.push(vNewLine(D.kind)); render(); } return true; }
   if(/^acVLDel_/.test(t.id)){ const D=S.vD; const i=+t.dataset.i; if(D && D.lines[i] && D.lines.length>1){ const l=D.lines[i]; if((+l.amount>0) && !await askDlg("حذف السطر "+(i+1)+"؟", {kind:"del", yes:"نعم، احذف"})) return true; const j=D.lines.indexOf(l); if(S.vD===D && j>=0){ D.lines.splice(j,1); render(); } } return true; }
-  if(/^acVdel_/.test(t.id)){ await delVoucher(t.dataset.vid); return true; }
+  if(/^acTinv_/.test(t.id)){ await tinvGo(t.dataset.vid); return true; }
+  if(/^acTinvDel_/.test(t.id)){ await tinvDel(t.dataset.vid); return true; }
+  if(/^acVdel_/.test(t.id)){ if(tinvLocked(t.dataset.vid)) return true; await delVoucher(t.dataset.vid); return true; }
   if(/^acBx_/.test(t.id)){ S.bx={...(S.bx||{}), box:t.id.slice(5)}; render(); return true; }
   if(t.id==="acClAdd"){ const nm=($("clName").value||"").trim(); const co=entryCo(); if(!nm){ toast("اكتب اسم العميل."); return true; } if(clientsOf(co).some(c=>c.name===nm)){ toast("هذا العميل موجود."); return true; } const trn=trnClean($("clTrn").value); if(trnBad(trn)){ toast(TRN_MSG); return true; }
     if(await acctMutate(D=>{ D.clients=[...(Array.isArray(D.clients)?D.clients:[]), {id:newId("cl"), name:nm, co, ...(trn?{trn}:{})}]; })) toast("أُضيف «"+nm+"»"); return true; }
@@ -3440,7 +3500,7 @@ async function acctClick(t){
   if(t.id==="acBxGo"){ S.bx={...(S.bx||{}), from:$("bxFrom").value, to:$("bxTo").value}; render(); return true; }
   if(t.id==="acSavePv"){ await saveVoucher("pv"); return true; }
   if(t.id==="acSaveRv"){ await saveVoucher("rv"); return true; }
-  if(/^acEdit_/.test(t.id||"")){ const D=vFromRec(t.dataset.vid); if(!D) return true;
+  if(/^acEdit_/.test(t.id||"")){ if(tinvLocked(t.dataset.vid)) return true; const D=vFromRec(t.dataset.vid); if(!D) return true;
     S.vView=null; S.vD=D; S.vD0=JSON.stringify(D); S.acEdit={vid:D.vid}; S.acCo=D.co; S.acPick=D.co; S.acView="entry"; S.acEntry=D.kind; S.acctSel=null; render(); window.scrollTo(0,0); return true; }
   if(t.id==="acEditCancel"){ S.vView=S.acEdit&&S.acEdit.vid?{vid:S.acEdit.vid}:null; S.acEdit=null; S.vD=null; render(); return true; }
   if(/^acNav_/.test(t.id||"")){ vNavGo(t.id.slice(6)); return true; }
@@ -3478,7 +3538,7 @@ async function acctClick(t){
   if(t.dataset.acadd){ const key=t.dataset.acadd; const amt=+$(key+"Amt").value, date=$(key+"Date").value, note=$(key+"Note").value.trim(); const id=S.acctSel; const nm=(siteById(id)||{}).name||"";
     if(!(amt>0)){ toast("اكتب المبلغ."); return true; } if(!date){ toast("اختر التاريخ."); return true; }
     if(await acctMutate(D=>{ D[key].push({id:newId(key==="pays"?"cp":"x"), site:id, date, amount:amt, note, by:S.me, at:Date.now()}); }, {k:"acct", a:key==="pays"?"pay":"exp", site:nm, amount:amt})) toast(key==="pays"?"سُجّلت الدفعة":"سُجّل المصروف"); return true; }
-  if(t.dataset.acdel){ const [key,id]=t.dataset.acdel.split(":"); const x=acctData()[key].find(y=>y.id===id); if(!x) return true;
+  if(t.dataset.acdel){ const [key,id]=t.dataset.acdel.split(":"); const x=acctData()[key].find(y=>y.id===id); if(!x || tinvLocked(x.vid)) return true;
     if(!await askDlg("حذف "+(key==="pays"?"الدفعة":"المصروف")+" "+money(+x.amount||0)+" درهم بتاريخ "+(x.date||"")+"؟", {kind:"del", yes:"نعم، احذف"})) return true;
     if(await acctMutate(D=>{ D[key]=D[key].filter(y=>y.id!==id); }, {k:"acct", a:"del", site:(siteById(x.site)||{}).name||"", amount:+x.amount||0})) toast("حُذف"); return true; }
   return false;
@@ -3552,7 +3612,7 @@ function describe(e){
   if(e.k==="lists"){ const parts=[]; if(e.addW&&e.addW.length) parts.push("أضاف: "+e.addW.map(raw).join("، ")); if(e.delW&&e.delW.length) parts.push("حذف: "+e.delW.map(raw).join("، ")); if(e.addS&&e.addS.length) parts.push("أضاف موقع: "+e.addS.map(raw).join("، ")); if(e.delS&&e.delS.length) parts.push("حذف موقع: "+e.delS.map(raw).join("، ")); return "عدّل القوائم"+(parts.length?`<div class="muted" style="margin-top:4px">${parts.join("<br>")}</div>`:" (بدون تغيير في الأسماء)"); }
   if(e.k==="prog") return `حدّث تقدم ${raw(e.site||"")}: ${raw(e.stage||"")} ${pctTxt(e.from||0)} ← ${pctTxt(e.to||0)}${e.photos?` · ${e.photos} صورة`:""}`;
   if(e.k==="site") return `${e.action==="delete"?"حذف الموقع":e.action==="add"?"أضاف الموقع":e.action==="done"?"سجّل تسليم المشروع":e.action==="reopen"?"أعاد فتح المشروع":"عدّل الموقع"} ${raw(e.site||"")}${e.date?` · ${esc(e.date)}`:""}`;
-  if(e.k==="acct"){ const L={pv:"سجّل سند صرف","edit-pv":"عدّل سند صرف","del-pv":"حذف سند صرف",rv:"سجّل سند قبض","edit-rv":"عدّل سند قبض","del-rv":"حذف سند قبض",exp:"سجّل مصروفاً",pay:"سجّل دفعة عميل",contract:"حفظ قيمة عقد","dep-lost":"سجّل تأميناً مخصوماً","dep-unlost":"ألغى خصم تأمين","var-cut":"سجّل أعمالاً مسحوبة من العقد","var-add":"سجّل أعمالاً إضافية على العقد","var-del":"حذف تعديل عقد","c2-del":"حذف العقد الثاني",open:"عدّل الأرصدة الافتتاحية"};
+  if(e.k==="acct"){ const L={pv:"سجّل سند صرف","edit-pv":"عدّل سند صرف","del-pv":"حذف سند صرف",rv:"سجّل سند قبض","edit-rv":"عدّل سند قبض","del-rv":"حذف سند قبض",exp:"سجّل مصروفاً",pay:"سجّل دفعة عميل",contract:"حفظ قيمة عقد","dep-lost":"سجّل تأميناً مخصوماً","dep-unlost":"ألغى خصم تأمين","var-cut":"سجّل أعمالاً مسحوبة من العقد","var-add":"سجّل أعمالاً إضافية على العقد","var-del":"حذف تعديل عقد","c2-del":"حذف العقد الثاني",tinv:"أصدر فاتورة ضريبية","tinv-del":"ألغى فاتورة ضريبية",open:"عدّل الأرصدة الافتتاحية"};
     return `${L[e.a]||"عدّل الحسابات"}${e.no?` رقم ${esc(vchNo(e.no))}`:""}${e.co?` · ${raw(e.co)}`:""}${e.site?` · ${raw(e.site)}`:""}${e.amount?` · ${money(e.amount)} درهم`:""}${e.acc?` · ${esc(e.acc)}`:""}${e.note?`<div class="muted" style="margin-top:4px">${esc(e.note)}</div>`:""}`; }
   if(e.k==="einv") return `${({ok:"اعتمد فاتورة إلكترونية",rej:"رفض فاتورة إلكترونية",undo:"أرجع فاتورة إلكترونية للمراجعة"})[e.a]||"فاتورة إلكترونية"}${e.no?" رقم "+raw(e.no):""} · ${raw(e.w||"")}${e.co?` · ${raw(e.co)}`:""}${e.amount?` · ${money(e.amount)} درهم`:""}`;
   if(e.k==="leaveReq") return `${({send:"طلب إجازة",approve:"وافق على إجازة",reject:"رفض إجازة",cancel:"ألغى إجازة",remove:"حذف طلب إجازة نهائياً",hours:"حوّل إجازة يوم إلى إجازة ساعات"})[e.a]||"طلبات الإجازة"}: ${raw(e.w||"")}${e.type?` · ${esc(e.type)}`:""}${e.from?` · ${esc(lrqWhen(e))}`:""}`;
@@ -5739,7 +5799,7 @@ html,body{background:#fff!important;margin:0!important;padding:0!important;min-h
 }
 async function exportPdf(kind){
   if(!S.downloads){ toast("تحميل الملفات غير متاح هنا. افتح التطبيق من متصفح Chrome."); return; }
-  const rep = ({today:reportToday, month:reportMonth, pay:reportPay, project:reportProject, projects:reportProjects, subc:reportSubc, subcOne:reportSubcOne, vat:reportVat, ledger:reportLedger, voucher:reportVoucher, box:reportBox, client:reportClient, pl:reportPl, ptStmt:reportPtStmt, leave:reportLeave, ended:reportEnded, equip:reportEquip, stock:reportStock, sup:reportSup, supV:reportSupV, einv:reportEinv, einvL:reportEinvL})[kind]();
+  const rep = ({today:reportToday, month:reportMonth, pay:reportPay, project:reportProject, projects:reportProjects, subc:reportSubc, subcOne:reportSubcOne, vat:reportVat, ledger:reportLedger, voucher:reportVoucher, tinv:reportTinv, box:reportBox, client:reportClient, pl:reportPl, ptStmt:reportPtStmt, leave:reportLeave, ended:reportEnded, equip:reportEquip, stock:reportStock, sup:reportSup, supV:reportSupV, einv:reportEinv, einvL:reportEinvL})[kind]();
   if(!rep) return;
   if(IS_DESK){ try{ await printRep(rep); return; }catch(e){} }
   toast("جارٍ تجهيز ملف PDF…");
